@@ -1,0 +1,13 @@
+[package]
+name = "scarlix-adapter-noctalia"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "ScarLiX Studio built-in Noctalia adapter: SUDP theme tokens to a verified Noctalia custom palette"
+
+[dependencies]
+scarlix-core = { path = "../scarlix-core" }
+scarlix-adapter-sdk = { path = "../scarlix-adapter-sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

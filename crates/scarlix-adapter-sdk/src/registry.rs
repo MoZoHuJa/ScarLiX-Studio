@@ -1,0 +1,40 @@
+//! Built-in adapter registry (guide section 7.6). Discovery sources
+//! in the MVP: built-ins only. Manifests are data; executable
+//! third-party adapters are not loaded (ADR-005).
+
+use crate::manifest::AdapterManifest;
+use crate::DesktopAdapter;
+
+#[derive(Default)]
+pub struct AdapterRegistry {
+    adapters: Vec<Box<dyn DesktopAdapter>>,
+}
+
+impl AdapterRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&mut self, adapter: Box<dyn DesktopAdapter>) {
+        self.adapters.push(adapter);
+    }
+
+    pub fn manifests(&self) -> Vec<AdapterManifest> {
+        self.adapters.iter().map(|a| a.manifest()).collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&dyn DesktopAdapter> {
+        self.adapters
+            .iter()
+            .find(|a| a.manifest().id == id)
+            .map(|a| a.as_ref())
+    }
+
+    pub fn len(&self) -> usize {
+        self.adapters.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.adapters.is_empty()
+    }
+}

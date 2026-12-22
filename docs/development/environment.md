@@ -1,0 +1,175 @@
+# Development Environment Inspection
+
+Inspected 2026-12-20 before any dependency installation, per guide §0.2/§22.
+Two environments matter: this build workspace, and the target development
+machine (CachyOS), which had **not** been inspected yet at that point.
+
+## This workspace (Muse VM)
+
+| Item | Finding |
+|---|---|
+| OS | Ubuntu 24.04.5 LTS, x86_64, headless (no Wayland/X session, no compositor) |
+| CPU / RAM / disk | 4 cores, 7.8 GiB RAM, 148 GiB free |
+| git | 2.43.0 (no user identity configured — no commits made) |
+| Node.js / npm | v24.22.1 / 10.9.4 |
+| Bun | 1.4.4 |
+| pnpm | **missing** (guide layout assumes pnpm workspace) |
+| Rust / Cargo / rustup | **missing** |
+| C toolchain | gcc/g++/pkg-config present |
+| WebKitGTK 4.1 / GTK 3 dev | **missing** (`pkg-config webkit2gtk-4.1` not found; only runtime `libgtk-3.so.0`) |
+| Existing ScarLiX Studio repo | none found locally |
+
+## Tauri 2 prerequisites — not satisfied here
+
+Tauri 2 on Linux needs Rust stable and WebKitGTK 4.1 development libraries.
+On Ubuntu 24.04 that is (official Tauri Linux prerequisites):
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+# plus Rust via rustup (https://rustup.rs), not the distro package
+```
+
+Notes specific to this workspace:
+
+- The VM is headless: a Tauri GUI cannot be launched or visually tested
+  here. `cargo check`/`cargo test` and frontend builds are verifiable;
+  launching the app is not. GitHub Actions (ubuntu-22.04+) is the guide's
+  recommended route for full Tauri builds.
+- System packages installed in this VM do not persist across VM
+  replacement; a rustup install under `$HOME` does persist.
+- The target machine (CachyOS) uses different package names
+  (`webkit2gtk-4.1`, `base-devel`, `openssl`, `librsvg`, …) and is where
+  Noctalia integration must eventually be verified against the installed
+  upstream version. Nothing about Noctalia's schema, CLI or paths is
+  assumed anywhere in this repository.
+
+## What was done without installing anything
+
+Repository skeleton, ADRs, SUDP 1.0 + theme token JSON Schemas, sample
+theme project, and a zero-dependency Node fixture validator with tests
+(`npm test`). The validator is bootstrap/CI tooling only; the canonical
+validator will live in the Rust core (guide §3.1) and must agree with the
+schemas.
+
+## Pending decision (owner approval required)
+
+1. Install Rust via rustup into `$HOME` here and bootstrap the Rust core
+   crate + SUDP model with `cargo test` (Milestone B core), deferring the
+   Tauri shell until WebKitGTK is available (CI or target machine); or
+2. additionally apt-install the WebKitGTK dev packages in this VM and
+   bootstrap the full Tauri 2 + Svelte 5 shell here (build-verifiable,
+   not launch-verifiable, system packages ephemeral); or
+3. bootstrap on the CachyOS target machine instead, after inspecting
+   it (guide §22 diagnostic commands).
+
+## Update 2026-12-22: target machine inspected, core built there
+
+SSH access to the target machine (`hugox`, CachyOS) was established via
+Tailscale with a dedicated no-sudo `muse-dev` user. Verified there:
+CachyOS x86_64, kernel 6.18.67-1-cachyos-lts, 8 cores, 13 GiB RAM,
+356 GiB free; niri 26.04 and noctalia 5.8.0 installed (but not the
+running session — see the COSMIC correction below);
+webkit2gtk-4.1 2.54.5, base-devel, openssl, librsvg present. The owner
+then installed rust 1.100.1, nodejs 26.15 and npm 12.2.3 system-wide
+(pnpm still missing). The repository lives at `~/scarlix-studio` on
+hugox; `cargo test` (11 tests), `cargo clippy`, `cargo fmt --check`
+and `npm test` (9 tests) all pass there.
+
+## Update 2026-12-22 (later): Tauri + Svelte shell built on hugox
+
+The application shell was bootstrapped on hugox with npm (pnpm still
+missing): Svelte 5.63.0, Vite 7.3.8, @sveltejs/vite-plugin-svelte
+6.2.4, TypeScript 5.9.3, svelte-check 4.8.2, @tauri-apps/api 2.13.0,
+@tauri-apps/cli 2.13.1; Rust side tauri 2.13.1, tauri-build 2.8.1.
+Plain Vite SPA instead of SvelteKit: a local desktop shell needs no
+routing or SSR in the MVP. Verified on hugox: `npm run build` OK,
+`svelte-check` 0 errors/0 warnings, `npm test` 9/9,
+`cargo test --workspace` 16/16 (11 core + 5 commands), clippy and
+`cargo fmt --check` clean, and `npx tauri build --debug --no-bundle`
+produced `target/debug/scarlix-studio` (190 MB debug binary).
+Not verified: launching the GUI in the owner's desktop session and
+bundled packages (AppImage/deb/rpm). npm reported one blocked
+install script (esbuild postinstall) under its allowScripts policy;
+the frontend build worked regardless via the platform package.
+
+## Correction 2026-12-22: current session on hugox is COSMIC
+
+The owner clarified that on hugox the user Hugo is currently logged
+in with **COSMIC** for easier control. Niri and Noctalia are installed
+but are not the running session, so any GUI verification there would
+be under COSMIC, and Noctalia integration cannot be exercised live
+until a Niri/Noctalia session is actually running. Nothing in Hugo's
+account or session was touched; all work happens in the `muse-dev`
+account over SSH.
+
+## Update 2026-12-22 (Milestone B): project create/open/save
+
+Project filesystem layer in `scarlix-core` (`storage.rs`: create
+refusing non-empty directories, open with full validation and
+unknown-field round-trip, save validating before atomic temp+rename
+writes, traversal/symlink-escape refusal; `migration.rs`: registry
+empty for format 1.0, foreign majors rejected with
+`UNSUPPORTED_FORMAT_VERSION`), Tauri commands
+`project_create/open/save/validate/get_summary`, and UI for
+new/open/recent projects with summary, palette and an
+unsaved-changes indicator (explicit save only, no autosave, no token
+editor). Verification results are recorded in the changelog/report
+for this slice; GUI launch in the COSMIC session and bundling remain
+unverified.
+
+## Update 2026-12-22 (Milestone C): Theme Engine
+
+Theme Engine in `scarlix-core` (`theme_engine.rs`): token editor
+metadata as the single source of truth, canonical deterministic token
+serialization, and the ADR-004 two-stage universal theme export
+(plan with per-token diff and SHA-256 hashes; apply re-validates,
+refuses stale/altered plans, requires explicit overwrite approval,
+atomic writes). Tauri commands
+`theme_get_token_metadata/theme_validate/theme_plan_export/theme_apply_export`
+and a Theme Studio UI (metadata-driven editor, backend validation,
+labelled mock preview, export plan/diff/apply). This export is the
+universal SUDP theme only; Noctalia target export remains Milestone D
+and no Noctalia schema/paths/CLI were assumed. GUI launch and
+bundling remain unverified.
+
+## Update 2026-12-22 (Milestone D): Adapter SDK + Noctalia
+
+Noctalia theme mechanism verified against the installed 5.8.0
+package/binary and official docs before any mapper code was
+written; evidence in `docs/adapters/noctalia-verification.md`.
+Custom palette JSON (format version 2) in
+`~/.config/noctalia/palettes/<Name>.json`, selected via `[theme]
+source = "custom"` in `~/.config/noctalia/*.toml`; the golden
+Midnight palette fixture is accepted by the installed binary
+(`noctalia theme --theme-json`) and a config selecting it passes
+`noctalia config validate`. Live-session behavior remains
+unverified (no Noctalia session running; GUI not launched).
+
+## Update 2026-12-22 (Milestone E): Widgets and Plugins
+
+Noctalia plugin format verified before any scaffold code: installed
+5.8.0 binary (`noctalia plugins lint` offline checker; a hand-written
+minimal plugin.toml + Luau widget entry passed with 0 errors, and
+lint notably does not enforce the supported plugin_api range) plus
+official upstream docs (plugin.toml manifest, Luau entries, APIs
+3..=63); evidence in `docs/adapters/noctalia-plugin-verification.md`.
+Universal widget/plugin models, schemas and samples in core;
+Noctalia scaffold export is inert text through plan/apply, never
+executed/installed/enabled by Studio. Monaco editor is lazy-loaded
+in Widget/Plugin Studio only. GUI launch and live Noctalia session
+behavior remain unverified.
+
+## Update 2026-12-22 (Milestone F): AI and Packages
+
+AI Engine and Package Manager implemented in `scarlix-core`
+(`ai.rs`, `package.rs`) with Tauri `ai_*`/`package_*` commands and
+AI Assistant / Package Library UI. New core dependencies: `ureq` 2
+(blocking, rustls) for the OpenAI-compatible provider and
+`tar` + `flate2` for deterministic `.tar.gz` packages. AI tests run
+only against a mock provider and a loopback mock HTTP server; no
+real local or cloud AI endpoint has been contacted, and no API key
+exists in the repository, project files or logs (keys are read from
+a named environment variable at request time only). Package
+signature metadata is reported as unverified. GUI launch, live
+Noctalia session behavior and bundling remain unverified.

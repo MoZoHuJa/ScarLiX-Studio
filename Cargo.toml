@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/scarlix-core",
+    "crates/scarlix-adapter-sdk",
+    "crates/scarlix-adapter-noctalia",
+    "examples/adapters/example-adapter",
+    "src-tauri",
+]
+
+[workspace.package]
+edition = "2021"
+license = "LicenseRef-Proprietary"
+rust-version = "1.77"

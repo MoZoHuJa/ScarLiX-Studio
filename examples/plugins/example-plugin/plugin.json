@@ -1,0 +1,1 @@
+{"author":"Example Author","description":"Example extension (manifest only; no code is shipped or executed).","entrypoint":"src/main.luau","id":"org.example.example-plugin","license":"MIT","manifestVersion":"1.0.0","name":"Example Plugin","permissions":["system.metrics.read"],"runtime":{"apiConstraint":">=3","kind":"noctalia-luau"},"targets":["noctalia"],"version":"1.0.0"}

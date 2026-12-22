@@ -1,0 +1,1020 @@
+//! AI Engine (guide section 13, Milestone F): provider abstraction,
+//! an OpenAI-compatible HTTP provider used for both local endpoints
+//! and cloud APIs, secret redaction, and the theme-proposal workflow.
+//!
+//! Safety rules enforced here, not trusted to callers:
+//! - API keys are never stored in project files, configuration structs
+//!   or logs. A provider config names an environment variable; the key
+//!   is read from the environment at request time only.
+//! - Nothing is sent anywhere by this module on its own: `generate`
+//!   runs only when a caller explicitly invokes it, and the desktop
+//!   shell additionally requires a per-request consent flag after
+//!   showing the exact request content (see `preview_theme_request`).
+//! - AI output is untrusted input. Theme proposals are parsed and run
+//!   through the existing theme validator; an invalid proposal is
+//!   reported with issues and is never applied automatically.
+//! - Prompts and error messages pass through [`redact`] so secrets and
+//!   home-directory paths do not leak into requests or logs.
+//! - Requests have an overall timeout and responses a hard size cap.
+//!
+//! HTTP client choice: `ureq` (blocking, rustls). The core is
+//! synchronous everywhere else (adapter trait, storage, export), so a
+//! blocking client avoids pulling an async runtime into every caller;
+//! reqwest would add tokio for no benefit at this scale.
+
+use std::io::Read;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::theme::ThemeTokens;
+use crate::theme_engine::{canonical_tokens_json, diff_tokens, TokenDiff};
+use crate::validate::ValidationError;
+
+pub const DEFAULT_TIMEOUT_SECS: u64 = 60;
+pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1_048_576;
+const MAX_PROMPT_BYTES: usize = 64 * 1024;
+const MAX_BRIEF_BYTES: usize = 8 * 1024;
+
+/// Structured AI error with a stable machine-readable code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl AiError {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: redact(&message.into()),
+        }
+    }
+
+    fn config(message: impl Into<String>) -> Self {
+        Self::new("AI_CONFIG_INVALID", message)
+    }
+}
+
+impl std::fmt::Display for AiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "[{}] {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for AiError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiProviderKind {
+    /// User-run inference server (guide section 13.4). Plain HTTP is
+    /// acceptable on loopback; a key over non-loopback HTTP is refused.
+    Local,
+    /// Hosted API. HTTPS is required; every request needs consent.
+    Cloud,
+}
+
+/// Provider configuration as held by the UI. Contains no secret: the
+/// API key, when needed, is named by environment variable only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderConfig {
+    pub id: String,
+    pub kind: AiProviderKind,
+    /// Base URL of an OpenAI-compatible API, e.g.
+    /// `http://127.0.0.1:1234/v1` or `https://api.openai.com/v1`.
+    pub endpoint: String,
+    pub model: String,
+    /// Name of the environment variable holding the API key, if any.
+    /// The key itself is never part of this struct.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_env: Option<String>,
+    #[serde(default = "default_timeout")]
+    pub timeout_secs: u64,
+    #[serde(default = "default_max_response")]
+    pub max_response_bytes: usize,
+}
+
+fn default_timeout() -> u64 {
+    DEFAULT_TIMEOUT_SECS
+}
+
+fn default_max_response() -> usize {
+    DEFAULT_MAX_RESPONSE_BYTES
+}
+
+impl AiProviderConfig {
+    pub fn validate(&self) -> Result<(), AiError> {
+        if self.id.trim().is_empty() {
+            return Err(AiError::config("provider id must not be empty"));
+        }
+        if self.model.trim().is_empty() {
+            return Err(AiError::config("model must not be empty"));
+        }
+        let (scheme, host) = parse_endpoint(&self.endpoint)?;
+        match self.kind {
+            AiProviderKind::Cloud if scheme != "https" => {
+                return Err(AiError::config("cloud provider endpoint must use https"));
+            }
+            _ => {}
+        }
+        if scheme == "http" && self.api_key_env.is_some() && !is_loopback_host(&host) {
+            return Err(AiError::new(
+                "AI_INSECURE_ENDPOINT",
+                "refusing to send an API key over plain http to a non-loopback host",
+            ));
+        }
+        if let Some(env) = &self.api_key_env {
+            if !is_env_var_name(env) {
+                return Err(AiError::config(format!(
+                    "apiKeyEnv {env:?} is not a valid environment variable name"
+                )));
+            }
+        }
+        if !(1..=300).contains(&self.timeout_secs) {
+            return Err(AiError::config("timeoutSecs must be between 1 and 300"));
+        }
+        if !(1024..=4 * 1024 * 1024).contains(&self.max_response_bytes) {
+            return Err(AiError::config(
+                "maxResponseBytes must be between 1024 and 4194304",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether the named key variable is currently set. The value is
+    /// never returned, logged or serialized.
+    pub fn api_key_configured(&self) -> bool {
+        match &self.api_key_env {
+            None => false,
+            Some(name) => std::env::var(name).map(|v| !v.is_empty()).unwrap_or(false),
+        }
+    }
+
+    fn api_key(&self) -> Result<Option<String>, AiError> {
+        match &self.api_key_env {
+            None => Ok(None),
+            Some(name) => match std::env::var(name) {
+                Ok(value) if !value.is_empty() => Ok(Some(value)),
+                _ => Err(AiError::new(
+                    "AI_API_KEY_MISSING",
+                    format!("environment variable {name} is not set; the key is read from the environment only and is never stored"),
+                )),
+            },
+        }
+    }
+}
+
+fn is_env_var_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && !name.chars().next().unwrap().is_ascii_digit()
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]") || host.starts_with("127.")
+}
+
+/// Minimal endpoint parsing: scheme + host, rejecting userinfo and
+/// fragments so credentials can never hide in a URL.
+fn parse_endpoint(endpoint: &str) -> Result<(String, String), AiError> {
+    let trimmed = endpoint.trim();
+    let (scheme, rest) = trimmed
+        .split_once("://")
+        .ok_or_else(|| AiError::config(format!("endpoint {endpoint:?} must be an http(s) URL")))?;
+    if scheme != "http" && scheme != "https" {
+        return Err(AiError::config(format!(
+            "endpoint scheme {scheme:?} is not http or https"
+        )));
+    }
+    if rest.contains('@') {
+        return Err(AiError::config(
+            "endpoint must not contain userinfo/credentials",
+        ));
+    }
+    if rest.contains('#') {
+        return Err(AiError::config("endpoint must not contain a fragment"));
+    }
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = if let Some(stripped) = authority.strip_prefix('[') {
+        // IPv6 literal: [::1]:1234
+        match stripped.split_once(']') {
+            Some((inside, _)) => format!("[{inside}]"),
+            None => return Err(AiError::config("endpoint has a malformed IPv6 host")),
+        }
+    } else {
+        authority.split(':').next().unwrap_or("").to_string()
+    };
+    if host.is_empty() {
+        return Err(AiError::config("endpoint has no host"));
+    }
+    Ok((scheme.to_string(), host))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCapabilities {
+    pub provider_id: String,
+    pub kind: AiProviderKind,
+    pub endpoint: String,
+    pub model: String,
+    pub streaming: bool,
+    pub structured_json: bool,
+    /// Cloud requests always need explicit per-request consent; the
+    /// shell asks for local endpoints too, this flags the hard rule.
+    pub requires_consent: bool,
+    pub api_key_configured: bool,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRequest {
+    pub system: String,
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
+}
+
+impl AiRequest {
+    pub fn validate(&self) -> Result<(), AiError> {
+        if self.prompt.trim().is_empty() {
+            return Err(AiError::new(
+                "AI_REQUEST_INVALID",
+                "prompt must not be empty",
+            ));
+        }
+        if self.system.len() + self.prompt.len() > MAX_PROMPT_BYTES {
+            return Err(AiError::new(
+                "AI_REQUEST_INVALID",
+                format!("request exceeds {MAX_PROMPT_BYTES} bytes"),
+            ));
+        }
+        if let Some(t) = self.temperature {
+            if !(0.0..=2.0).contains(&t) {
+                return Err(AiError::new(
+                    "AI_REQUEST_INVALID",
+                    "temperature must be between 0 and 2",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiResponse {
+    pub provider_id: String,
+    pub model: String,
+    pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+}
+
+/// Provider contract (guide section 13.1). Synchronous like the rest
+/// of the core; implementations must enforce their own timeout and
+/// response-size limits and must not log secrets.
+pub trait AiProvider: Send + Sync {
+    fn id(&self) -> &str;
+    fn capabilities(&self) -> AiCapabilities;
+    fn generate(&self, request: &AiRequest) -> Result<AiResponse, AiError>;
+}
+
+/// OpenAI-compatible chat-completions client. The same code serves a
+/// local inference server and a cloud API; only the configuration
+/// (endpoint, model, key variable, consent rule) differs.
+pub struct OpenAiCompatibleProvider {
+    config: AiProviderConfig,
+}
+
+impl OpenAiCompatibleProvider {
+    pub fn new(config: AiProviderConfig) -> Result<Self, AiError> {
+        config.validate()?;
+        Ok(Self { config })
+    }
+
+    pub fn config(&self) -> &AiProviderConfig {
+        &self.config
+    }
+
+    fn url(&self, suffix: &str) -> String {
+        let base = self.config.endpoint.trim().trim_end_matches('/');
+        if base.ends_with(suffix) {
+            base.to_string()
+        } else {
+            format!("{base}{suffix}")
+        }
+    }
+
+    fn agent(&self) -> ureq::Agent {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout(Duration::from_secs(self.config.timeout_secs))
+            .build()
+    }
+
+    fn read_capped(&self, reader: impl Read) -> Result<String, AiError> {
+        let limit = self.config.max_response_bytes;
+        let mut buf = Vec::new();
+        reader
+            .take((limit + 1) as u64)
+            .read_to_end(&mut buf)
+            .map_err(|e| AiError::new("AI_UNREACHABLE", format!("reading response: {e}")))?;
+        if buf.len() > limit {
+            return Err(AiError::new(
+                "AI_RESPONSE_TOO_LARGE",
+                format!("response exceeds the {limit} byte limit"),
+            ));
+        }
+        String::from_utf8(buf)
+            .map_err(|_| AiError::new("AI_RESPONSE_INVALID", "response is not valid UTF-8"))
+    }
+
+    /// Optional reachability/model probe: `GET /models`. Sends no
+    /// project data. Returns warnings (e.g. model not listed).
+    pub fn probe(&self) -> Result<Vec<String>, AiError> {
+        let mut request = self.agent().get(&self.url("/models"));
+        if let Some(key) = self.config.api_key()? {
+            request = request.set("Authorization", &format!("Bearer {key}"));
+        }
+        let response = request.call().map_err(map_ureq_error)?;
+        let body = self.read_capped(response.into_reader())?;
+        let value: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|e| AiError::new("AI_RESPONSE_INVALID", format!("/models response: {e}")))?;
+        let mut warnings = Vec::new();
+        if let Some(models) = value.get("data").and_then(|d| d.as_array()) {
+            let listed = models.iter().any(|m| {
+                m.get("id").and_then(|id| id.as_str()) == Some(self.config.model.as_str())
+            });
+            if !listed {
+                warnings.push(format!(
+                    "model {:?} is not listed by the endpoint; it may still work, or the name may be wrong",
+                    self.config.model
+                ));
+            }
+        } else {
+            warnings.push("endpoint /models response has no model list".into());
+        }
+        Ok(warnings)
+    }
+}
+
+fn map_ureq_error(error: ureq::Error) -> AiError {
+    match error {
+        ureq::Error::Status(code, response) => {
+            // Read only a bounded excerpt; never echo a full body that
+            // might contain request details back into logs/UI.
+            let mut excerpt = String::new();
+            let _ = response
+                .into_reader()
+                .take(512)
+                .read_to_string(&mut excerpt);
+            AiError::new(
+                "AI_HTTP_STATUS",
+                format!("provider returned HTTP {code}: {}", excerpt.trim()),
+            )
+        }
+        ureq::Error::Transport(t) => {
+            let message = t.to_string();
+            if message.to_lowercase().contains("timed out")
+                || message.to_lowercase().contains("timeout")
+            {
+                AiError::new(
+                    "AI_TIMEOUT",
+                    format!("provider request timed out: {message}"),
+                )
+            } else {
+                AiError::new("AI_UNREACHABLE", format!("provider unreachable: {message}"))
+            }
+        }
+    }
+}
+
+impl AiProvider for OpenAiCompatibleProvider {
+    fn id(&self) -> &str {
+        &self.config.id
+    }
+
+    fn capabilities(&self) -> AiCapabilities {
+        let mut warnings = Vec::new();
+        if self.config.kind == AiProviderKind::Local && self.config.endpoint.starts_with("http://")
+        {
+            warnings.push(
+                "local endpoint uses plain http; keep it on loopback or a trusted network".into(),
+            );
+        }
+        if self.config.api_key_env.is_some() && !self.config.api_key_configured() {
+            warnings.push(
+                "the named API key environment variable is not set in the app environment".into(),
+            );
+        }
+        AiCapabilities {
+            provider_id: self.config.id.clone(),
+            kind: self.config.kind,
+            endpoint: self.config.endpoint.clone(),
+            model: self.config.model.clone(),
+            streaming: false,
+            structured_json: true,
+            requires_consent: self.config.kind == AiProviderKind::Cloud,
+            api_key_configured: self.config.api_key_configured(),
+            warnings,
+        }
+    }
+
+    fn generate(&self, request: &AiRequest) -> Result<AiResponse, AiError> {
+        request.validate()?;
+        let mut body = serde_json::json!({
+            "model": self.config.model,
+            "messages": [
+                { "role": "system", "content": redact(&request.system) },
+                { "role": "user", "content": redact(&request.prompt) },
+            ],
+        });
+        if let Some(max_tokens) = request.max_tokens {
+            body["max_tokens"] = serde_json::json!(max_tokens);
+        }
+        if let Some(temperature) = request.temperature {
+            body["temperature"] = serde_json::json!(temperature);
+        }
+        let mut http = self
+            .agent()
+            .post(&self.url("/chat/completions"))
+            .set("Content-Type", "application/json");
+        if let Some(key) = self.config.api_key()? {
+            http = http.set("Authorization", &format!("Bearer {key}"));
+        }
+        let response = http.send_json(body).map_err(map_ureq_error)?;
+        let text = self.read_capped(response.into_reader())?;
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+            AiError::new(
+                "AI_RESPONSE_INVALID",
+                format!("provider response is not JSON: {e}"),
+            )
+        })?;
+        let choice = value.get("choices").and_then(|c| c.get(0)).ok_or_else(|| {
+            AiError::new("AI_RESPONSE_INVALID", "provider response has no choices")
+        })?;
+        let content = choice
+            .get("message")
+            .and_then(|m| m.get("content"))
+            .and_then(|c| c.as_str())
+            .ok_or_else(|| {
+                AiError::new(
+                    "AI_RESPONSE_INVALID",
+                    "provider response choice has no text content",
+                )
+            })?;
+        Ok(AiResponse {
+            provider_id: self.config.id.clone(),
+            model: value
+                .get("model")
+                .and_then(|m| m.as_str())
+                .unwrap_or(&self.config.model)
+                .to_string(),
+            content: content.to_string(),
+            finish_reason: choice
+                .get("finish_reason")
+                .and_then(|f| f.as_str())
+                .map(str::to_string),
+        })
+    }
+}
+
+/// Redact secrets and sensitive paths from text destined for a prompt,
+/// a log or the UI. Conservative pattern removal without a regex
+/// dependency: `sk-…` keys, bearer tokens, `key=value` secrets and
+/// home-directory prefixes.
+pub fn redact(text: &str) -> String {
+    let mut out = text.to_string();
+    // Home directory prefixes: /home/<user>/ -> ~/ and /Users/<user>/ -> ~/
+    for marker in ["/home/", "/Users/"] {
+        while let Some(start) = out.find(marker) {
+            let rest = &out[start + marker.len()..];
+            let user_len = rest
+                .find(|c: char| c == '/' || c.is_whitespace())
+                .unwrap_or(rest.len());
+            if user_len == 0 {
+                break;
+            }
+            out.replace_range(start..start + marker.len() + user_len, "~");
+        }
+    }
+    // Token-like runs: sk-..., and values after secret-ish keys.
+    let mut result = String::with_capacity(out.len());
+    let chars = out.chars();
+    let mut word = String::new();
+    let flush = |word: &mut String, result: &mut String| {
+        if is_secret_like(word) {
+            result.push_str("[redacted]");
+        } else {
+            result.push_str(word);
+        }
+        word.clear();
+    };
+    for c in chars {
+        if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '=' | ':' | '/') {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut result);
+            result.push(c);
+        }
+    }
+    flush(&mut word, &mut result);
+    result
+}
+
+fn is_secret_like(word: &str) -> bool {
+    let lower = word.to_lowercase();
+    if lower.starts_with("sk-") && word.len() >= 12 {
+        return true;
+    }
+    for key in [
+        "api_key=",
+        "apikey=",
+        "api-key=",
+        "password=",
+        "secret=",
+        "token=",
+        "authorization:",
+        "bearer",
+    ] {
+        if lower == key.trim_end_matches(['=', ':']) {
+            return false; // the label itself is not secret
+        }
+        if lower.starts_with(key) && word.len() > key.len() + 3 {
+            return true;
+        }
+    }
+    false
+}
+
+// --- Theme proposal workflow (guide section 13.2) ---
+
+/// Exact request preview for the consent gate: what would be sent,
+/// to whom. The UI shows this verbatim before any network call.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRequestPreview {
+    pub provider_id: String,
+    pub kind: AiProviderKind,
+    pub endpoint: String,
+    pub model: String,
+    pub system: String,
+    pub prompt: String,
+    pub sends_project_data: bool,
+    pub requires_consent: bool,
+}
+
+pub fn build_theme_request(
+    brief: &str,
+    current_tokens: Option<&ThemeTokens>,
+) -> Result<AiRequest, AiError> {
+    let brief = brief.trim();
+    if brief.is_empty() {
+        return Err(AiError::new(
+            "AI_REQUEST_INVALID",
+            "brief must not be empty",
+        ));
+    }
+    if brief.len() > MAX_BRIEF_BYTES {
+        return Err(AiError::new(
+            "AI_REQUEST_INVALID",
+            format!("brief exceeds {MAX_BRIEF_BYTES} bytes"),
+        ));
+    }
+    let system = "You design desktop theme tokens for ScarLiX Studio. \
+        Reply with a single JSON object only, no markdown fences, no commentary. \
+        The object must match this shape: {\"schemaVersion\":\"1.0.0\",\
+        \"colors\":{\"background\":\"#RRGGBB\",\"surface\":\"#RRGGBB\",\
+        \"surfaceElevated\":\"#RRGGBB\",\"primary\":\"#RRGGBB\",\"secondary\":\"#RRGGBB\",\
+        \"accent\":\"#RRGGBB\",\"text\":\"#RRGGBB\",\"textMuted\":\"#RRGGBB\",\
+        \"border\":\"#RRGGBB\",\"success\":\"#RRGGBB\",\"warning\":\"#RRGGBB\",\
+        \"danger\":\"#RRGGBB\"},\"typography\":{\"family\":\"Inter\",\"sizeBase\":14,\
+        \"weightRegular\":400,\"weightMedium\":500,\"weightBold\":700},\
+        \"shape\":{\"radiusSmall\":6,\"radiusMedium\":10,\"radiusLarge\":16,\"borderWidth\":1},\
+        \"spacing\":{\"xs\":4,\"sm\":8,\"md\":12,\"lg\":16,\"xl\":24},\
+        \"effects\":{\"panelOpacity\":0.94,\"blurIntent\":18}}. \
+        All twelve colors are required, hex sRGB, text must contrast with background."
+        .to_string();
+    let mut prompt = format!("Theme brief: {}", redact(brief));
+    if let Some(tokens) = current_tokens {
+        prompt.push_str(
+            "\n\nCurrent theme tokens to revise (keep what fits, change what the brief asks):\n",
+        );
+        prompt.push_str(&canonical_tokens_json(tokens));
+    }
+    let request = AiRequest {
+        system,
+        prompt,
+        max_tokens: Some(1200),
+        temperature: Some(0.7),
+    };
+    request.validate()?;
+    Ok(request)
+}
+
+pub fn preview_theme_request(
+    config: &AiProviderConfig,
+    brief: &str,
+    current_tokens: Option<&ThemeTokens>,
+) -> Result<AiRequestPreview, AiError> {
+    config.validate()?;
+    let request = build_theme_request(brief, current_tokens)?;
+    Ok(AiRequestPreview {
+        provider_id: config.id.clone(),
+        kind: config.kind,
+        endpoint: config.endpoint.clone(),
+        model: config.model.clone(),
+        system: request.system,
+        prompt: request.prompt,
+        sends_project_data: current_tokens.is_some(),
+        requires_consent: true,
+    })
+}
+
+/// A parsed, validated (or rejected) AI theme proposal. Applying it is
+/// a separate explicit user action through the existing save flow.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeProposal {
+    pub provider_id: String,
+    pub model: String,
+    pub valid: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<ThemeTokens>,
+    pub issues: Vec<ValidationError>,
+    /// Per-token diff against the current tokens, when both exist.
+    pub diff: Vec<TokenDiff>,
+    /// Bounded, redacted excerpt of the raw model output for review.
+    pub raw_excerpt: String,
+}
+
+pub fn proposal_from_response(
+    response: &AiResponse,
+    current_tokens: Option<&ThemeTokens>,
+) -> ThemeProposal {
+    let raw_excerpt: String = redact(&response.content).chars().take(2000).collect();
+    let json_text = extract_json_object(&response.content);
+    let (tokens, issues) = match json_text {
+        None => (
+            None,
+            vec![ValidationError::new(
+                "proposal",
+                "model output contains no JSON object",
+            )],
+        ),
+        Some(text) => match ThemeTokens::from_json(&text) {
+            Ok(tokens) => {
+                let issues = tokens.validate();
+                (Some(tokens), issues)
+            }
+            Err(e) => (None, vec![e]),
+        },
+    };
+    let valid = tokens.is_some() && issues.is_empty();
+    let diff = match (&tokens, current_tokens) {
+        (Some(new), Some(old)) if valid => diff_tokens(old, new),
+        _ => Vec::new(),
+    };
+    ThemeProposal {
+        provider_id: response.provider_id.clone(),
+        model: response.model.clone(),
+        valid,
+        tokens: if valid { tokens } else { None },
+        issues,
+        diff,
+        raw_excerpt,
+    }
+}
+
+/// Extract the first balanced-looking JSON object, tolerating code
+/// fences and surrounding commentary. The result is still fully
+/// parsed and validated afterwards; this only locates the payload.
+fn extract_json_object(content: &str) -> Option<String> {
+    let start = content.find('{')?;
+    let end = content.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    Some(content[start..=end].to_string())
+}
+
+/// Generate a theme proposal. `consent` must be true: the caller (UI)
+/// has shown [`preview_theme_request`] output and the user confirmed
+/// sending exactly that content to this provider.
+pub fn generate_theme_proposal(
+    provider: &dyn AiProvider,
+    brief: &str,
+    current_tokens: Option<&ThemeTokens>,
+    consent: bool,
+) -> Result<ThemeProposal, AiError> {
+    if !consent {
+        return Err(AiError::new(
+            "AI_CONSENT_REQUIRED",
+            "explicit consent is required before sending anything to an AI provider",
+        ));
+    }
+    let request = build_theme_request(brief, current_tokens)?;
+    let response = provider.generate(&request)?;
+    Ok(proposal_from_response(&response, current_tokens))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write as _;
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+
+    fn config(endpoint: &str) -> AiProviderConfig {
+        AiProviderConfig {
+            id: "local-test".into(),
+            kind: AiProviderKind::Local,
+            endpoint: endpoint.into(),
+            model: "test-model".into(),
+            api_key_env: None,
+            timeout_secs: 10,
+            max_response_bytes: 64 * 1024,
+        }
+    }
+
+    fn tokens() -> ThemeTokens {
+        ThemeTokens::from_json(include_str!(
+            "../../../examples/themes/midnight/theme/tokens.json"
+        ))
+        .unwrap()
+    }
+
+    struct MockProvider {
+        content: String,
+    }
+
+    impl AiProvider for MockProvider {
+        fn id(&self) -> &str {
+            "mock"
+        }
+        fn capabilities(&self) -> AiCapabilities {
+            AiCapabilities {
+                provider_id: "mock".into(),
+                kind: AiProviderKind::Local,
+                endpoint: "mock://local".into(),
+                model: "mock-model".into(),
+                streaming: false,
+                structured_json: true,
+                requires_consent: true,
+                api_key_configured: false,
+                warnings: Vec::new(),
+            }
+        }
+        fn generate(&self, _request: &AiRequest) -> Result<AiResponse, AiError> {
+            Ok(AiResponse {
+                provider_id: "mock".into(),
+                model: "mock-model".into(),
+                content: self.content.clone(),
+                finish_reason: Some("stop".into()),
+            })
+        }
+    }
+
+    #[test]
+    fn config_validation_rules() {
+        assert!(config("http://127.0.0.1:1234/v1").validate().is_ok());
+        let mut cloud = config("http://api.example.com/v1");
+        cloud.kind = AiProviderKind::Cloud;
+        assert_eq!(cloud.validate().unwrap_err().code, "AI_CONFIG_INVALID");
+        cloud.endpoint = "https://api.example.com/v1".into();
+        assert!(cloud.validate().is_ok());
+
+        let mut keyed = config("http://192.168.1.10:1234/v1");
+        keyed.api_key_env = Some("MY_KEY".into());
+        assert_eq!(keyed.validate().unwrap_err().code, "AI_INSECURE_ENDPOINT");
+
+        let mut bad_env = config("http://127.0.0.1:1234/v1");
+        bad_env.api_key_env = Some("not a var!".into());
+        assert!(bad_env.validate().is_err());
+
+        let mut userinfo = config("https://user:pass@api.example.com/v1");
+        userinfo.kind = AiProviderKind::Cloud;
+        assert!(userinfo.validate().is_err());
+    }
+
+    #[test]
+    fn redaction_removes_secrets_and_home_paths() {
+        let text = "key sk-1234567890abcdef at /home/morena/projects/x \
+                    api_key=hunter2hunter2 Authorization: Bearer abcdefghij";
+        let redacted = redact(text);
+        assert!(!redacted.contains("sk-1234"), "{redacted}");
+        assert!(!redacted.contains("morena"), "{redacted}");
+        assert!(!redacted.contains("hunter2"), "{redacted}");
+        assert!(redacted.contains("~/projects/x"), "{redacted}");
+    }
+
+    #[test]
+    fn consent_is_required_before_generate() {
+        let provider = MockProvider {
+            content: "{}".into(),
+        };
+        let err = generate_theme_proposal(&provider, "dark forest", None, false).unwrap_err();
+        assert_eq!(err.code, "AI_CONSENT_REQUIRED");
+    }
+
+    #[test]
+    fn valid_proposal_parsed_validated_and_diffed() {
+        let mut changed = tokens();
+        changed.colors.insert("primary".into(), "#00FF00".into());
+        let provider = MockProvider {
+            content: format!(
+                "Here you go:\n```json\n{}\n```",
+                canonical_tokens_json(&changed)
+            ),
+        };
+        let proposal =
+            generate_theme_proposal(&provider, "greener", Some(&tokens()), true).unwrap();
+        assert!(proposal.valid, "issues: {:?}", proposal.issues);
+        assert_eq!(
+            proposal.tokens.unwrap().colors.get("primary").unwrap(),
+            "#00FF00"
+        );
+        assert!(proposal
+            .diff
+            .iter()
+            .any(|d| d.path == "colors.primary" && d.change == "changed"));
+    }
+
+    #[test]
+    fn invalid_proposal_is_reported_not_applied() {
+        let provider = MockProvider {
+            content: "{\"schemaVersion\":\"1.0.0\",\"colors\":{\"primary\":\"purple\"}}".into(),
+        };
+        let proposal = generate_theme_proposal(&provider, "x", Some(&tokens()), true).unwrap();
+        assert!(!proposal.valid);
+        assert!(proposal.tokens.is_none());
+        assert!(!proposal.issues.is_empty());
+
+        let provider = MockProvider {
+            content: "no json here, sorry".into(),
+        };
+        let proposal = generate_theme_proposal(&provider, "x", None, true).unwrap();
+        assert!(!proposal.valid);
+        assert!(proposal.tokens.is_none());
+    }
+
+    #[test]
+    fn preview_shows_exact_request_and_redacts_brief() {
+        let preview = preview_theme_request(
+            &config("http://127.0.0.1:1234/v1"),
+            "dark, my key is sk-1234567890abcdef",
+            Some(&tokens()),
+        )
+        .unwrap();
+        assert!(preview.sends_project_data);
+        assert!(preview.requires_consent);
+        assert!(!preview.prompt.contains("sk-1234"));
+        assert!(preview.prompt.contains("colors"));
+    }
+
+    /// Spin up a one-shot mock OpenAI-compatible server on loopback.
+    /// Returns (endpoint, receiver for the raw request text).
+    fn mock_server(status: u16, body: String) -> (String, mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                // Read headers, then the body per Content-Length.
+                let mut header_end = None;
+                let mut content_length = 0usize;
+                loop {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            buf.extend_from_slice(&chunk[..n]);
+                            if header_end.is_none() {
+                                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                    header_end = Some(pos + 4);
+                                    let headers =
+                                        String::from_utf8_lossy(&buf[..pos]).to_lowercase();
+                                    for line in headers.lines() {
+                                        if let Some(v) = line.strip_prefix("content-length:") {
+                                            content_length = v.trim().parse().unwrap_or(0);
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(end) = header_end {
+                                if buf.len() >= end + content_length {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+                let response = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (format!("http://{addr}/v1"), rx)
+    }
+
+    #[test]
+    fn http_provider_round_trip_against_mock_server() {
+        let body = serde_json::json!({
+            "model": "test-model",
+            "choices": [{
+                "message": {"role": "assistant", "content": "{\"ok\":true}"},
+                "finish_reason": "stop"
+            }]
+        })
+        .to_string();
+        let (endpoint, rx) = mock_server(200, body);
+        std::env::set_var("SCARLIX_TEST_AI_KEY", "test-key-value");
+        let mut cfg = config(&endpoint);
+        cfg.api_key_env = Some("SCARLIX_TEST_AI_KEY".into());
+        let provider = OpenAiCompatibleProvider::new(cfg).unwrap();
+        let response = provider
+            .generate(&AiRequest {
+                system: "sys".into(),
+                prompt: "hello".into(),
+                max_tokens: Some(16),
+                temperature: None,
+            })
+            .unwrap();
+        assert_eq!(response.content, "{\"ok\":true}");
+        let raw_request = rx.recv().unwrap();
+        assert!(
+            raw_request.contains("POST /v1/chat/completions"),
+            "{raw_request}"
+        );
+        assert!(
+            raw_request
+                .to_lowercase()
+                .contains("authorization: bearer test-key-value"),
+            "{raw_request}"
+        );
+        assert!(raw_request.contains("\"model\":\"test-model\""));
+        std::env::remove_var("SCARLIX_TEST_AI_KEY");
+    }
+
+    #[test]
+    fn http_provider_errors_are_structured() {
+        let (endpoint, _rx) = mock_server(500, "{\"error\":\"boom\"}".into());
+        let provider = OpenAiCompatibleProvider::new(config(&endpoint)).unwrap();
+        let err = provider
+            .generate(&AiRequest {
+                system: "s".into(),
+                prompt: "p".into(),
+                max_tokens: None,
+                temperature: None,
+            })
+            .unwrap_err();
+        assert_eq!(err.code, "AI_HTTP_STATUS");
+        assert!(err.message.contains("500"));
+
+        // Oversized response is refused, not buffered unboundedly.
+        let big = "x".repeat(5000);
+        let (endpoint, _rx) = mock_server(200, big);
+        let mut cfg = config(&endpoint);
+        cfg.max_response_bytes = 1024;
+        let provider = OpenAiCompatibleProvider::new(cfg).unwrap();
+        let err = provider
+            .generate(&AiRequest {
+                system: "s".into(),
+                prompt: "p".into(),
+                max_tokens: None,
+                temperature: None,
+            })
+            .unwrap_err();
+        assert_eq!(err.code, "AI_RESPONSE_TOO_LARGE");
+    }
+
+    #[test]
+    fn missing_key_env_is_structured_error() {
+        std::env::remove_var("SCARLIX_TEST_MISSING_KEY");
+        let mut cfg = config("http://127.0.0.1:9/v1");
+        cfg.api_key_env = Some("SCARLIX_TEST_MISSING_KEY".into());
+        let provider = OpenAiCompatibleProvider::new(cfg).unwrap();
+        assert!(!provider.capabilities().api_key_configured);
+        let err = provider
+            .generate(&AiRequest {
+                system: "s".into(),
+                prompt: "p".into(),
+                max_tokens: None,
+                temperature: None,
+            })
+            .unwrap_err();
+        assert_eq!(err.code, "AI_API_KEY_MISSING");
+    }
+}
