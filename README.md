@@ -10,8 +10,9 @@ project model to one compositor or shell.
 > crate (`crates/scarlix-core`: manifest + theme token model,
 > validation, project create/open/save with atomic writes, migration
 > registry) exist and are tested on the target machine (CachyOS;
-> niri 26.04 and Noctalia 5.8.0 are installed there, while the owner's
-> current session runs COSMIC). The Tauri 2 + Svelte 5 shell provides
+> niri 26.04 and Noctalia 5.8.0 are installed there; the machine has
+> two accounts, one running COSMIC and the owner's running
+> niri + Noctalia). The Tauri 2 + Svelte 5 shell provides
 > environment diagnostics, project create/open/save with an
 > unsaved-changes indicator and recent projects, a Theme Studio token
 > editor (metadata-driven fields, backend validation, labelled token
@@ -38,9 +39,14 @@ project model to one compositor or shell.
 > `.tar.gz` packages with checksum manifests, inspect without
 > extraction, plan/apply install/uninstall into a user directory;
 > signature metadata is reported, not verified; see
-> `docs/packages/README.md`). Launching the GUI, live Noctalia
-> behavior and any real AI endpoint are not yet verified; see
-> `docs/development/environment.md`.
+> `docs/packages/README.md`). The GUI was first verified by the owner
+> on 2026-12-22 in his own niri session on CachyOS (Wayland,
+> linux/x86_64): ScarLiX Studio 0.1.0 rendered the Adapter Manager,
+> AI Assistant, Package Library and Widget & Plugin Studio sections,
+> detected Noctalia 5.8.0 as the tested version, and showed the
+> Midnight sample as a valid SUDP project. Live Noctalia palette/plugin
+> behavior, any real AI endpoint and release bundling are not yet
+> verified; see `docs/development/environment.md`.
 
 ## Principles
 
@@ -98,9 +104,11 @@ python3 scripts/generate-icons.py
 Milestones A–F (Foundation → SUDP → Theme Engine → Adapter SDK/Noctalia →
 Widgets/Plugins → AI/Packages) follow the ScarLiX Studio Technical
 Architecture, Engineering and SDK Implementation Guide v0.1.0. The first
-integration target is Noctalia (installed on the target machine,
-whose current session is COSMIC, not Niri); its theme
-schema will be verified against upstream before any adapter code is written.
+integration target is Noctalia on niri; its palette and plugin formats
+were verified against the installed Noctalia 5.8.0 before the adapter
+code was written (see `docs/adapters/`), and the GUI has since run in
+the owner's niri session. Next verification steps are live Noctalia
+palette/plugin behavior, a real AI endpoint and release bundling.
 
 ## License
 

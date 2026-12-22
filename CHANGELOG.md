@@ -6,6 +6,17 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Verified
+
+- GUI launch verified by the owner on 2026-12-22 in his niri session
+  on CachyOS (Wayland, linux/x86_64): ScarLiX Studio 0.1.0 rendered
+  the Adapter Manager, AI Assistant, Package Library and Widget &
+  Plugin Studio sections, detected Noctalia 5.8.0 as the tested
+  version, and showed the Midnight sample as a valid SUDP project.
+  Live Noctalia palette/plugin behavior, real AI endpoints and
+  release bundling remain unverified. (Earlier entries below record
+  the state at the time they were written.)
+
 ### Added
 
 - Milestone A bootstrap: repository skeleton, architecture overview,

@@ -173,3 +173,17 @@ exists in the repository, project files or logs (keys are read from
 a named environment variable at request time only). Package
 signature metadata is reported as unverified. GUI launch, live
 Noctalia session behavior and bundling remain unverified.
+
+## Update 2026-12-22 (evening): GUI verified in the owner's niri session
+
+The owner ran the debug binary himself in his own account/session on
+hugox and reported the copied UI text back. Verified: ScarLiX Studio
+0.1.0 on linux/x86_64 under Wayland with desktop niri; Noctalia
+5.8.0 detected as the tested version (including `noctalia --version`
+output); the Midnight sample shown as a valid SUDP project with its
+palette; Adapter Manager capabilities/compatibility notes, AI
+Assistant, Package Library and Widget & Plugin Studio sections all
+rendered. This closes the "GUI never launched" gap. Still unverified:
+live Noctalia behavior after selecting an exported palette (hot
+reload and actual appearance), enabling a generated plugin in a live
+session, any real AI endpoint, and release bundling.
