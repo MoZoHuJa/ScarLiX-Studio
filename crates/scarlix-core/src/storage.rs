@@ -202,6 +202,7 @@ pub fn create_project(
             theme: Some(DEFAULT_THEME_PATH.into()),
             widgets: Vec::new(),
             plugins: Vec::new(),
+            ..Default::default()
         },
         assets: Vec::new(),
         extensions: BTreeMap::new(),

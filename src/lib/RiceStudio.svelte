@@ -1,0 +1,1092 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import {
+    riceApplyExport,
+    riceCompositorInfo,
+    riceCreateFromTemplate,
+    riceDiff,
+    riceImportDotfiles,
+    ricePlanExport,
+    riceTargetsInfo,
+    riceTemplateList,
+    riceValidate,
+  } from "./api";
+  import ApplyTransaction from "./ApplyTransaction.svelte";
+  import PresetStudio from "./PresetStudio.svelte";
+  import { conflictingBindIds } from "./riceLogic.js";
+  import type {
+    BarItem,
+    CommandError,
+    ExportApplyReport,
+    ExportPlan,
+    ProjectManifest,
+    RiceCompositorInfo,
+    RiceKeybind,
+    RiceImportReport,
+    RiceProject,
+    RiceTargetInfo,
+    RiceTemplateInfo,
+    RiceWindowRule,
+    RiceWidget,
+    ThemeTokens,
+    TokenDiff,
+    ValidationReport,
+    WidgetAnchor,
+  } from "./types";
+
+  interface Props {
+    tokens: ThemeTokens | null;
+    manifest: ProjectManifest | null;
+    inDesktopShell: boolean;
+  }
+  let { tokens, manifest, inDesktopShell }: Props = $props();
+
+  // Shell/Rice Studio (Milestones N/O). Everything here is a draft:
+  // the live desktop changes only after an explicit export Apply
+  // into a user-chosen directory (transactional, with undo/doctor).
+  type Chapter =
+    | "bar" | "desktop" | "lock" | "compositor" | "theme" | "system" | "preset" | "targets";
+  type Lane = "start" | "center" | "end";
+
+  const BAR_CATALOG: [string, string][] = [
+    ["launcher", "Launcher"], ["wallpaper", "Wallpaper"], ["workspaces", "Workspaces"],
+    ["clock", "Clock"], ["media", "Media"], ["tray", "Tray"],
+    ["notifications", "Notifications"], ["clipboard", "Clipboard"],
+    ["network", "Network"], ["bluetooth", "Bluetooth"], ["volume", "Volume"],
+    ["brightness", "Brightness"], ["battery", "Battery"],
+    ["control-center", "Control Center"], ["session", "Session"],
+    ["active_window", "Active Window"], ["cpu", "CPU"], ["ram", "RAM"],
+    ["temp", "Temperature"], ["spacer", "Spacer"],
+  ];
+  const DESKTOP_CATALOG: [string, string][] = [
+    ["clock", "Clock"], ["calendar", "Calendar"], ["weather", "Weather"],
+    ["media_player", "Media Player"], ["sysmon", "System Monitor"],
+    ["label", "Label"], ["welcome", "Welcome"], ["button", "Button"],
+    ["volume", "Volume"], ["audio_visualizer", "Audio Visualizer"],
+  ];
+  const ANCHORS: WidgetAnchor[] = [
+    "top-left", "top-center", "top-right",
+    "center-left", "center", "center-right",
+    "bottom-left", "bottom-center", "bottom-right",
+  ];
+
+  let templates = $state<RiceTemplateInfo[]>([]);
+  let templateId = $state("cozy-top");
+  let riceName = $state("My Rice");
+  let base = $state<RiceProject | null>(null);
+  let draft = $state<RiceProject | null>(null);
+  let chapter = $state<Chapter>("bar");
+  let highlight = $state("");
+  let validation = $state<ValidationReport | null>(null);
+  let diff = $state<TokenDiff[]>([]);
+  let busy = $state(false);
+  let error = $state("");
+  let notice = $state("");
+  let addBarKind = $state("clock");
+  let addWidgetKind = $state("clock");
+  let dragItem = $state<{ lane: Lane; id: string } | null>(null);
+  let dragWidget = $state<string | null>(null);
+  let plateEl = $state<HTMLDivElement | null>(null);
+  let destDir = $state("~/scarlix-rice-export");
+  let target = $state("noctalia");
+  let plan = $state<ExportPlan | null>(null);
+  let approveOverwrite = $state(false);
+  let applyReport = $state<ExportApplyReport | null>(null);
+  let compositorInfo = $state<RiceCompositorInfo | null>(null);
+  let targetsInfo = $state<RiceTargetInfo[]>([]);
+  let importDir = $state("~/dotfiles");
+  let importReport = $state<RiceImportReport | null>(null);
+  let newChord = $state("Mod+Return");
+  let newAction = $state("close-window");
+
+  const dirty = $derived(
+    base !== null && draft !== null && JSON.stringify(base) !== JSON.stringify(draft),
+  );
+  const colors = $derived(draft?.theme.tokens.colors ?? tokens?.colors ?? {});
+  const conflictIds = $derived(
+    draft ? conflictingBindIds(draft.shell ? draft.compositor.keybinds : []) : new Set<string>(),
+  );
+  const needsApproval = $derived(
+    plan?.files.some((f) => f.action === "replace") ?? false,
+  );
+
+  function errorMessage(e: unknown): string {
+    if (e instanceof Error) return e.message;
+    const err = e as Partial<CommandError>;
+    if (err && typeof err.message === "string") {
+      const list = (err.issues ?? []).map((i) => `${i.path}: ${i.message}`).join("; ");
+      return list ? `${err.message} — ${list}` : err.message;
+    }
+    return String(e);
+  }
+
+  function clone<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+
+  async function refreshChecks() {
+    if (!draft || !base || !inDesktopShell) return;
+    try {
+      validation = await riceValidate(clone(draft));
+      diff = await riceDiff(clone(base), clone(draft));
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function createDraft() {
+    if (!tokens) {
+      error = "Open a project or load the sample theme first — a rice needs theme tokens.";
+      return;
+    }
+    busy = true;
+    error = "";
+    notice = "";
+    plan = null;
+    applyReport = null;
+    try {
+      const created = await riceCreateFromTemplate(templateId, riceName, clone(tokens));
+      base = clone(created);
+      draft = clone(created);
+      notice = `Draft “${created.name}” created from template. Nothing on your desktop changed.`;
+      await refreshChecks();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function revertDraft() {
+    if (!base) return;
+    draft = clone(base);
+    plan = null;
+    notice = "Draft reverted to the template/base state.";
+    void refreshChecks();
+  }
+
+  function touch() {
+    plan = null;
+    void refreshChecks();
+  }
+
+  // --- Bar lane editing (drag-and-drop + keyboard-friendly moves) ---
+  function moveItem(from: Lane, id: string, to: Lane, beforeId: string | null) {
+    if (!draft) return;
+    const bar = draft.shell.bar;
+    const index = bar[from].findIndex((i) => i.id === id);
+    if (index < 0) return;
+    const [item] = bar[from].splice(index, 1);
+    const targetIndex = beforeId ? bar[to].findIndex((i) => i.id === beforeId) : -1;
+    if (targetIndex >= 0) bar[to].splice(targetIndex, 0, item);
+    else bar[to].push(item);
+    touch();
+  }
+
+  function uniqueId(kind: string): string {
+    const used = new Set<string>();
+    if (draft) {
+      for (const lane of ["start", "center", "end"] as Lane[]) {
+        for (const item of draft.shell.bar[lane]) used.add(item.id);
+      }
+      for (const w of [...draft.shell.desktopWidgets, ...draft.shell.lockWidgets]) {
+        used.add(w.id);
+      }
+      for (const b of draft.compositor.keybinds) used.add(b.id);
+      for (const r of draft.compositor.windowRules) used.add(r.id);
+    }
+    let id = kind.replaceAll("_", "-");
+    let n = 2;
+    while (used.has(id)) id = `${kind.replaceAll("_", "-")}-${n++}`;
+    return id;
+  }
+
+  function addBarItem() {
+    if (!draft) return;
+    const label = BAR_CATALOG.find(([k]) => k === addBarKind)?.[1] ?? addBarKind;
+    draft.shell.bar.end.push({
+      id: uniqueId(addBarKind),
+      kind: addBarKind,
+      label,
+      enabled: true,
+    });
+    touch();
+  }
+
+  function removeBarItem(lane: Lane, id: string) {
+    if (!draft) return;
+    draft.shell.bar[lane] = draft.shell.bar[lane].filter((i) => i.id !== id);
+    touch();
+  }
+
+  // --- Desktop/lock widget editing ---
+  function widgetList(): RiceWidget[] {
+    if (!draft) return [];
+    return chapter === "lock" ? draft.shell.lockWidgets : draft.shell.desktopWidgets;
+  }
+
+  function addWidget() {
+    if (!draft) return;
+    const label = DESKTOP_CATALOG.find(([k]) => k === addWidgetKind)?.[1] ?? addWidgetKind;
+    widgetList().push({
+      id: uniqueId(addWidgetKind),
+      kind: addWidgetKind,
+      label,
+      anchor: "center",
+      cx: draft.plateWidth / 2,
+      cy: draft.plateHeight / 2,
+      boxWidth: 0,
+      boxHeight: 0,
+      rotationDegrees: 0,
+      enabled: true,
+      settings: addWidgetKind === "clock" ? { format: "{:%H:%M}" } : {},
+    });
+    touch();
+  }
+
+  function removeWidget(id: string) {
+    if (!draft) return;
+    if (chapter === "lock") {
+      draft.shell.lockWidgets = draft.shell.lockWidgets.filter((w) => w.id !== id);
+    } else {
+      draft.shell.desktopWidgets = draft.shell.desktopWidgets.filter((w) => w.id !== id);
+    }
+    touch();
+  }
+
+  function anchorWidget(widget: RiceWidget, anchor: WidgetAnchor) {
+    if (!draft) return;
+    widget.anchor = anchor;
+    const [fx, fy] = anchorFraction(anchor);
+    const padX = 220;
+    const padY = 140;
+    widget.cx = Math.round(padX + fx * (draft.plateWidth - padX * 2));
+    widget.cy = Math.round(padY + fy * (draft.plateHeight - padY * 2));
+    touch();
+  }
+
+  function anchorFraction(anchor: WidgetAnchor): [number, number] {
+    const [row, col] = anchor === "center" ? ["center", "center"] : anchor.split("-");
+    const x = col === "left" ? 0 : col === "right" ? 1 : 0.5;
+    const y = row === "top" ? 0 : row === "bottom" ? 1 : 0.5;
+    return [x, y];
+  }
+
+  function platePointerMove(event: PointerEvent) {
+    if (!draft || !dragWidget || !plateEl) return;
+    const rect = plateEl.getBoundingClientRect();
+    const widget = widgetList().find((w) => w.id === dragWidget);
+    if (!widget) return;
+    widget.cx = Math.round(
+      Math.min(Math.max(((event.clientX - rect.left) / rect.width) * draft.plateWidth, 0), draft.plateWidth),
+    );
+    widget.cy = Math.round(
+      Math.min(Math.max(((event.clientY - rect.top) / rect.height) * draft.plateHeight, 0), draft.plateHeight),
+    );
+  }
+
+  function platePointerUp() {
+    if (dragWidget) {
+      dragWidget = null;
+      touch();
+    }
+  }
+
+  // --- Compositor chapter (Milestone P) ---
+  function actionArgumentKind(actionId: string): string {
+    return compositorInfo?.actions.find((a) => a.id === actionId)?.argument ?? "none";
+  }
+
+  function markUserBind(bind: RiceKeybind) {
+    bind.origin = "user";
+    touch();
+  }
+
+  function addKeybind() {
+    if (!draft) return;
+    const kind = actionArgumentKind(newAction);
+    const bind: RiceKeybind = {
+      id: uniqueId(newAction),
+      chord: newChord.trim(),
+      action: newAction,
+      enabled: true,
+      origin: "user",
+    };
+    if (kind === "app") bind.app = draft.apps.terminal ?? "alacritty";
+    else if (kind === "workspace") bind.argument = "1";
+    else if (kind === "percent") bind.argument = "+10%";
+    else if (kind === "layout-direction") bind.argument = "next";
+    draft.compositor.keybinds.push(bind);
+    touch();
+  }
+
+  function removeKeybind(id: string) {
+    if (!draft) return;
+    draft.compositor.keybinds = draft.compositor.keybinds.filter((b) => b.id !== id);
+    touch();
+  }
+
+  function addWindowRule() {
+    if (!draft) return;
+    const rule: RiceWindowRule = {
+      id: uniqueId("window-rule"),
+      label: "New window rule",
+      matchAppId: "firefox$",
+      openFloating: true,
+      enabled: true,
+    };
+    draft.compositor.windowRules.push(rule);
+    touch();
+  }
+
+  function removeWindowRule(id: string) {
+    if (!draft) return;
+    draft.compositor.windowRules = draft.compositor.windowRules.filter((r) => r.id !== id);
+    touch();
+  }
+
+  function syncThemeTokens() {
+    if (!draft || !tokens) return;
+    draft.theme.tokens = clone(tokens);
+    notice = "Theme layer synced from the current project tokens (one source of truth).";
+    touch();
+  }
+
+  async function planExport() {
+    if (!draft) return;
+    busy = true;
+    error = "";
+    applyReport = null;
+    approveOverwrite = false;
+    try {
+      const effectiveManifest: ProjectManifest = manifest ?? {
+        format: "SUDP",
+        formatVersion: "1.0.0",
+        project: {
+          id: "org.example.my-rice",
+          name: draft.name,
+          version: "1.0.0",
+          type: "rice",
+        },
+        targets: [{ adapterId: "scarlix.noctalia", required: true }],
+        content: { theme: "theme/tokens.json", rice: "rice/rice.json" },
+      };
+      plan = await ricePlanExport(
+        clone(effectiveManifest),
+        clone(draft),
+        destDir,
+        target,
+      );
+    } catch (e) {
+      error = errorMessage(e);
+      plan = null;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function applyExport() {
+    if (!plan) return;
+    busy = true;
+    error = "";
+    try {
+      applyReport = await riceApplyExport(clone(plan), approveOverwrite);
+      base = draft ? clone(draft) : base;
+      notice = "Export applied transactionally. Installing into the live config stays a manual step.";
+      await refreshChecks();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // --- Targets & import (Milestone R) ---
+  async function importDotfiles() {
+    if (!tokens) {
+      error = "Open a project or load the sample theme first — import needs fallback tokens.";
+      return;
+    }
+    busy = true;
+    error = "";
+    notice = "";
+    try {
+      importReport = await riceImportDotfiles(importDir, riceName, clone(tokens));
+      base = clone(importReport.rice);
+      draft = clone(importReport.rice);
+      target = importReport.detectedTarget;
+      plan = null;
+      applyReport = null;
+      notice = `Imported “${importReport.rice.name}” as a draft (detected target: ${importReport.detectedTarget}). Source dotfiles unchanged; desktop unchanged.`;
+      await refreshChecks();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function chooseTarget(id: string) {
+    target = id;
+    if (draft && ["noctalia", "caelestia", "waybar", "quickshell", "dms"].includes(id)) {
+      draft.shell.target = id;
+      touch();
+    } else {
+      plan = null;
+    }
+  }
+
+  onMount(async () => {
+    if (!inDesktopShell) return;
+    try {
+      templates = await riceTemplateList();
+      compositorInfo = await riceCompositorInfo();
+      targetsInfo = await riceTargetsInfo();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  });
+</script>
+
+<section aria-labelledby="rice-heading" class="rice-studio">
+  <div class="rice-head">
+    <div>
+      <h2 id="rice-heading"><span class="dot"></span>Shell / Rice Studio</h2>
+      <p class="muted">
+        Compose a whole desktop — shell, compositor, theme, apps — as a draft.
+        Your live desktop changes only after Apply, with backup and undo.
+      </p>
+    </div>
+    <div class="rice-create">
+      <label>
+        Template
+        <select bind:value={templateId} disabled={!inDesktopShell || busy}>
+          {#each templates as template (template.id)}
+            <option value={template.id}>{template.name}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
+        Name
+        <input bind:value={riceName} disabled={!inDesktopShell || busy} />
+      </label>
+      <button class="primary" onclick={createDraft} disabled={!inDesktopShell || busy || !tokens}>
+        New rice draft
+      </button>
+    </div>
+  </div>
+
+  {#if templates.length}
+    <p class="muted small">
+      {templates.find((t) => t.id === templateId)?.description ?? ""}
+    </p>
+  {/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if notice}<p class="notice">{notice}</p>{/if}
+  {#if !inDesktopShell}
+    <p class="muted">Rice editing needs the desktop shell; this preview is read-only.</p>
+  {:else if !draft}
+    <p class="muted">Create a draft from a template to start editing the bar and widgets.</p>
+  {:else}
+    <div class="rice-layout">
+      <!-- Live plate -->
+      <div class="plate-wrap">
+        <div
+          class="plate"
+          bind:this={plateEl}
+          role="application"
+          aria-label="Rice live preview plate"
+          style="background: linear-gradient(140deg, {colors.background ?? '#10131c'}, {colors.surface ?? '#191e2b'} 55%, color-mix(in srgb, {colors.primary ?? '#9b87ff'} 34%, {colors.background ?? '#10131c'})); border-radius: {draft.compositor.cornerRadius}px"
+          onpointermove={platePointerMove}
+          onpointerup={platePointerUp}
+        >
+          {#if draft.shell.bar.enabled}
+            <div
+              class="plate-bar pos-{draft.shell.bar.position} form-{draft.shell.bar.form} {highlight === 'bar' ? 'highlight' : ''}"
+              style="--thickness: {draft.shell.bar.thickness}px; --margin-ends: {draft.shell.bar.marginEnds / 4}px; --margin-edge: {draft.shell.bar.marginEdge}px; --radius: {draft.shell.bar.radius}px; --opacity: {draft.shell.bar.backgroundOpacity}; background: color-mix(in srgb, {colors.surfaceElevated ?? colors.surface} calc(var(--opacity) * 100%), transparent); color: {colors.text}; border-color: {colors.border}"
+            >
+              {#each ["start", "center", "end"] as lane (lane)}
+                <div class="lane lane-{lane}">
+                  {#each draft.shell.bar[lane as Lane].filter((i) => i.enabled) as item (item.id)}
+                    <span
+                      class="bar-chip {draft.shell.bar.capsule ? 'capsule' : ''}"
+                      style="gap: {draft.shell.bar.widgetSpacing}px"
+                      title={item.kind}
+                    >
+                      <i style="background: {colors.primary}"></i>{item.label}
+                    </span>
+                  {/each}
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          {#each (chapter === "lock" ? draft.shell.lockWidgets : draft.shell.desktopWidgets).filter((w) => w.enabled) as widget (widget.id)}
+            <button
+              type="button"
+              class="plate-widget {highlight === widget.id ? 'highlight' : ''}"
+              style="left: {(widget.cx / draft.plateWidth) * 100}%; top: {(widget.cy / draft.plateHeight) * 100}%; transform: translate(-50%, -50%) rotate({widget.rotationDegrees}deg); background: color-mix(in srgb, {colors.surface} 86%, transparent); color: {colors.text}; border-color: {colors.border}"
+              onpointerdown={() => (dragWidget = widget.id)}
+              onmouseenter={() => (highlight = widget.id)}
+              onmouseleave={() => (highlight = "")}
+              title="Drag to move · {widget.kind} · anchor {widget.anchor}"
+            >
+              <strong>{widget.label}</strong>
+              <small>{widget.kind === "clock" ? "21:47" : widget.kind}</small>
+            </button>
+          {/each}
+
+          <div class="plate-window" style="border: {draft.compositor.borderWidth}px solid {colors.primary}; outline: {draft.compositor.focusRingWidth}px solid color-mix(in srgb, {colors.primary} 45%, transparent); border-radius: {draft.compositor.cornerRadius}px; background: color-mix(in srgb, {colors.surface} 78%, transparent); color: {colors.textMuted}">
+            <span style="background: {colors.secondary}"></span>
+            <span style="background: {colors.accent}"></span>
+            <span style="background: {colors.danger}"></span>
+            <em>{chapter === "lock" ? "Lock screen" : "Desktop"} · {draft.name}</em>
+          </div>
+        </div>
+
+        <div class="plate-meta">
+          <span class="chip">{draft.shell.target} shell</span>
+          <span class="chip">{draft.compositor.target} compositor</span>
+          <span class="chip">{draft.theme.variant} theme</span>
+          {#if dirty}<span class="chip chip-warning">draft changed</span>{/if}
+          {#if validation}
+            <span class="chip {!validation.valid ? 'chip-warning' : ''}">
+              {validation.valid ? "valid" : `${validation.errors.length} issue(s)`}
+            </span>
+          {/if}
+        </div>
+        {#if validation && !validation.valid}
+          <ul class="issues">
+            {#each validation.errors as issue}
+              <li>{issue.path}: {issue.message}</li>
+            {/each}
+          </ul>
+        {/if}
+        {#if diff.length}
+          <details class="diff-box">
+            <summary>Draft diff vs base ({diff.length})</summary>
+            <ul>
+              {#each diff.slice(0, 24) as entry}
+                <li><code>{entry.path}</code> {entry.change}</li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
+      </div>
+
+      <!-- Chapters -->
+      <div class="chapters">
+        <nav class="chapter-tabs" aria-label="Rice chapters">
+          {#each [["bar", "Bar"], ["desktop", "Desktop"], ["lock", "Lock"], ["compositor", "Compositor"], ["theme", "Theme"], ["system", "System"], ["preset", "Preset & Gallery"], ["targets", "Targets & Import"]] as [id, label]}
+            <button
+              class={chapter === id ? "active" : ""}
+              onclick={() => (chapter = id as Chapter)}
+              onmouseenter={() => (highlight = id === "bar" ? "bar" : "")}
+              onmouseleave={() => (highlight = "")}
+            >
+              {label}
+            </button>
+          {/each}
+        </nav>
+
+        {#if chapter === "bar"}
+          <div class="grid-2">
+            <label>Position
+              <select bind:value={draft.shell.bar.position} onchange={touch}>
+                <option value="top">Top</option><option value="bottom">Bottom</option>
+                <option value="left">Left</option><option value="right">Right</option>
+              </select>
+            </label>
+            <label>Form
+              <select bind:value={draft.shell.bar.form} onchange={touch}>
+                <option value="strip">Strip</option><option value="floating">Floating</option>
+                <option value="pills">Pills</option><option value="framed">Framed</option>
+              </select>
+            </label>
+            <label>Thickness {draft.shell.bar.thickness}px
+              <input type="range" min="16" max="80" step="1" bind:value={draft.shell.bar.thickness} onchange={touch} />
+            </label>
+            <label>Widget spacing {draft.shell.bar.widgetSpacing}px
+              <input type="range" min="0" max="32" step="1" bind:value={draft.shell.bar.widgetSpacing} onchange={touch} />
+            </label>
+            <label>Margin ends {draft.shell.bar.marginEnds}px
+              <input type="range" min="0" max="600" step="4" bind:value={draft.shell.bar.marginEnds} onchange={touch} />
+            </label>
+            <label>Margin edge {draft.shell.bar.marginEdge}px
+              <input type="range" min="0" max="64" step="1" bind:value={draft.shell.bar.marginEdge} onchange={touch} />
+            </label>
+            <label>Radius {draft.shell.bar.radius}px
+              <input type="range" min="0" max="40" step="1" bind:value={draft.shell.bar.radius} onchange={touch} />
+            </label>
+            <label>Opacity {draft.shell.bar.backgroundOpacity}
+              <input type="range" min="0" max="1" step="0.02" bind:value={draft.shell.bar.backgroundOpacity} onchange={touch} />
+            </label>
+            <label class="check"><input type="checkbox" bind:checked={draft.shell.bar.enabled} onchange={touch} /> Bar enabled</label>
+            <label class="check"><input type="checkbox" bind:checked={draft.shell.bar.capsule} onchange={touch} /> Capsules</label>
+          </div>
+
+          {#each ["start", "center", "end"] as lane (lane)}
+            <h3 class="lane-title">{lane}</h3>
+            <ul
+              class="lane-list"
+              ondragover={(e) => e.preventDefault()}
+              ondrop={(e) => {
+                e.preventDefault();
+                if (dragItem) moveItem(dragItem.lane, dragItem.id, lane as Lane, null);
+                dragItem = null;
+              }}
+            >
+              {#each draft.shell.bar[lane as Lane] as item (item.id)}
+                <li
+                  draggable="true"
+                  ondragstart={() => (dragItem = { lane: lane as Lane, id: item.id })}
+                  ondragover={(e) => e.preventDefault()}
+                  ondrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragItem) moveItem(dragItem.lane, dragItem.id, lane as Lane, item.id);
+                    dragItem = null;
+                  }}
+                >
+                  <span class="grip" aria-hidden="true">⠿</span>
+                  <strong>{item.label}</strong>
+                  <code>{item.kind}</code>
+                  <label class="check"><input type="checkbox" bind:checked={item.enabled} onchange={touch} /> on</label>
+                  <button onclick={() => moveItem(lane as Lane, item.id, lane === "start" ? "center" : "start", null)} title="Move lane">⇄</button>
+                  <button onclick={() => removeBarItem(lane as Lane, item.id)} title="Remove">✕</button>
+                </li>
+              {/each}
+              {#if draft.shell.bar[lane as Lane].length === 0}
+                <li class="muted">Drop widgets here</li>
+              {/if}
+            </ul>
+          {/each}
+          <div class="row">
+            <select bind:value={addBarKind} aria-label="Bar widget kind">
+              {#each BAR_CATALOG as [kind, label]}<option value={kind}>{label}</option>{/each}
+            </select>
+            <button onclick={addBarItem}>Add to end lane</button>
+          </div>
+        {:else if chapter === "desktop" || chapter === "lock"}
+          <p class="muted small">Drag widgets on the plate, or anchor them precisely.</p>
+          {#each widgetList() as widget (widget.id)}
+            <div
+              class="widget-card {highlight === widget.id ? 'highlight' : ''}"
+              onmouseenter={() => (highlight = widget.id)}
+              onmouseleave={() => (highlight = "")}
+              role="group"
+              aria-label={widget.label}
+            >
+              <div class="row spread">
+                <strong>{widget.label}</strong><code>{widget.kind}</code>
+                <label class="check"><input type="checkbox" bind:checked={widget.enabled} onchange={touch} /> on</label>
+                <button onclick={() => removeWidget(widget.id)}>Remove</button>
+              </div>
+              <div class="anchor-grid" aria-label="Anchor for {widget.label}">
+                {#each ANCHORS as anchor}
+                  <button
+                    class={widget.anchor === anchor ? "active" : ""}
+                    onclick={() => anchorWidget(widget, anchor)}
+                    title={anchor}
+                  >·</button>
+                {/each}
+              </div>
+              <div class="grid-2">
+                <label>X {widget.cx}
+                  <input type="range" min="0" max={draft.plateWidth} step="4" bind:value={widget.cx} onchange={touch} />
+                </label>
+                <label>Y {widget.cy}
+                  <input type="range" min="0" max={draft.plateHeight} step="4" bind:value={widget.cy} onchange={touch} />
+                </label>
+                <label>Rotation {widget.rotationDegrees}°
+                  <input type="range" min="-45" max="45" step="1" bind:value={widget.rotationDegrees} onchange={touch} />
+                </label>
+              </div>
+            </div>
+          {/each}
+          <div class="row">
+            <select bind:value={addWidgetKind} aria-label="Desktop widget kind">
+              {#each DESKTOP_CATALOG as [kind, label]}<option value={kind}>{label}</option>{/each}
+            </select>
+            <button onclick={addWidget}>Add widget</button>
+          </div>
+        {:else if chapter === "compositor"}
+          <p class="muted small">
+            Keybinds, window rules and layout for
+            <strong>{draft.compositor.target}</strong>
+            {#if compositorInfo}(verified {compositorInfo.testedNiriVersion}){/if}.
+            Your binds (origin “user”) survive theme and shell changes.
+            Shell commands are not representable — launch binds carry a
+            declared application name only.
+          </p>
+          <div class="grid-2">
+            <label>Gaps {draft.compositor.gaps}px
+              <input type="range" min="0" max="48" step="1" bind:value={draft.compositor.gaps} onchange={touch} />
+            </label>
+            <label>Border {draft.compositor.borderWidth}px
+              <input type="range" min="0" max="8" step="1" bind:value={draft.compositor.borderWidth} onchange={touch} />
+            </label>
+            <label>Focus ring {draft.compositor.focusRingWidth}px
+              <input type="range" min="0" max="12" step="1" bind:value={draft.compositor.focusRingWidth} onchange={touch} />
+            </label>
+            <label>Corner radius {draft.compositor.cornerRadius}px
+              <input type="range" min="0" max="40" step="1" bind:value={draft.compositor.cornerRadius} onchange={touch} />
+            </label>
+            <label>Center focused column
+              <select bind:value={draft.compositor.centerFocusedColumn} onchange={touch}>
+                <option value="never">Never</option>
+                <option value="always">Always</option>
+                <option value="on-overflow">On overflow</option>
+              </select>
+            </label>
+            <label>Default column width {Math.round((draft.compositor.defaultColumnProportion ?? 0.5) * 100)}%
+              <input type="range" min="0.1" max="1" step="0.05" bind:value={draft.compositor.defaultColumnProportion} onchange={touch} />
+            </label>
+            <label class="check"><input type="checkbox" bind:checked={draft.compositor.blur} onchange={touch} /> Blur intent (not generated for niri — unknown)</label>
+          </div>
+
+          <h3 class="lane-title">Keybinds</h3>
+          {#if conflictIds.size}
+            <p class="error" role="alert">Keybind conflict: duplicate enabled chords are highlighted.</p>
+          {/if}
+          <div class="bind-table" role="table" aria-label="Keybinds">
+            {#each draft.compositor.keybinds as bind (bind.id)}
+              <div class="bind-row {conflictIds.has(bind.id) ? 'conflict' : ''}" role="row">
+                <input class="chord" bind:value={bind.chord} onchange={() => markUserBind(bind)} aria-label="Chord" />
+                <select bind:value={bind.action} onchange={() => markUserBind(bind)} aria-label="Action">
+                  {#each compositorInfo?.actions ?? [{ id: bind.action, label: bind.action, argument: "none" }] as action (action.id)}
+                    <option value={action.id}>{action.label}</option>
+                  {/each}
+                </select>
+                {#if actionArgumentKind(bind.action) === "app"}
+                  <input bind:value={bind.app} onchange={() => markUserBind(bind)} placeholder="app name" aria-label="Application name" />
+                {:else if actionArgumentKind(bind.action) !== "none"}
+                  <input bind:value={bind.argument} onchange={() => markUserBind(bind)} placeholder="argument" aria-label="Argument" />
+                {/if}
+                <span class="chip">{bind.origin}</span>
+                <label class="check"><input type="checkbox" bind:checked={bind.enabled} onchange={touch} /> on</label>
+                <button onclick={() => removeKeybind(bind.id)} title="Remove bind">✕</button>
+              </div>
+            {/each}
+          </div>
+          <div class="row">
+            <input bind:value={newChord} aria-label="New chord" placeholder="Mod+Return" />
+            <select bind:value={newAction} aria-label="New bind action">
+              {#each compositorInfo?.actions ?? [] as action (action.id)}
+                <option value={action.id}>{action.label}</option>
+              {/each}
+            </select>
+            <button onclick={addKeybind}>Add keybind</button>
+          </div>
+
+          <h3 class="lane-title">Window rules</h3>
+          {#each draft.compositor.windowRules as rule (rule.id)}
+            <div class="widget-card" role="group" aria-label={rule.label}>
+              <div class="row spread">
+                <input bind:value={rule.label} onchange={touch} aria-label="Rule label" />
+                <label class="check"><input type="checkbox" bind:checked={rule.enabled} onchange={touch} /> on</label>
+                <button onclick={() => removeWindowRule(rule.id)}>Remove</button>
+              </div>
+              <div class="grid-2">
+                <label>Match app-id (regex)
+                  <input bind:value={rule.matchAppId} onchange={touch} placeholder="firefox$" />
+                </label>
+                <label>Match title (regex)
+                  <input bind:value={rule.matchTitle} onchange={touch} placeholder="^Picture-in-Picture$" />
+                </label>
+                <label>Open on workspace
+                  <input bind:value={rule.openOnWorkspace} onchange={touch} placeholder="chat" />
+                </label>
+                <label>Opacity {rule.opacity ?? "—"}
+                  <input type="range" min="0" max="1" step="0.05" value={rule.opacity ?? 1}
+                    oninput={(e) => { rule.opacity = Number((e.target as HTMLInputElement).value); }}
+                    onchange={touch} />
+                </label>
+                <label class="check"><input type="checkbox" checked={rule.openFloating ?? false}
+                  onchange={(e) => { rule.openFloating = (e.target as HTMLInputElement).checked; touch(); }} /> Open floating</label>
+                <label class="check"><input type="checkbox" checked={rule.openMaximized ?? false}
+                  onchange={(e) => { rule.openMaximized = (e.target as HTMLInputElement).checked; touch(); }} /> Open maximized</label>
+                <label class="check"><input type="checkbox" checked={rule.openFullscreen ?? false}
+                  onchange={(e) => { rule.openFullscreen = (e.target as HTMLInputElement).checked; touch(); }} /> Open fullscreen</label>
+                <label class="check"><input type="checkbox" checked={rule.clipToGeometry ?? false}
+                  onchange={(e) => { rule.clipToGeometry = (e.target as HTMLInputElement).checked; touch(); }} /> Clip to geometry</label>
+              </div>
+            </div>
+          {/each}
+          <div class="row"><button onclick={addWindowRule}>Add window rule</button></div>
+
+          {#if compositorInfo}
+            <h3 class="lane-title">Capability matrix</h3>
+            <div class="cap-table" role="table" aria-label="Compositor capability matrix">
+              <div class="cap-row cap-head" role="row">
+                <span>Feature</span><span>niri {compositorInfo.testedNiriVersion}</span><span>Hyprland</span><span>Other</span>
+              </div>
+              {#each compositorInfo.capabilities as cap (cap.feature)}
+                <div class="cap-row" role="row" title={cap.note}>
+                  <span>{cap.label}</span>
+                  <span class="cap-{cap.niri}">{cap.niri}</span>
+                  <span class="cap-{cap.hyprland}">{cap.hyprland}</span>
+                  <span class="cap-{cap.other}">{cap.other}</span>
+                </div>
+              {/each}
+            </div>
+            <p class="muted small">
+              Hyprland stays unknown: it is not installed on the tested
+              machine and its conf-vs-Lua config transition is unverified
+              there, so Studio generates no Hyprland file.
+            </p>
+            <p class="muted small">
+              Install (manual, once): export target “niri”, copy
+              <code>{compositorInfo.kdlPath}</code> to
+              <code>~/.config/niri/scarlix-rice.kdl</code> and add one line
+              at the end of <code>~/.config/niri/config.kdl</code>:
+              <code>{compositorInfo.includeLine}</code>
+              Studio never edits your own config.
+            </p>
+          {/if}
+        {:else if chapter === "theme"}
+          <div class="swatches">
+            {#each Object.entries(colors) as [name, value]}
+              <span title="{name} {value}" style="background: {value}"></span>
+            {/each}
+          </div>
+          <div class="grid-2">
+            <label>Variant
+              <select bind:value={draft.theme.variant} onchange={touch}>
+                <option value="both">Dark + light</option>
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+            </label>
+            <label>Palette name
+              <input bind:value={draft.theme.paletteName} onchange={touch} />
+            </label>
+          </div>
+          <button onclick={syncThemeTokens} disabled={!tokens}>
+            Sync tokens from current project theme
+          </button>
+          <p class="muted small">
+            One source of truth: the rice theme tokens render the palette and
+            every adapter output. Edit colors in Theme Studio, then sync here.
+          </p>
+        {:else if chapter === "targets"}
+          <p class="muted small">
+            One rice, many shells. Pick an export target — partial and
+            unknown targets say so plainly instead of guessing.
+          </p>
+          <ul class="target-list">
+            {#each targetsInfo as info (info.id)}
+              <li class={target === info.id ? "active" : ""}>
+                <button onclick={() => chooseTarget(info.id)}>
+                  <strong>{info.label}</strong>
+                  <span class="chip status-{info.status}">{info.status}</span>
+                </button>
+                <p class="muted small">{info.note}</p>
+              </li>
+            {/each}
+          </ul>
+          <h3>Import existing rice / dotfiles</h3>
+          <p class="muted small">
+            Read-only rebuild from declarative configs (Waybar, Caelestia,
+            niri, Studio rice). Programmable shells (Quickshell QML) and
+            unverified schemas (DMS) are reported unknown — never executed.
+          </p>
+          <div class="row">
+            <label class="grow">Dotfiles directory
+              <input bind:value={importDir} disabled={!inDesktopShell || busy} />
+            </label>
+            <button onclick={importDotfiles} disabled={!inDesktopShell || busy || !tokens}>
+              Import as draft
+            </button>
+          </div>
+          {#if importReport}
+            <ul class="finding-list">
+              {#each importReport.findings as finding}
+                <li>
+                  <code>{finding.path}</code>
+                  <span class="chip status-{finding.status}">{finding.status}</span>
+                  <span class="muted small">{finding.message}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {:else if chapter === "preset"}
+          <PresetStudio
+            {draft}
+            tokens={draft.theme.tokens}
+            {manifest}
+            {inDesktopShell}
+            onTry={(rice) => {
+              base = clone(rice);
+              draft = clone(rice);
+              plan = null;
+              notice = `Trying preset “${rice.name}” as a draft. Desktop unchanged.`;
+              void refreshChecks();
+            }}
+          />
+        {:else}
+          <div class="grid-2">
+            <label>Terminal (name only)
+              <input bind:value={draft.apps.terminal} onchange={touch} placeholder="alacritty" />
+            </label>
+            <label>Launcher (name only)
+              <input bind:value={draft.apps.launcher} onchange={touch} placeholder="fuzzel" />
+            </label>
+            <label>Font family
+              <input bind:value={draft.apps.fontFamily} onchange={touch} placeholder="Inter" />
+            </label>
+          </div>
+          <p class="muted small">
+            Application names only — never command lines. Compositor
+            settings live in the Compositor chapter; export target
+            “niri” renders them as a verified KDL include file.
+          </p>
+        {/if}
+
+        <div class="export-box">
+          <h3>Export draft</h3>
+          <div class="row">
+            <label class="grow">Destination
+              <input bind:value={destDir} />
+            </label>
+            <label>Target
+              <select value={target} onchange={(e) => chooseTarget((e.target as HTMLSelectElement).value)}>
+                {#if targetsInfo.length}
+                  {#each targetsInfo as info (info.id)}
+                    <option value={info.id}>{info.label} — {info.status}</option>
+                  {/each}
+                {:else}
+                  <option value="noctalia">Noctalia 5.8.0 (shell)</option>
+                  <option value="niri">niri 26.04 (compositor)</option>
+                  <option value="universal">Universal rice</option>
+                {/if}
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <button onclick={revertDraft} disabled={!dirty || busy}>Revert draft</button>
+            <button onclick={planExport} disabled={busy || validation?.valid === false}>
+              Plan export
+            </button>
+            {#if plan}
+              <button class="primary apply" onclick={applyExport} disabled={busy || (needsApproval && !approveOverwrite)}>
+                Apply
+              </button>
+            {/if}
+          </div>
+          {#if plan}
+            <ul class="plan-files">
+              {#each plan.files as file}
+                <li><code>{file.relativePath}</code> <span class="chip">{file.action}</span></li>
+              {/each}
+            </ul>
+            {#each plan.warnings ?? [] as warning}
+              <p class="muted small">{warning}</p>
+            {/each}
+            {#if needsApproval}
+              <label class="check">
+                <input type="checkbox" bind:checked={approveOverwrite} />
+                Replace existing files (backup + undo stay available)
+              </label>
+            {/if}
+            <details>
+              <summary>Generated config preview</summary>
+              <pre>{plan.files.find((f) => /\.(toml|kdl|jsonc|css|qml)$/.test(f.relativePath) || f.relativePath.endsWith("shell.json"))?.content ?? "Universal export: rice/rice.json + theme/tokens.json"}</pre>
+            </details>
+          {/if}
+          {#if applyReport}
+            <p class="notice">
+              Wrote {applyReport.written.length} file(s) to {applyReport.destDir}.
+            </p>
+            <ApplyTransaction
+              destDir={applyReport.destDir}
+              transactionId={applyReport.transactionId}
+              backupDir={applyReport.backupDir}
+              {inDesktopShell}
+            />
+          {/if}
+        </div>
+      </div>
+    </div>
+  {/if}
+</section>
+
+<style>
+  .rice-studio { margin-top: 1rem; }
+  .rice-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  .rice-create { display: flex; gap: 0.6rem; align-items: end; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--studio-primary); margin-right: 0.5rem; }
+  .rice-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 1rem; margin-top: 0.8rem; }
+  @media (max-width: 980px) { .rice-layout { grid-template-columns: 1fr; } }
+  .plate { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--studio-border); box-shadow: 0 18px 50px rgb(0 0 0 / 0.28); touch-action: none; }
+  .plate-bar { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; border: 1px solid; backdrop-filter: blur(14px); padding: 0 0.7rem; z-index: 3; transition: box-shadow 0.15s ease; }
+  .plate-bar.highlight { box-shadow: 0 0 0 2px var(--studio-primary); }
+  .pos-top { top: var(--margin-edge); left: var(--margin-ends); right: var(--margin-ends); height: var(--thickness); border-radius: var(--radius); }
+  .pos-bottom { bottom: var(--margin-edge); left: var(--margin-ends); right: var(--margin-ends); height: var(--thickness); border-radius: var(--radius); }
+  .pos-left { left: var(--margin-edge); top: var(--margin-ends); bottom: var(--margin-ends); width: var(--thickness); border-radius: var(--radius); flex-direction: column; padding: 0.7rem 0; }
+  .pos-right { right: var(--margin-edge); top: var(--margin-ends); bottom: var(--margin-ends); width: var(--thickness); border-radius: var(--radius); flex-direction: column; padding: 0.7rem 0; }
+  .form-strip.pos-top, .form-strip.pos-bottom { left: 0; right: 0; border-radius: 0; }
+  .lane { display: flex; align-items: center; gap: 0.35rem; min-width: 0; overflow: hidden; }
+  .pos-left .lane, .pos-right .lane { flex-direction: column; }
+  .lane-center { position: absolute; left: 50%; transform: translateX(-50%); }
+  .pos-left .lane-center, .pos-right .lane-center { left: auto; top: 50%; transform: translateY(-50%); }
+  .bar-chip { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; white-space: nowrap; padding: 0.18rem 0.45rem; border-radius: 999px; }
+  .bar-chip.capsule { background: color-mix(in srgb, var(--studio-surface-elevated) 72%, transparent); }
+  .bar-chip i { width: 0.45rem; height: 0.45rem; border-radius: 50%; display: inline-block; }
+  .plate-widget { position: absolute; z-index: 2; display: grid; gap: 0.1rem; min-width: 7rem; padding: 0.65rem 0.8rem; border: 1px solid; border-radius: 14px; backdrop-filter: blur(12px); cursor: grab; text-align: left; }
+  .plate-widget:active { cursor: grabbing; }
+  .plate-widget.highlight { box-shadow: 0 0 0 2px var(--studio-primary); }
+  .plate-widget small { color: var(--studio-text-muted); }
+  .plate-window { position: absolute; left: 7%; bottom: 9%; width: 38%; min-height: 24%; border: 1px solid; border-radius: 14px; padding: 0.7rem; backdrop-filter: blur(10px); }
+  .plate-window span { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.3rem; }
+  .plate-window em { display: block; margin-top: 0.6rem; font-style: normal; font-size: 0.8rem; }
+  .plate-meta { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.6rem; }
+  .issues { color: var(--studio-danger); }
+  .diff-box { margin-top: 0.5rem; }
+  .chapters { min-width: 0; }
+  .chapter-tabs { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+  .chapter-tabs button.active { background: var(--studio-primary); color: var(--studio-background); border-color: transparent; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
+  .grid-2 label, .rice-create label { display: grid; gap: 0.3rem; font-size: 0.85rem; color: var(--studio-text-muted); }
+  .check { display: inline-flex !important; align-items: center; gap: 0.4rem; }
+  .lane-title { text-transform: capitalize; margin: 0.9rem 0 0.35rem; font-size: 0.9rem; }
+  .lane-list { list-style: none; margin: 0; padding: 0.35rem; border: 1px dashed var(--studio-border); border-radius: var(--studio-radius-medium); display: grid; gap: 0.3rem; min-height: 2.4rem; }
+  .lane-list li { display: flex; align-items: center; gap: 0.55rem; padding: 0.4rem 0.55rem; border-radius: 8px; background: color-mix(in srgb, var(--studio-surface-elevated) 66%, transparent); }
+  .lane-list code, .widget-card code { color: var(--studio-text-muted); font-size: 0.78rem; }
+  .grip { cursor: grab; color: var(--studio-text-muted); }
+  .row { display: flex; gap: 0.55rem; align-items: center; flex-wrap: wrap; margin-top: 0.65rem; }
+  .row.spread { justify-content: space-between; }
+  .grow { flex: 1; display: grid; gap: 0.3rem; }
+  .widget-card { border: 1px solid var(--studio-border); border-radius: var(--studio-radius-medium); padding: 0.7rem; margin-bottom: 0.65rem; }
+  .widget-card.highlight { border-color: var(--studio-primary); }
+  .anchor-grid { display: grid; grid-template-columns: repeat(3, 2rem); gap: 0.25rem; margin: 0.55rem 0; }
+  .anchor-grid button { height: 1.7rem; padding: 0; }
+  .anchor-grid button.active { background: var(--studio-primary); color: var(--studio-background); }
+  .swatches { display: flex; gap: 0.3rem; margin-bottom: 0.8rem; }
+  .swatches span { flex: 1; height: 2.2rem; border-radius: 8px; border: 1px solid var(--studio-border); }
+  .export-box { margin-top: 1rem; border-top: 1px solid var(--studio-border); padding-top: 0.8rem; }
+  .apply { text-transform: uppercase; letter-spacing: 0.08em; padding-inline: 1.4rem; }
+  .plan-files { list-style: none; padding: 0; display: grid; gap: 0.3rem; }
+  pre { overflow: auto; max-height: 18rem; padding: 0.7rem; border-radius: 10px; background: color-mix(in srgb, var(--studio-background) 72%, transparent); font-size: 0.78rem; }
+  .small { font-size: 0.85rem; }
+  .bind-table { display: grid; gap: 0.35rem; }
+  .bind-row { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; padding: 0.45rem 0.55rem; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-medium); background: color-mix(in srgb, var(--studio-surface-elevated) 55%, transparent); }
+  .bind-row.conflict { border-color: var(--studio-danger); box-shadow: 0 0 0 1px var(--studio-danger); }
+  .bind-row .chord { width: 9.5rem; font-family: monospace; }
+  .bind-row select { max-width: 15rem; }
+  .cap-table { display: grid; gap: 0.25rem; font-size: 0.82rem; }
+  .cap-row { display: grid; grid-template-columns: 1fr 6.5rem 5.5rem 5rem; gap: 0.5rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: color-mix(in srgb, var(--studio-surface-elevated) 45%, transparent); }
+  .cap-head { font-weight: 600; color: var(--studio-text-muted); background: transparent; }
+  .target-list, .finding-list { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.45rem; }
+  .target-list li { border: 1px solid var(--studio-border); border-radius: var(--studio-radius-medium); padding: 0.6rem 0.7rem; background: color-mix(in srgb, var(--studio-surface-elevated) 45%, transparent); }
+  .target-list li.active { border-color: var(--studio-primary); box-shadow: 0 0 0 1px var(--studio-primary); }
+  .target-list button { display: flex; align-items: center; gap: 0.55rem; background: none; border: none; padding: 0; color: inherit; cursor: pointer; font: inherit; }
+  .target-list p { margin: 0.35rem 0 0; }
+  .finding-list li { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+  .status-supported, .status-imported { color: var(--studio-primary); }
+  .status-partial { color: var(--studio-text-muted); }
+  .status-unknown, .status-skipped { color: var(--studio-danger); }
+  .cap-supported { color: var(--studio-primary); }
+  .cap-unsupported { color: var(--studio-danger); }
+  .cap-unknown, .cap-partial { color: var(--studio-text-muted); }
+</style>

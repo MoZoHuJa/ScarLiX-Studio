@@ -266,6 +266,7 @@ pub fn captured_project(
             theme: Some(crate::storage::DEFAULT_THEME_PATH.into()),
             widgets: Vec::new(),
             plugins: Vec::new(),
+            ..Default::default()
         },
         assets: Vec::new(),
         extensions,

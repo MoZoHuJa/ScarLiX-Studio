@@ -58,7 +58,7 @@ export function validateManifest(m) {
     if (!REVERSE_ID.test(p.id ?? "")) errors.push(`project.id: invalid reverse-domain id ${JSON.stringify(p.id)}`);
     if (!p.name) errors.push("project.name: required");
     if (!SEMVER.test(p.version ?? "")) errors.push(`project.version: invalid semver ${JSON.stringify(p.version)}`);
-    if (!["theme", "widget", "plugin", "mixed"].includes(p.type)) {
+    if (!["theme", "widget", "plugin", "rice", "mixed"].includes(p.type)) {
       errors.push(`project.type: must be theme|widget|plugin|mixed, got ${JSON.stringify(p.type)}`);
     }
   }
@@ -69,6 +69,7 @@ export function validateManifest(m) {
   }
   const paths = [
     ...(m.content?.theme ? [["content.theme", m.content.theme]] : []),
+    ...(m.content?.rice ? [["content.rice", m.content.rice]] : []),
     ...(m.content?.widgets ?? []).map((w, i) => [`content.widgets[${i}]`, w]),
     ...(m.content?.plugins ?? []).map((w, i) => [`content.plugins[${i}]`, w]),
     ...(m.assets ?? []).map((a, i) => [`assets[${i}]`, a]),

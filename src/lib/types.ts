@@ -29,12 +29,12 @@ export interface ProjectManifest {
     name: string;
     description?: string;
     version: string;
-    type: "theme" | "widget" | "plugin" | "mixed";
+    type: "theme" | "widget" | "plugin" | "rice" | "mixed";
     license?: string;
     authors?: { name: string; url?: string }[];
   };
   targets?: { adapterId: string; versionConstraint?: string; required?: boolean }[];
-  content?: { theme?: string; widgets?: string[]; plugins?: string[] };
+  content?: { theme?: string; rice?: string; widgets?: string[]; plugins?: string[] };
   assets?: string[];
   extensions?: Record<string, unknown>;
   [key: string]: unknown;
@@ -1096,4 +1096,240 @@ export interface DisplayPlanView {
   kdl: string;
   applyArgv: string[][];
   featureStatus: [string, string, string][];
+}
+
+// --- Shell/Rice Studio (Milestones N/O) ---
+
+export type BarPosition = "top" | "bottom" | "left" | "right";
+export type BarForm = "strip" | "floating" | "pills" | "framed";
+export type WidgetAnchor =
+  | "top-left" | "top-center" | "top-right"
+  | "center-left" | "center" | "center-right"
+  | "bottom-left" | "bottom-center" | "bottom-right";
+
+export interface BarItem {
+  id: string;
+  kind: string;
+  label: string;
+  enabled: boolean;
+}
+
+export interface BarLayout {
+  enabled: boolean;
+  position: BarPosition;
+  form: BarForm;
+  thickness: number;
+  marginEnds: number;
+  marginEdge: number;
+  padding: number;
+  widgetSpacing: number;
+  radius: number;
+  backgroundOpacity: number;
+  capsule: boolean;
+  start: BarItem[];
+  center: BarItem[];
+  end: BarItem[];
+}
+
+export interface RiceWidget {
+  id: string;
+  kind: string;
+  label: string;
+  anchor: WidgetAnchor;
+  cx: number;
+  cy: number;
+  boxWidth: number;
+  boxHeight: number;
+  rotationDegrees: number;
+  enabled: boolean;
+  settings?: Record<string, unknown>;
+}
+
+export interface RiceProject {
+  schemaVersion: string;
+  name: string;
+  plateWidth: number;
+  plateHeight: number;
+  shell: {
+    target: string;
+    bar: BarLayout;
+    desktopWidgets: RiceWidget[];
+    lockWidgets: RiceWidget[];
+  };
+  compositor: {
+    target: string;
+    gaps: number;
+    borderWidth: number;
+    cornerRadius: number;
+    blur: boolean;
+    focusRingWidth: number;
+    centerFocusedColumn: "never" | "always" | "on-overflow";
+    defaultColumnProportion?: number;
+    keybinds: RiceKeybind[];
+    windowRules: RiceWindowRule[];
+  };
+  theme: { tokens: ThemeTokens; variant: string; paletteName: string };
+  apps: { terminal?: string; launcher?: string; fontFamily?: string };
+}
+
+export interface RiceKeybind {
+  id: string;
+  chord: string;
+  action: string;
+  argument?: string;
+  app?: string;
+  enabled: boolean;
+  origin: "user" | "theme" | "shell-default";
+}
+
+export interface RiceWindowRule {
+  id: string;
+  label: string;
+  matchAppId?: string;
+  matchTitle?: string;
+  openFloating?: boolean;
+  openOnWorkspace?: string;
+  openMaximized?: boolean;
+  openFullscreen?: boolean;
+  opacity?: number;
+  cornerRadius?: number;
+  clipToGeometry?: boolean;
+  enabled: boolean;
+}
+
+export interface RiceActionInfo {
+  id: string;
+  label: string;
+  argument: "none" | "workspace" | "percent" | "layout-direction" | "app";
+}
+
+export interface CompositorCapability {
+  feature: string;
+  label: string;
+  niri: string;
+  hyprland: string;
+  other: string;
+  note: string;
+}
+
+export interface RiceCompositorInfo {
+  testedNiriVersion: string;
+  includeLine: string;
+  kdlPath: string;
+  actions: RiceActionInfo[];
+  capabilities: CompositorCapability[];
+}
+
+export interface RiceTemplateInfo {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** Rice export targets + dotfiles import (Milestone R). */
+export interface RiceTargetInfo {
+  id: string;
+  label: string;
+  status: "supported" | "partial" | "unknown";
+  note: string;
+}
+
+export interface RiceImportFinding {
+  path: string;
+  status: "imported" | "partial" | "unknown" | "skipped";
+  message: string;
+}
+
+export interface RiceImportReport {
+  rice: RiceProject;
+  findings: RiceImportFinding[];
+  detectedTarget: string;
+}
+
+/** Preset package, gallery and dotfiles export (Milestone Q). */
+export interface PresetMeta {
+  format: string;
+  formatVersion: string;
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  license: string;
+  description?: string | null;
+  dependencies: string[];
+  isDark?: boolean | null;
+  dominantColor?: string | null;
+}
+
+export interface PresetFinding {
+  severity: "fail" | "warn" | "info";
+  path: string;
+  message: string;
+}
+
+export interface PresetValidation {
+  valid: boolean;
+  meta: PresetMeta | null;
+  trust: "own" | "local-unverified" | "unknown-author";
+  licenseAudit: string;
+  findings: PresetFinding[];
+}
+
+export interface PresetExportReport {
+  archivePath: string;
+  archiveSha256: string;
+  archiveSize: number;
+  meta: PresetMeta;
+  validation: PresetValidation;
+}
+
+export interface PresetImport {
+  meta: PresetMeta;
+  rice: RiceProject;
+  tokens: ThemeTokens;
+  validation: PresetValidation;
+}
+
+export interface PresetCard {
+  meta: PresetMeta;
+  palette: string[];
+  hueFamily: string | null;
+  barPosition: string;
+  barForm: string;
+  widgetCount: number;
+  keybindCount: number;
+  sourcePath: string;
+  trust: "own" | "local-unverified" | "unknown-author";
+  licenseAudit: string;
+  valid: boolean;
+  findings: PresetFinding[];
+}
+
+export interface PresetGalleryScan {
+  cards: PresetCard[];
+  warnings: string[];
+}
+
+export interface DotfilePlanEntry {
+  path: string;
+  action: "create" | "unchanged" | "replace" | "conflict-new";
+  size: number;
+  sha256: string;
+  existingSha256: string | null;
+}
+
+export interface DotfilesPlan {
+  destDir: string;
+  entries: DotfilePlanEntry[];
+  warnings: string[];
+}
+
+export interface DotfilesReport {
+  destDir: string;
+  written: string[];
+  unchanged: string[];
+  transactionId: string | null;
+  backupDir: string | null;
+  gitInitialized: boolean;
+  warnings: string[];
 }

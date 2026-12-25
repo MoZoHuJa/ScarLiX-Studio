@@ -48,6 +48,19 @@ import type {
   ImportReport,
   DisplayProfile,
   DisplayPlanView,
+  RiceCompositorInfo,
+  RiceProject,
+  PresetMeta,
+  PresetExportReport,
+  PresetValidation,
+  PresetImport,
+  PresetGalleryScan,
+  DotfilesPlan,
+  DotfilesReport,
+  RiceTemplateInfo,
+  RiceTargetInfo,
+  RiceImportReport,
+  TokenDiff,
   ChecklistItem,
   ComponentInstallPlan,
   ComponentInstallReport,
@@ -831,4 +844,108 @@ export function displayPlan(
   target: DisplayProfile,
 ): Promise<DisplayPlanView> {
   return invoke<DisplayPlanView>("display_plan", { current, target });
+}
+
+export function riceTemplateList(): Promise<RiceTemplateInfo[]> {
+  return invoke<RiceTemplateInfo[]>("rice_template_list");
+}
+export function riceCreateFromTemplate(
+  templateId: string,
+  name: string,
+  tokens: ThemeTokens,
+): Promise<RiceProject> {
+  return invoke<RiceProject>("rice_create_from_template", { templateId, name, tokens });
+}
+export function riceValidate(rice: RiceProject): Promise<ValidationReport> {
+  return invoke<ValidationReport>("rice_validate", { rice });
+}
+export function riceDiff(base: RiceProject, draft: RiceProject): Promise<TokenDiff[]> {
+  return invoke<TokenDiff[]>("rice_diff", { base, draft });
+}
+export function ricePlanExport(
+  manifest: ProjectManifest,
+  rice: RiceProject,
+  destDir: string,
+  target: string,
+): Promise<ExportPlan> {
+  return invoke<ExportPlan>("rice_plan_export", { manifest, rice, destDir, target });
+}
+export function riceCompositorInfo(): Promise<RiceCompositorInfo> {
+  return invoke<RiceCompositorInfo>("rice_compositor_info");
+}
+export function riceTargetsInfo(): Promise<RiceTargetInfo[]> {
+  return invoke<RiceTargetInfo[]>("rice_targets_info");
+}
+export function riceImportDotfiles(
+  dir: string,
+  name: string,
+  tokens: ThemeTokens,
+): Promise<RiceImportReport> {
+  return invoke<RiceImportReport>("rice_import_dotfiles", { dir, name, tokens });
+}
+export function riceApplyExport(
+  plan: ExportPlan,
+  approveOverwrite: boolean,
+): Promise<ExportApplyReport> {
+  return invoke<ExportApplyReport>("rice_apply_export", { plan, approveOverwrite });
+}
+
+// --- Preset package, gallery, dotfiles export (Milestone Q) ---
+// Presets are data only: Try imports a draft, Install validates
+// first; dotfiles export is transactional with .new conflicts.
+export function presetExport(
+  meta: PresetMeta,
+  rice: RiceProject,
+  tokens: ThemeTokens,
+  destFile: string,
+  approveOverwrite: boolean,
+  signAs: string | null,
+): Promise<PresetExportReport> {
+  return invoke<PresetExportReport>("preset_export", {
+    meta, rice, tokens, destFile, approveOverwrite, signAs,
+  });
+}
+export function presetValidate(archivePath: string): Promise<PresetValidation> {
+  return invoke<PresetValidation>("preset_validate", { archivePath });
+}
+export function presetImport(archivePath: string): Promise<PresetImport> {
+  return invoke<PresetImport>("preset_import", { archivePath });
+}
+export function presetGalleryScan(sources: string[]): Promise<PresetGalleryScan> {
+  return invoke<PresetGalleryScan>("preset_gallery_scan", { sources });
+}
+export function presetInstallPlan(
+  archivePath: string,
+  installRoot: string,
+): Promise<InstallPlan> {
+  return invoke<InstallPlan>("preset_install_plan", { archivePath, installRoot });
+}
+export function presetInstallApply(
+  plan: InstallPlan,
+  approveOverwrite: boolean,
+): Promise<InstallReport> {
+  return invoke<InstallReport>("preset_install_apply", { plan, approveOverwrite });
+}
+export function dotfilesPlan(
+  meta: PresetMeta,
+  rice: RiceProject,
+  tokens: ThemeTokens,
+  destDir: string,
+  approveOverwrite: boolean,
+): Promise<DotfilesPlan> {
+  return invoke<DotfilesPlan>("dotfiles_plan", {
+    meta, rice, tokens, destDir, approveOverwrite,
+  });
+}
+export function dotfilesApply(
+  meta: PresetMeta,
+  rice: RiceProject,
+  tokens: ThemeTokens,
+  destDir: string,
+  approveOverwrite: boolean,
+  gitInit: boolean,
+): Promise<DotfilesReport> {
+  return invoke<DotfilesReport>("dotfiles_apply", {
+    meta, rice, tokens, destDir, approveOverwrite, gitInit,
+  });
 }

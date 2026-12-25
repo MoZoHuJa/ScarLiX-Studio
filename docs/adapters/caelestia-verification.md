@@ -36,3 +36,23 @@ Verified from the README:
 Unverified / next step: install Caelestia on a test machine, verify
 a version, the sparse export on a live shell, IPC action names via
 `caelestia shell -s`, and any static color mechanism.
+
+## Update 2026-12-25 (Milestone R): rice bar layout
+
+The development machine now has `caelestia-shell 2.6.0-1` and
+`caelestia-cli 1.1.4-1` installed (`caelestia -v` reports shell
+2.6.0, revision e357dfb; dots not installed). The shell was not
+run in any session by Studio, so **no version is claimed as
+tested** and live behavior stays owner-verified.
+
+Additionally verified from the official README example
+configuration (main @ 6dfba12, read 2026-12-25): `bar.entries`
+ordered `{id, enabled}` with ids `logo`, `workspaces`, `spacer`,
+`activeWindow`, `tray`, `clock`, `statusIcons`, `power`;
+`bar.statusIcons` with ids `lockStatus`, `audio`, `microphone`,
+`kbLayout`, `network`, `bluetooth`, `battery`; `bar.showOnHover`,
+`bar.clock.showDate/showIcon`. The rice export renders entries
+(lanes joined with spacers), status icons, persistence and the
+appearance scales; position/form/thickness have no verified keys
+and are not rendered. Upstream remains GPL-3.0: only the
+documented format is targeted, no code/assets copied.

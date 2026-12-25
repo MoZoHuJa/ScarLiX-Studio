@@ -452,6 +452,8 @@ fn adapter_registry() -> AdapterRegistry {
     registry.register(Box::new(scarlix_adapter_noctalia::NoctaliaAdapter));
     registry.register(Box::new(scarlix_adapter_caelestia::CaelestiaAdapter));
     registry.register(Box::new(scarlix_adapter_dms::DmsAdapter));
+    registry.register(Box::new(scarlix_adapter_waybar::WaybarAdapter));
+    registry.register(Box::new(scarlix_adapter_quickshell::QuickshellAdapter));
     registry.register(Box::new(example_adapter::ExampleAdapter));
     registry
 }
@@ -1768,6 +1770,473 @@ pub fn display_plan(current: DisplayProfile, target: DisplayProfile) -> DisplayP
     }
 }
 
+// --- Shell/Rice Studio commands (Milestones N/O) ---
+//
+// Draft editing and export planning only. Apply goes through the
+// transactional apply into a user-chosen directory; the live
+// Noctalia configuration is never written by Studio.
+
+use scarlix_core::rice::{
+    diff_rice, plan_rice_export, rice_from_template, rice_templates, RiceProject,
+};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiceTemplateInfo {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[tauri::command]
+pub fn rice_template_list() -> Vec<RiceTemplateInfo> {
+    rice_templates()
+        .into_iter()
+        .map(|(id, name, description)| RiceTemplateInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            description: description.to_string(),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn rice_create_from_template(
+    template_id: String,
+    name: String,
+    tokens: ThemeTokens,
+) -> Result<RiceProject, CommandError> {
+    Ok(rice_from_template(&template_id, &name, tokens)?)
+}
+
+#[tauri::command]
+pub fn rice_validate(rice: RiceProject) -> ValidationReport {
+    // Core model validation plus the shell target's vocabulary
+    // check (Milestone R dispatch), so the editor never drafts a
+    // layout the chosen adapter would refuse. Targets that omit
+    // unknown kinds with a warning (Waybar/Caelestia/Quickshell)
+    // only run the model check; DMS stays unknown and is reported
+    // by the target matrix, not as a draft error.
+    let mut errors = rice.validate();
+    let target_check = match rice.shell.target.as_str() {
+        "noctalia" => scarlix_adapter_noctalia::rice_layout::validate_rice_for_noctalia(&rice),
+        "waybar" => scarlix_adapter_waybar::validate_rice_for_waybar(&rice),
+        "caelestia" => scarlix_adapter_caelestia::rice_layout::validate_rice_for_caelestia(&rice),
+        "quickshell" => scarlix_adapter_quickshell::validate_rice_for_quickshell(&rice),
+        "dms" => Ok(()),
+        other => Err(ProjectError::new(
+            "RICE_TARGET_UNKNOWN",
+            format!("unknown shell target {other:?} (unknown)"),
+        )),
+    };
+    if let Err(e) = target_check {
+        for issue in e.issues {
+            if !errors.contains(&issue) {
+                errors.push(issue);
+            }
+        }
+    }
+    // Compositor layer against the verified niri vocabulary
+    // (Milestone P), so conflicts/unknown actions surface in the
+    // editor before any export plan.
+    if rice.compositor.target == "niri" {
+        if let Err(e) = scarlix_adapter_niri::validate_rice_for_niri(&rice) {
+            for issue in e.issues {
+                if !errors.contains(&issue) {
+                    errors.push(issue);
+                }
+            }
+        }
+    }
+    report_from(errors)
+}
+
+#[tauri::command]
+pub fn rice_diff(
+    base: RiceProject,
+    draft: RiceProject,
+) -> Vec<scarlix_core::theme_engine::TokenDiff> {
+    diff_rice(&base, &draft)
+}
+
+#[tauri::command]
+pub fn rice_plan_export(
+    manifest: ProjectManifest,
+    rice: RiceProject,
+    dest_dir: String,
+    target: String,
+) -> Result<ExportPlan, CommandError> {
+    let dest = expand_path(&dest_dir)?;
+    Ok(match target.as_str() {
+        "noctalia" => scarlix_adapter_noctalia::rice_layout::plan_noctalia_rice_export(
+            &manifest, &rice, &dest,
+        )?,
+        "niri" => scarlix_adapter_niri::plan_niri_rice_export(&manifest, &rice, &dest)?,
+        "caelestia" => {
+            scarlix_adapter_caelestia::rice_layout::plan_caelestia_rice_export(
+                &manifest, &rice, &dest,
+            )?
+        }
+        "waybar" => {
+            scarlix_adapter_waybar::plan_waybar_rice_export(&manifest, &rice, &dest)?
+        }
+        "quickshell" => {
+            scarlix_adapter_quickshell::plan_quickshell_rice_export(&manifest, &rice, &dest)?
+        }
+        "dms" => scarlix_adapter_dms::plan_dms_rice_export(&manifest, &rice, &dest)?,
+        "universal" => plan_rice_export(&manifest, &rice, &dest)?,
+        other => {
+            return Err(CommandError::new(
+                "RICE_TARGET_UNKNOWN",
+                format!(
+                    "unknown rice export target {other:?} (expected noctalia, niri, caelestia, waybar, quickshell, dms or universal)"
+                ),
+            ))
+        }
+    })
+}
+
+#[tauri::command]
+pub fn rice_apply_export(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    // Same re-validation shape as adapter_apply_export, plus the
+    // rice model itself must parse and validate before any write.
+    Ok(theme_engine::apply_export_plan(
+        &plan,
+        approve_overwrite,
+        &|file| {
+            if file.relative_path == scarlix_core::rice::RICE_PATH {
+                let rice = RiceProject::from_json(&file.content).map_err(|e| {
+                    ProjectError::new("EXPORT_PLAN_INVALID", format!("planned rice: {e}"))
+                })?;
+                let issues = rice.validate();
+                if !issues.is_empty() {
+                    return Err(ProjectError::invalid(issues));
+                }
+            }
+            let issues = scarlix_adapter_sdk::validate_rendered_config(
+                scarlix_adapter_sdk::ConfigFormat::from_path(&file.relative_path),
+                &file.relative_path,
+                &file.content,
+            );
+            if issues.is_empty() {
+                Ok(())
+            } else {
+                Err(ProjectError::invalid(issues))
+            }
+        },
+    )?)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiceActionInfo {
+    pub id: String,
+    pub label: String,
+    pub argument: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiceCompositorInfo {
+    pub tested_niri_version: String,
+    pub include_line: String,
+    pub kdl_path: String,
+    pub actions: Vec<RiceActionInfo>,
+    pub capabilities: Vec<scarlix_adapter_niri::CompositorCapability>,
+}
+
+/// Verified compositor vocabulary + capability matrix for the
+/// Compositor chapter (Milestone P). The editor offers only these
+/// actions; Hyprland/other cells stay `unknown`.
+#[tauri::command]
+pub fn rice_compositor_info() -> RiceCompositorInfo {
+    let actions = scarlix_core::rice::UNIVERSAL_ACTIONS
+        .iter()
+        .chain(scarlix_core::rice::UNIVERSAL_ARGUMENT_ACTIONS.iter())
+        .filter(|a| scarlix_adapter_niri::niri_action_name(a.id).is_some())
+        .map(|a| RiceActionInfo {
+            id: a.id.to_string(),
+            label: a.label.to_string(),
+            argument: serde_json::to_value(a.argument)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_else(|| "none".into()),
+        })
+        .collect();
+    RiceCompositorInfo {
+        tested_niri_version: scarlix_adapter_niri::TESTED_NIRI_VERSION.into(),
+        include_line: scarlix_adapter_niri::INCLUDE_LINE.into(),
+        kdl_path: scarlix_adapter_niri::RICE_KDL_PATH.into(),
+        actions,
+        capabilities: scarlix_adapter_niri::compositor_capability_matrix(),
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiceTargetInfo {
+    pub id: String,
+    pub label: String,
+    /// `supported`, `partial` or `unknown` for rice export.
+    pub status: String,
+    pub note: String,
+}
+
+/// Rice export targets with honest status (Milestone R). The UI
+/// renders this as the target picker + capability matrix; unknown
+/// targets are labeled, never hidden or oversold.
+#[tauri::command]
+pub fn rice_targets_info() -> Vec<RiceTargetInfo> {
+    let info = |id: &str, label: &str, status: &str, note: &str| RiceTargetInfo {
+        id: id.into(),
+        label: label.into(),
+        status: status.into(),
+        note: note.into(),
+    };
+    vec![
+        info(
+            "noctalia",
+            "Noctalia 5.8.0 (shell)",
+            "supported",
+            "Bar + desktop/lock widgets + palette, verified against the installed 5.8.0.",
+        ),
+        info(
+            "niri",
+            "niri 26.04 (compositor)",
+            "supported",
+            "Keybinds, window rules and layout as a KDL include, verified offline.",
+        ),
+        info(
+            "caelestia",
+            "Caelestia (shell)",
+            "partial",
+            "Bar entries/status icons/appearance scales from the official example config; colors dynamic upstream, no version tested yet.",
+        ),
+        info(
+            "waybar",
+            "Waybar 0.16.0 (bar)",
+            "partial",
+            "Bar only: config.jsonc + style.css with verified modules; kinds without a module are omitted with a warning.",
+        ),
+        info(
+            "quickshell",
+            "ScarLiX Shell (own Quickshell)",
+            "partial",
+            "Studio-generated shell.qml (bar/launcher/notifications), lint-verified; live session owner-verified only.",
+        ),
+        info(
+            "dms",
+            "DankMaterialShell (DMS)",
+            "unknown",
+            "Settings schema unverified and DMS not installed on the development machine; export is refused rather than guessed.",
+        ),
+        info(
+            "universal",
+            "Universal rice",
+            "supported",
+            "The rice model + theme tokens, target-independent.",
+        ),
+    ]
+}
+
+/// Import/rebuild a rice draft from a dotfiles directory
+/// (Milestone R). Read-only; declarative parts are rebuilt,
+/// programmable parts are reported unknown and never executed.
+#[tauri::command]
+pub fn rice_import_dotfiles(
+    dir: String,
+    name: String,
+    tokens: ThemeTokens,
+) -> Result<scarlix_core::rice_import::RiceImportReport, CommandError> {
+    let path = expand_path(&dir)?;
+    Ok(scarlix_core::rice_import::import_rice_from_dotfiles(
+        &path,
+        if name.trim().is_empty() {
+            "Imported Rice"
+        } else {
+            name.trim()
+        },
+        tokens,
+    )?)
+}
+
+// --- Preset package, gallery and dotfiles export (Milestone Q) ---
+//
+// Presets are appearance data only: export sanitizes and must pass
+// the allowlist validator, import produces a draft (Try), install
+// validates first and then uses the package plan/apply. Dotfiles
+// export renders adapter files here (core stays target-free) and
+// applies transactionally; git init is explicit, never a push.
+
+use scarlix_core::preset::{
+    apply_dotfiles_export, dotfiles_readme, export_preset_package, import_preset_package,
+    plan_dotfiles_export, scan_preset_gallery, validate_preset_package, DotfileFile, DotfilesPlan,
+    DotfilesReport, PresetExportReport, PresetGalleryScan, PresetImport, PresetMeta,
+    PresetValidation,
+};
+
+#[tauri::command]
+pub fn preset_export(
+    meta: PresetMeta,
+    rice: RiceProject,
+    tokens: ThemeTokens,
+    dest_file: String,
+    approve_overwrite: bool,
+    sign_as: Option<String>,
+) -> Result<PresetExportReport, CommandError> {
+    let dest = expand_path(&dest_file)?;
+    Ok(export_preset_package(
+        meta,
+        &rice,
+        &tokens,
+        &dest,
+        approve_overwrite,
+        sign_as.as_deref().filter(|s| !s.trim().is_empty()),
+    )?)
+}
+
+#[tauri::command]
+pub fn preset_validate(archive_path: String) -> Result<PresetValidation, CommandError> {
+    Ok(validate_preset_package(&expand_path(&archive_path)?)?)
+}
+
+#[tauri::command]
+pub fn preset_import(archive_path: String) -> Result<PresetImport, CommandError> {
+    Ok(import_preset_package(&expand_path(&archive_path)?)?)
+}
+
+#[tauri::command]
+pub fn preset_gallery_scan(sources: Vec<String>) -> Result<PresetGalleryScan, CommandError> {
+    let mut paths = Vec::new();
+    for source in &sources {
+        paths.push(expand_path(source)?);
+    }
+    Ok(scan_preset_gallery(&paths))
+}
+
+#[tauri::command]
+pub fn preset_install_plan(
+    archive_path: String,
+    install_root: String,
+) -> Result<scarlix_core::InstallPlan, CommandError> {
+    let archive = expand_path(&archive_path)?;
+    let validation = validate_preset_package(&archive)?;
+    if !validation.valid {
+        return Err(CommandError::new(
+            "PRESET_VALIDATION_FAILED",
+            "preset refused by the allowlist validator; see gallery findings",
+        ));
+    }
+    Ok(scarlix_core::package::plan_install(
+        &archive,
+        &expand_path(&install_root)?,
+    )?)
+}
+
+#[tauri::command]
+pub fn preset_install_apply(
+    plan: scarlix_core::InstallPlan,
+    approve_overwrite: bool,
+) -> Result<scarlix_core::InstallReport, CommandError> {
+    Ok(scarlix_core::package::apply_install(
+        &plan,
+        approve_overwrite,
+    )?)
+}
+
+fn dotfiles_files(
+    meta: &PresetMeta,
+    rice: &RiceProject,
+    tokens: &ThemeTokens,
+) -> Result<Vec<DotfileFile>, CommandError> {
+    let mut meta = meta.clone();
+    meta.format = scarlix_core::preset::PRESET_FORMAT.into();
+    meta.format_version = scarlix_core::preset::PRESET_FORMAT_VERSION.into();
+    meta.is_dark = scarlix_core::catalog::is_dark_tokens(tokens);
+    meta.dominant_color = scarlix_core::catalog::dominant_color(tokens);
+    let noctalia_toml = scarlix_adapter_noctalia::rice_layout::render_noctalia_rice_toml(rice)?;
+    let niri_kdl = scarlix_adapter_niri::render_niri_rice_kdl(rice)?;
+    let includes = vec![
+        (
+            "niri (~/.config/niri/config.kdl, last line)".to_string(),
+            scarlix_adapter_niri::INCLUDE_LINE.to_string(),
+        ),
+        (
+            "Noctalia (copy noctalia/scarlix-rice.toml into ~/.config/noctalia/)".to_string(),
+            "no include needed; every *.toml there is loaded".to_string(),
+        ),
+    ];
+    let mut tokens_json = serde_json::to_string_pretty(tokens)
+        .map_err(|e| CommandError::new("PRESET_INVALID", format!("theme tokens: {e}")))?;
+    tokens_json.push('\n');
+    let mut meta_json = serde_json::to_string_pretty(&meta)
+        .map_err(|e| CommandError::new("PRESET_INVALID", format!("preset metadata: {e}")))?;
+    meta_json.push('\n');
+    Ok(vec![
+        DotfileFile {
+            path: "README.md".into(),
+            content: dotfiles_readme(&meta, &includes),
+        },
+        DotfileFile {
+            path: scarlix_core::preset::PRESET_META_FILE.into(),
+            content: meta_json,
+        },
+        DotfileFile {
+            path: scarlix_core::preset::PRESET_RICE_FILE.into(),
+            content: scarlix_core::rice::canonical_rice_json(rice),
+        },
+        DotfileFile {
+            path: scarlix_core::preset::PRESET_TOKENS_FILE.into(),
+            content: tokens_json,
+        },
+        DotfileFile {
+            path: scarlix_adapter_noctalia::rice_layout::RICE_CONFIG_PATH.into(),
+            content: noctalia_toml,
+        },
+        DotfileFile {
+            path: scarlix_adapter_niri::RICE_KDL_PATH.into(),
+            content: niri_kdl,
+        },
+    ])
+}
+
+#[tauri::command]
+pub fn dotfiles_plan(
+    meta: PresetMeta,
+    rice: RiceProject,
+    tokens: ThemeTokens,
+    dest_dir: String,
+    approve_overwrite: bool,
+) -> Result<DotfilesPlan, CommandError> {
+    let files = dotfiles_files(&meta, &rice, &tokens)?;
+    Ok(plan_dotfiles_export(
+        &files,
+        &expand_path(&dest_dir)?,
+        approve_overwrite,
+    )?)
+}
+
+#[tauri::command]
+pub fn dotfiles_apply(
+    meta: PresetMeta,
+    rice: RiceProject,
+    tokens: ThemeTokens,
+    dest_dir: String,
+    approve_overwrite: bool,
+    git_init: bool,
+) -> Result<DotfilesReport, CommandError> {
+    let files = dotfiles_files(&meta, &rice, &tokens)?;
+    Ok(apply_dotfiles_export(
+        &files,
+        &expand_path(&dest_dir)?,
+        approve_overwrite,
+        git_init,
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1911,11 +2380,14 @@ mod tests {
     #[test]
     fn adapter_list_and_manifest() {
         let manifests = adapter_list();
-        // Noctalia + Caelestia + DMS (Milestone L2) + example adapter.
-        assert_eq!(manifests.len(), 4);
+        // Noctalia + Caelestia + DMS (L2) + Waybar + Quickshell (R)
+        // + example adapter.
+        assert_eq!(manifests.len(), 6);
         let ids: Vec<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
         assert!(ids.contains(&"scarlix.caelestia"));
         assert!(ids.contains(&"scarlix.dms"));
+        assert!(ids.contains(&"scarlix.waybar"));
+        assert!(ids.contains(&"scarlix.quickshell"));
         // Neither new adapter claims a tested version yet.
         for id in ["scarlix.caelestia", "scarlix.dms"] {
             let manifest = adapter_get_manifest(id.into()).unwrap();
@@ -1923,9 +2395,9 @@ mod tests {
         }
         // Shell list + matrix + dry-run plan (L1/L2): planning only.
         let shells = shell_list();
-        assert_eq!(shells.len(), 3);
+        assert_eq!(shells.len(), 5);
         let matrix = shell_support_matrix();
-        assert_eq!(matrix.adapter_ids.len(), 4);
+        assert_eq!(matrix.adapter_ids.len(), 6);
         let plan = shell_plan_switch("caelestia".into()).unwrap();
         assert_eq!(plan.to_shell_id, "caelestia");
         // Dry-run guard executes nothing and reports DryRun.
@@ -2377,5 +2849,205 @@ mod tests {
         assert_eq!(import_apply(plan, false).unwrap().written.len(), 2);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&dest);
+    }
+    #[test]
+    fn milestone_no_rice_commands_draft_plan_apply() {
+        let templates = rice_template_list();
+        assert_eq!(templates.len(), 3);
+        let rice = rice_create_from_template(
+            "cozy-top".into(),
+            "Midnight Cozy".into(),
+            sample_tokens().unwrap(),
+        )
+        .unwrap();
+        assert!(rice_validate(rice.clone()).valid);
+        let mut draft = rice.clone();
+        draft.shell.bar.thickness = 44.0;
+        assert!(rice_diff(rice.clone(), draft.clone())
+            .iter()
+            .any(|d| d.path == "rice.shell.bar.thickness"));
+        let manifest: ProjectManifest = serde_json::from_str(&sudp_sample_manifest()).unwrap();
+        let dest = temp_project_path("rice-export");
+        let plan = rice_plan_export(manifest, draft, dest.clone(), "noctalia".into()).unwrap();
+        assert!(plan
+            .files
+            .iter()
+            .any(|f| f.relative_path == "noctalia/scarlix-rice.toml"));
+        assert!(!std::path::Path::new(&dest).exists());
+        let report = rice_apply_export(plan, false).unwrap();
+        assert_eq!(report.written.len(), 4);
+        assert!(report.transaction_id.is_some());
+        let _ = std::fs::remove_dir_all(&dest);
+    }
+
+    #[test]
+    fn milestone_p_compositor_commands() {
+        let info = rice_compositor_info();
+        assert_eq!(info.tested_niri_version, "26.04");
+        assert!(info.actions.iter().any(|a| a.id == "launch-app"));
+        assert!(!info.actions.iter().any(|a| a.id.contains("spawn")));
+        assert!(info.capabilities.iter().all(|c| c.hyprland == "unknown"));
+        let rice = rice_create_from_template(
+            "cozy-top".into(),
+            "Midnight Cozy".into(),
+            sample_tokens().unwrap(),
+        )
+        .unwrap();
+        assert!(rice_validate(rice.clone()).valid);
+        let mut conflict = rice.clone();
+        conflict.compositor.keybinds[1].chord = conflict.compositor.keybinds[0].chord.clone();
+        let report = rice_validate(conflict);
+        assert!(!report.valid);
+        assert!(report
+            .errors
+            .iter()
+            .any(|e| e.message.contains("keybind conflict")));
+        let manifest: ProjectManifest = serde_json::from_str(&sudp_sample_manifest()).unwrap();
+        let dest = temp_project_path("rice-niri-export");
+        let plan = rice_plan_export(manifest, rice, dest.clone(), "niri".into()).unwrap();
+        let kdl = plan
+            .files
+            .iter()
+            .find(|f| f.relative_path == "niri/scarlix-rice.kdl")
+            .expect("kdl file planned");
+        assert!(kdl.content.contains("binds {"));
+        assert!(plan
+            .warnings
+            .iter()
+            .any(|w| w.contains("include optional=true")));
+        let report = rice_apply_export(plan, false).unwrap();
+        assert_eq!(report.written.len(), 3);
+        assert!(report.transaction_id.is_some());
+        let _ = std::fs::remove_dir_all(&dest);
+    }
+    #[test]
+    fn milestone_q_preset_gallery_dotfiles_commands() {
+        let tokens = sample_tokens().unwrap();
+        let rice =
+            rice_create_from_template("cozy-top".into(), "Cozy".into(), tokens.clone()).unwrap();
+        let meta = PresetMeta {
+            format: "scarlix.preset".into(),
+            format_version: "1.0.0".into(),
+            id: "org.example.cozy".into(),
+            name: "Cozy".into(),
+            version: "1.0.0".into(),
+            author: "Example Author".into(),
+            license: "MIT".into(),
+            description: None,
+            dependencies: vec!["scarlix.noctalia".into(), "scarlix.niri".into()],
+            is_dark: None,
+            dominant_color: None,
+        };
+        let root = temp_project_path("preset-q");
+        std::fs::create_dir_all(&root).unwrap();
+        let archive = format!("{root}/cozy.tar.gz");
+        let report = preset_export(
+            meta.clone(),
+            rice.clone(),
+            tokens.clone(),
+            archive.clone(),
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(report.validation.valid);
+        assert!(preset_validate(archive.clone()).unwrap().valid);
+        let scan = preset_gallery_scan(vec![root.clone()]).unwrap();
+        assert_eq!(scan.cards.len(), 1);
+        assert!(scan.cards[0].valid);
+        let imported = preset_import(archive.clone()).unwrap();
+        assert_eq!(imported.rice.name, "Cozy");
+        let library = format!("{root}/library");
+        let plan = preset_install_plan(archive.clone(), library).unwrap();
+        assert!(!plan.files.is_empty());
+        let installed = preset_install_apply(plan, false).unwrap();
+        assert!(!installed.written.is_empty());
+
+        let dot_dest = format!("{root}/dotfiles");
+        let dot_plan = dotfiles_plan(
+            meta.clone(),
+            rice.clone(),
+            tokens.clone(),
+            dot_dest.clone(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(dot_plan.entries.len(), 6);
+        assert!(dot_plan
+            .entries
+            .iter()
+            .any(|e| e.path == "noctalia/scarlix-rice.toml"));
+        assert!(dot_plan
+            .entries
+            .iter()
+            .any(|e| e.path == "niri/scarlix-rice.kdl"));
+        assert!(!std::path::Path::new(&dot_dest).exists());
+        let dot_report =
+            dotfiles_apply(meta, rice, tokens, dot_dest.clone(), false, false).unwrap();
+        assert_eq!(dot_report.written.len(), 6);
+        assert!(dot_report.transaction_id.is_some());
+        assert!(!std::path::Path::new(&format!("{dot_dest}/.git")).exists());
+        let readme = std::fs::read_to_string(format!("{dot_dest}/README.md")).unwrap();
+        assert!(readme.contains("include optional=true"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn milestone_r_targets_and_import_commands() {
+        let targets = rice_targets_info();
+        assert_eq!(targets.len(), 7);
+        assert_eq!(
+            targets.iter().find(|t| t.id == "dms").unwrap().status,
+            "unknown"
+        );
+        assert_eq!(
+            targets.iter().find(|t| t.id == "waybar").unwrap().status,
+            "partial"
+        );
+        let tokens = sample_tokens().unwrap();
+        let rice =
+            rice_create_from_template("cozy-top".into(), "Cozy".into(), tokens.clone()).unwrap();
+        let manifest: ProjectManifest = serde_json::from_str(&sudp_sample_manifest()).unwrap();
+        for (target, file) in [
+            ("caelestia", "caelestia/shell.json"),
+            ("waybar", "waybar/config.jsonc"),
+            ("quickshell", "quickshell/scarlix/shell.qml"),
+        ] {
+            let dest = temp_project_path(&format!("rice-r-{target}"));
+            let plan =
+                rice_plan_export(manifest.clone(), rice.clone(), dest.clone(), target.into())
+                    .unwrap();
+            assert!(
+                plan.files.iter().any(|f| f.relative_path == file),
+                "{target} plans {file}"
+            );
+            let report = rice_apply_export(plan, false).unwrap();
+            assert!(report.transaction_id.is_some());
+            let _ = std::fs::remove_dir_all(&dest);
+        }
+        // DMS refuses with the limit named.
+        let dest = temp_project_path("rice-r-dms");
+        let err = rice_plan_export(manifest, rice, dest, "dms".into()).unwrap_err();
+        assert_eq!(err.code, "ADAPTER_FORMAT_UNKNOWN");
+
+        // Import rebuilds a Waybar rice and reports QML as unknown.
+        let root = temp_project_path("rice-r-import");
+        std::fs::create_dir_all(format!("{root}/waybar")).unwrap();
+        std::fs::write(
+            format!("{root}/waybar/config.jsonc"),
+            r#"{ "position": "top", "height": 36, "modules-left": ["niri/workspaces"], "modules-center": ["clock"], "modules-right": ["battery"] }"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(format!("{root}/quickshell/mine")).unwrap();
+        std::fs::write(format!("{root}/quickshell/mine/shell.qml"), "ShellRoot {}").unwrap();
+        let report = rice_import_dotfiles(root.clone(), "Imported".into(), tokens).unwrap();
+        assert_eq!(report.detected_target, "waybar");
+        assert_eq!(report.rice.shell.bar.thickness, 36.0);
+        assert!(report
+            .findings
+            .iter()
+            .any(|f| f.path == "quickshell/" && f.status == "unknown"));
+        assert!(rice_validate(report.rice).valid);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

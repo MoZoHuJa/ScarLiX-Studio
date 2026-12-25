@@ -231,7 +231,7 @@ impl PackageManifest {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -301,6 +301,9 @@ fn collect_payload(project_dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, Proj
     let mut referenced: Vec<String> = vec![crate::storage::MANIFEST_FILE.to_string()];
     if let Some(theme) = &manifest.content.theme {
         referenced.push(theme.clone());
+    }
+    if let Some(rice) = &manifest.content.rice {
+        referenced.push(rice.clone());
     }
     referenced.extend(manifest.content.widgets.iter().cloned());
     referenced.extend(manifest.content.plugins.iter().cloned());
@@ -382,7 +385,7 @@ fn collect_path(
     Ok(())
 }
 
-fn build_archive(
+pub(crate) fn build_archive(
     manifest: &PackageManifest,
     payload: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<u8>, ProjectError> {
@@ -435,7 +438,7 @@ fn append_entry<W: Write>(
 /// other UTF-8 text gets the string-level pass. Binary payloads
 /// (images) pass through untouched — the checklist says so honestly
 /// instead of pretending to scan them.
-fn sanitize_payload(
+pub(crate) fn sanitize_payload(
     payload: BTreeMap<String, Vec<u8>>,
 ) -> (BTreeMap<String, Vec<u8>>, Vec<RedactionFinding>) {
     let mut findings = Vec::new();
@@ -1367,6 +1370,15 @@ pub fn apply_uninstall(
         transaction_id,
         backup_dir,
     })
+}
+
+/// Verified payload of a package (path → bytes), for preset
+/// validation/import (Milestone Q). Checksums are verified by the
+/// same read path as inspect; nothing is extracted or executed.
+pub fn package_payload(
+    archive_path: &Path,
+) -> Result<std::collections::BTreeMap<String, Vec<u8>>, ProjectError> {
+    Ok(read_package(archive_path)?.payload)
 }
 
 #[cfg(test)]

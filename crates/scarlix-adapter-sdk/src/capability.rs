@@ -22,6 +22,11 @@ pub const KNOWN_CAPABILITIES: &[&str] = &[
     "plugin.events",
     "plugin.system-metrics",
     "plugin.network-access",
+    "rice.bar-layout",
+    "rice.desktop-widgets",
+    "rice.compositor-keybinds",
+    "rice.window-rules",
+    "rice.compositor-layout",
     "preview.live",
     "install.user-scope",
 ];

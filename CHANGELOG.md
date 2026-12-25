@@ -19,6 +19,111 @@ and the project adheres to semantic versioning.
 
 ### Added
 
+- Milestone R (2026-12-25): more rice targets, own shell, import.
+  Caelestia rice export (sparse `shell.json`: verified
+  `bar.entries`/`bar.statusIcons` ids, lanes joined by spacers,
+  appearance scales; colors dynamic upstream, no version claimed
+  as tested — installed 2.6.0 not run in a session). New
+  `scarlix-adapter-waybar` crate: `config.jsonc` + `style.css`
+  from verified Waybar 0.16.0 module names; kinds without a module
+  omitted with a warning, never `custom/*`; bar only. New
+  `scarlix-adapter-quickshell` crate: Studio-owned generated
+  `shell.qml` (bar pills, launcher over desktop entries,
+  notification popups) + README; Quickshell LGPL-3.0 stays an
+  external runtime, templates lint-verified offline against
+  noctalia-qs 0.0.12, live session owner-verified only. DMS stays
+  `unknown`: settings schema unverified, export refused with the
+  limit named. Capability matrix and Rice Studio Targets & Import
+  chapter cover all targets with honest status; export dispatch,
+  diff-before-Apply and transactional apply for every target.
+  Dotfiles rice import rebuilds declarative parts (Studio rice,
+  Waybar config/colors, Caelestia shell.json, niri layout values)
+  read-only into a draft; programmable QML and DMS settings are
+  reported unknown, never executed. GPUI recorded in docs as a
+  future native runtime prototype candidate (no migration, no
+  implementation).
+- Milestone Q (2026-12-25): preset package, allowlist validator,
+  gallery and dotfiles export. A rice preset is a deterministic
+  package (existing tar.gz format, I2 sanitization, optional K3
+  HMAC signature) with exactly five payload files (SUDP manifest,
+  `preset/preset.json` metadata with author/version/license/
+  dependencies/computed isDark+dominant color, rice model, theme
+  tokens, generated README; schema `schemas/preset/preset-1.0.0.json`).
+  The allowlist validator refuses non-allowlisted files/keys,
+  command/script/exec keys, secrets, URLs, absolute paths and
+  declared permissions, audits the license (permissive/copyleft
+  named, unknown warned, missing refused) and keeps trust at
+  `local-unverified` for packages. Package payload collection now
+  includes the referenced rice file. Rice Studio gained a Preset &
+  Gallery chapter: preset export form, strictly local gallery scan
+  with CozyTile cards previewed on the user's own wallpaper (read
+  locally, never uploaded), query/hue/darkness/valid filters,
+  Try-as-draft vs validated transactional Install, and dotfiles
+  export (rice/tokens/preset/Noctalia TOML/niri KDL/README with
+  include lines, per-file diff, `.new` conflicts unless overwrite
+  is approved, transactional apply with undo/doctor, explicit
+  local-only `git init`, never commit/push). Nothing is downloaded
+  and no external assets are bundled.
+
+- Milestone P (2026-12-25): compositor layer of the rice editor.
+  Universal model extended with keybinds (chord + universal action,
+  typed arguments, `launch-app` with a declared application name
+  only — shell commands/argv/autostart are not representable),
+  window rules (match app-id/title, floating/maximized/fullscreen,
+  workspace, opacity, corner radius, clip) and layout parameters
+  (focus-ring width, center-focused-column, default column
+  proportion); schema and validation updated, duplicate enabled
+  chords are conflicts, old rice files still parse. New
+  `scarlix-adapter-niri` crate renders a Studio-owned KDL include
+  file (`niri/scarlix-rice.kdl`, one manual include line, the
+  user's config is never edited) from constructs verified against
+  installed niri 26.04 (default config, `msg action --help`,
+  official wiki, offline `niri validate` experiments incl. the
+  golden file; a bogus action fails validation). Capability
+  matrix per feature: niri 26.04 supported, Hyprland/other
+  unknown (not installed; conf-vs-Lua transition unverified), no
+  Hyprland generation. Rice Studio gained a Compositor chapter
+  (keybind table with conflict highlighting, window-rule form,
+  layout sliders, matrix, include instructions); user keybinds
+  survive theme/shell changes (L3). Export target `niri` joins
+  noctalia/universal in the transactional plan/apply with
+  diff/undo/doctor. cargo test --workspace 241/241 (was 229/229),
+  clippy/fmt clean, npm test 19/19, svelte-check 0/0, frontend
+  build and Tauri debug binary. Unverified: the Compositor
+  chapter in the owner's session, live niri behavior of the
+  include file (duplicate chords vs the user's own binds, live
+  reload), Hyprland, blur rendering, release bundle, licence.
+
+- Milestones N/O (2026-12-25): Shell/Rice Studio — rice editor
+  for Noctalia/niri. N: universal rice model (`rice/rice.json`,
+  schema `schemas/rice/rice-1.0.0.json`, SUDP project type `rice`
+  with `content.rice`) with shell/compositor/theme/apps layers,
+  validation rejecting command/script keys, absolute paths, URLs
+  and secrets; three built-in templates; draft state separated
+  from the live desktop with base-vs-draft diff and revert; new
+  GUI section with a live plate preview (bar/desktop/lock),
+  chapter editors and hover highlighting, themed from the rice
+  tokens. O: drag-and-drop bar lanes (start/center/end) with
+  position/form/thickness/margins/spacing/radius/opacity/capsule
+  controls, desktop and lock widgets dragged on the plate or
+  anchored on a 3x3 grid, and a Noctalia adapter rendering one
+  declarative `noctalia/scarlix-rice.toml` plus palette from
+  keys verified against the installed 5.8.0 binary
+  (`config export full`) and official desktop-widget docs;
+  unknown widget kinds/settings are refused as unknown. The
+  generated config passed `noctalia config validate` offline for
+  all four bar positions. Export is plan/apply into a
+  user-chosen directory through the transactional apply
+  (backup/rollback/undo/doctor); installation into
+  `~/.config/noctalia/` stays manual and Studio never edits the
+  user's own config. Compositor config generation remains
+  Milestone P. cargo test --workspace 229/229 (was 218/218),
+  clippy/fmt clean, npm test 17/17, svelte-check 0/0, frontend
+  build and Tauri debug binary. Unverified: the new GUI section
+  in the owner's session, live Noctalia rendering/hot reload of
+  the generated file and interaction with state `settings.toml`
+  overrides, release bundle, licence.
+
 - Milestone M (2026-12-23): Modes, widgets, AI, import and
   display — the last planned milestone; GitHub upload of G–M
   awaits a separate owner decision, nothing was uploaded.

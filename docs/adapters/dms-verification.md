@@ -29,3 +29,12 @@ Not verified (stays `unknown`, export refused):
 Next step: install DMS on a test machine, capture `dms ipc list`
 and a real `settings.json`, then implement theme export against
 that evidence.
+
+## Update 2026-12-25 (Milestone R): still unknown
+
+DMS is still not installed on the development machine and no
+official `settings.json` schema was found (only third-party
+descriptions). Rice export for DMS therefore stays refused with
+`ADAPTER_FORMAT_UNKNOWN`, the capability matrix labels it
+`unknown`, and the dotfiles importer reports a DMS settings file
+without interpreting it.

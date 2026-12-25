@@ -17,6 +17,7 @@ pub enum ProjectType {
     Theme,
     Widget,
     Plugin,
+    Rice,
     Mixed,
 }
 
@@ -59,6 +60,8 @@ pub struct TargetRef {
 pub struct Content {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rice: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub widgets: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -136,6 +139,9 @@ impl ProjectManifest {
         let mut paths: Vec<(String, &str)> = Vec::new();
         if let Some(theme) = &self.content.theme {
             paths.push(("content.theme".into(), theme));
+        }
+        if let Some(rice) = &self.content.rice {
+            paths.push(("content.rice".into(), rice));
         }
         for (i, w) in self.content.widgets.iter().enumerate() {
             paths.push((format!("content.widgets[{i}]"), w));

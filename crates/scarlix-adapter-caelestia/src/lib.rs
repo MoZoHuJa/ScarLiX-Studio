@@ -33,6 +33,8 @@
 //! code, assets or config content is copied. The adapter only plans
 //! exports into a user-chosen directory (ADR-004).
 
+pub mod rice_layout;
+
 use std::path::Path;
 
 use scarlix_adapter_sdk::capability::CapabilitySupport;
@@ -362,6 +364,11 @@ impl DesktopAdapter for CaelestiaAdapter {
                 CapabilitySupport::new("theme.icons", Unsupported, Some("SUDP 1.0 has no icon tokens.")),
                 CapabilitySupport::new("widget.static", Unknown, Some("Caelestia widget/plugin format not verified; nothing generated.")),
                 CapabilitySupport::new("plugin.lifecycle", Unknown, Some("No verified plugin format; Studio generates and installs nothing.")),
+                CapabilitySupport::new("rice.bar-layout", Partial, Some("Bar entries/statusIcons/persistence render from verified example-config ids (Milestone R); position/form/thickness have no verified keys, unknown kinds are omitted with a warning, and no version is tested yet.")),
+                CapabilitySupport::new("rice.desktop-widgets", Unknown, Some("Desktop/lock widget format not verified; nothing generated.")),
+                CapabilitySupport::new("rice.compositor-keybinds", Unsupported, Some("Keybinds belong to the compositor layer.")),
+                CapabilitySupport::new("rice.window-rules", Unsupported, Some("Window rules belong to the compositor layer.")),
+                CapabilitySupport::new("rice.compositor-layout", Unsupported, Some("Compositor layout belongs to the compositor layer.")),
                 CapabilitySupport::new("preview.live", Unsupported, Some("No live preview; export is a sparse file the user installs manually.")),
                 CapabilitySupport::new("install.user-scope", Partial, Some("Export writes to a user-chosen directory; installing into ~/.config/caelestia/ is a documented manual step.")),
             ],

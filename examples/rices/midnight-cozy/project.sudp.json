@@ -1,0 +1,32 @@
+{
+  "format": "SUDP",
+  "formatVersion": "1.0.0",
+  "project": {
+    "id": "org.example.midnight-cozy",
+    "name": "Midnight Cozy",
+    "version": "1.0.0",
+    "type": "rice",
+    "license": "MIT",
+    "authors": [
+      {
+        "name": "Example Author"
+      }
+    ]
+  },
+  "targets": [
+    {
+      "adapterId": "scarlix.noctalia",
+      "required": true
+    },
+    {
+      "adapterId": "scarlix.niri",
+      "required": true
+    }
+  ],
+  "content": {
+    "theme": "theme/tokens.json",
+    "rice": "rice/rice.json"
+  },
+  "assets": [],
+  "extensions": {}
+}

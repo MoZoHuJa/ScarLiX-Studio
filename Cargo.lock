@@ -2455,6 +2455,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scarlix-adapter-niri"
+version = "0.1.0"
+dependencies = [
+ "scarlix-adapter-sdk",
+ "scarlix-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "scarlix-adapter-noctalia"
 version = "0.1.0"
 dependencies = [
@@ -2465,11 +2475,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "scarlix-adapter-quickshell"
+version = "0.1.0"
+dependencies = [
+ "scarlix-adapter-sdk",
+ "scarlix-core",
+ "serde_json",
+]
+
+[[package]]
 name = "scarlix-adapter-sdk"
 version = "1.0.0"
 dependencies = [
  "scarlix-core",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "scarlix-adapter-waybar"
+version = "0.1.0"
+dependencies = [
+ "scarlix-adapter-sdk",
+ "scarlix-core",
  "serde_json",
 ]
 
@@ -2492,8 +2520,11 @@ dependencies = [
  "example-adapter",
  "scarlix-adapter-caelestia",
  "scarlix-adapter-dms",
+ "scarlix-adapter-niri",
  "scarlix-adapter-noctalia",
+ "scarlix-adapter-quickshell",
  "scarlix-adapter-sdk",
+ "scarlix-adapter-waybar",
  "scarlix-core",
  "serde",
  "serde_json",

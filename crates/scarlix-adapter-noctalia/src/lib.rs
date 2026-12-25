@@ -30,6 +30,7 @@ pub mod niri_overlay;
 pub mod plugin_api;
 pub mod plugin_scaffold;
 pub mod release;
+pub mod rice_layout;
 pub mod version;
 
 use std::collections::BTreeMap;
@@ -426,6 +427,11 @@ impl DesktopAdapter for NoctaliaAdapter {
                 CapabilitySupport::new("widget.dynamic-data", Partial, Some("Data providers are declared and reported, but the scaffold does not read them yet; no generated Luau implementation.")),
                 CapabilitySupport::new("widget.refresh-control", Adapted, Some("defaultIntervalMs maps to noctalia.setUpdateInterval; minimumIntervalMs is not enforced.")),
                 CapabilitySupport::new("plugin.lifecycle", Partial, Some("Scaffold generation only: ScarLiX Studio never installs, enables or executes plugins; that stays an explicit user action in Noctalia.")),
+                CapabilitySupport::new("rice.bar-layout", Adapted, Some("Bar lanes, position and spacing render to the verified 5.8.0 [bar.default] table in one declarative file; live reload behavior is owner-verified only.")),
+                CapabilitySupport::new("rice.desktop-widgets", Adapted, Some("Desktop/lock widget instances render to the verified schema_version 2 tables; state settings.toml overrides may win over the declarative file.")),
+                CapabilitySupport::new("rice.compositor-keybinds", Unsupported, Some("Keybinds are compositor configuration; the niri adapter renders them as a KDL include file (Milestone P), Noctalia does not.")),
+                CapabilitySupport::new("rice.window-rules", Unsupported, Some("Window rules are compositor configuration; rendered by the niri adapter, not by Noctalia.")),
+                CapabilitySupport::new("rice.compositor-layout", Unsupported, Some("Gaps/border/focus-ring are compositor configuration; rendered by the niri adapter, not by Noctalia.")),
                 CapabilitySupport::new("preview.live", Unsupported, Some("No live preview; export is a file the user installs manually.")),
                 CapabilitySupport::new("install.user-scope", Partial, Some("Export writes to a user-chosen directory; installing into ~/.config/noctalia/palettes/ is a documented manual step, never automatic.")),
             ],

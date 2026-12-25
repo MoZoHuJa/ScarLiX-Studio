@@ -45,6 +45,22 @@ pub const ADAPTER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct DmsAdapter;
 
+/// Rice export for DMS (Milestone R): refused with the limit named.
+/// The `settings.json` schema has not been verified from an
+/// official source or a real install (DMS is not installed on the
+/// development machine), so Studio generates nothing rather than
+/// guessing a settings file.
+pub fn plan_dms_rice_export(
+    _manifest: &scarlix_core::ProjectManifest,
+    _rice: &scarlix_core::rice::RiceProject,
+    _dest_dir: &Path,
+) -> Result<ExportPlan, ProjectError> {
+    Err(ProjectError::new(
+        "ADAPTER_FORMAT_UNKNOWN",
+        "DMS rice export is unknown: the settings.json schema is not verified yet and DMS is not installed on the development machine. Studio refuses to guess a settings file (docs/adapters/dms-verification.md).",
+    ))
+}
+
 /// Shell-switching descriptor (L1). Only bindings documented in the
 /// official IPC reference are marked verified; the rest stay unknown
 /// and unexecutable.
@@ -214,6 +230,11 @@ impl DesktopAdapter for DmsAdapter {
                 CapabilitySupport::new("theme.icons", Unsupported, Some("SUDP 1.0 has no icon tokens.")),
                 unknown("widget.static", "DMS plugin/widget format not verified by Studio."),
                 unknown("plugin.lifecycle", "DMS has a plugin system upstream, but its format is unverified here; Studio installs nothing."),
+                unknown("rice.bar-layout", "DMS settings.json schema unverified (not installed on the development machine); rice export refused rather than guessed (Milestone R)."),
+                unknown("rice.desktop-widgets", "DMS settings.json schema unverified; nothing generated."),
+                CapabilitySupport::new("rice.compositor-keybinds", Unsupported, Some("Keybinds belong to the compositor layer.")),
+                CapabilitySupport::new("rice.window-rules", Unsupported, Some("Window rules belong to the compositor layer.")),
+                CapabilitySupport::new("rice.compositor-layout", Unsupported, Some("Compositor layout belongs to the compositor layer.")),
                 CapabilitySupport::new("preview.live", Unsupported, Some("No live preview.")),
                 unknown("install.user-scope", "Install layout unverified; nothing is written."),
             ],

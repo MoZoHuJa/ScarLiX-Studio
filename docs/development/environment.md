@@ -229,3 +229,84 @@ fmt, npm test 9/9, svelte-check, frontend build, Tauri debug build,
 binary copied to /tmp/scarlix-studio. Unverified: the redesigned
 GUI visually (owner test pending), live Noctalia palette/plugin,
 real AI endpoint, release bundle, licence.
+
+## Update 2026-12-25 (Milestones N/O): Shell/Rice Studio
+
+Implemented and verified on hugox (no GitHub writes, no sudo, GUI
+not launched into any session): universal rice model with
+shell/compositor/theme/apps layers and draft editor (live plate,
+chapters, drag-and-drop bar lanes and desktop/lock widgets),
+Noctalia layout rendering from keys verified against the
+installed 5.8.0 binary (`config export full`) and official
+desktop-widget docs; the generated sample config passed
+`noctalia config validate` offline for all four bar positions.
+Export is transactional plan/apply into a user-chosen directory;
+live installation stays manual. Verification: cargo test
+--workspace 229/229 (was 218/218), clippy/fmt clean, npm test
+17/17, svelte-check 0/0, frontend build, Tauri debug build,
+binary copied to /tmp/scarlix-studio. Unverified: new GUI section
+visually (owner test pending), live Noctalia rendering/hot reload
+and state settings.toml interaction, release bundle, licence.
+
+## Update 2026-12-25 (Milestone P): compositor layer
+
+Implemented and verified on hugox (no GitHub writes, no sudo, GUI
+not launched into any session, no messages to a running
+compositor): rice keybinds/window rules/layout in the universal
+model, new scarlix-adapter-niri crate rendering a KDL include
+file verified against installed niri 26.04 (default config,
+`niri msg action --help`, official wiki, offline `niri validate
+-c` probe experiments: full generated-shape file, off-variants
+and the golden file valid; bogus action rejected; missing
+optional include is a warning). Hyprland not installed there and
+its conf-vs-Lua transition unverified, so the capability matrix
+keeps it `unknown` and nothing is generated for it.
+Verification: cargo test --workspace 241/241 (was 229/229),
+clippy/fmt clean, npm test 19/19, svelte-check 0/0, frontend
+build, Tauri debug build, binary copied to /tmp/scarlix-studio.
+Unverified: Compositor chapter visually (owner test pending),
+live niri include behavior, Hyprland, blur, release bundle,
+licence.
+
+## Update 2026-12-25 (Milestone Q): preset, gallery, dotfiles
+
+Implemented and verified on hugox (no GitHub writes, no sudo, GUI
+not launched into any session, nothing downloaded, no external
+assets): deterministic preset packages with allowlist validation
+(only five payload files, no command keys/secrets/URLs/absolute
+paths/permissions, license audit, trust never above
+local-unverified), strictly local gallery with wallpaper preview
+(read locally in the UI), Try-as-draft vs validated transactional
+Install, and dotfiles export with per-file diff, `.new` conflicts,
+transactional apply and explicit local-only `git init` (never
+commit/push). Package payload collection now includes the
+referenced rice file.
+Verification: cargo test --workspace 248/248 (was 241/241),
+clippy/fmt clean, npm test 21/21, svelte-check 0/0, frontend
+build, example rice validation, Tauri debug build, binary copied
+to /tmp/scarlix-studio.
+Unverified: Preset & Gallery chapter visually (owner test
+pending), live Noctalia/niri behavior of exported files, release
+bundle, licence.
+
+## Update 2026-12-25 (Milestone R): more targets, own shell, import
+
+Implemented and verified on hugox (no GitHub writes, no sudo, GUI
+not launched into any session, no shell started): Caelestia rice
+export (verified example-config entry/status ids; installed
+caelestia-shell 2.6.0 present but not run, no version claimed),
+new Waybar adapter (verified 0.16.0 package/man/default config;
+omitted kinds warned, never custom modules), new Quickshell
+own-shell generator (Studio QML templates; generated shell.qml
+passes qmllint offline against noctalia-qs 0.0.12 after fixing
+duplicate pill ids qmllint caught; live session unverified), DMS
+still unknown/refused (not installed, schema unverified), dotfiles
+rice import (declarative rebuild, QML/DMS reported unknown),
+Targets & Import GUI chapter with honest target matrix, GPUI
+recorded as future native runtime candidate only.
+Verification: cargo test --workspace 261/261 (was 248/248),
+clippy/fmt clean, npm test 21/21, svelte-check 0/0, frontend
+build, Tauri debug build, binary copied to /tmp/scarlix-studio.
+Unverified: Targets & Import chapter visually (owner test
+pending), live Caelestia/Waybar/Quickshell rendering, DMS schema,
+release bundle, licence.

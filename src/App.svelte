@@ -24,6 +24,7 @@
   import PaletteStudio from "./lib/PaletteStudio.svelte";
   import AdapterManager from "./lib/AdapterManager.svelte";
   import ShellStudio from "./lib/ShellStudio.svelte";
+  import RiceStudio from "./lib/RiceStudio.svelte";
   import ModeStudio from "./lib/ModeStudio.svelte";
   import DisplayDeck from "./lib/DisplayDeck.svelte";
   import ImportStudio from "./lib/ImportStudio.svelte";
@@ -332,6 +333,7 @@
       <a href="#adapter-heading">Adapters</a>
       <a href="#capture-heading">Capture</a>
       <a href="#catalog-heading">Catalog</a>
+      <a href="#rice-heading">Shell / Rice</a>
       <a href="#studios-heading">Widget &amp; Plugin</a>
       <a href="#palette-heading">Midnight</a>
     </nav>
@@ -513,6 +515,8 @@
   />
 
   <ShellStudio tokens={tokenDraft} {inDesktopShell} />
+
+  <RiceStudio tokens={tokenDraft} manifest={draftManifest} {inDesktopShell} />
 
   <ModeStudio {inDesktopShell} />
 

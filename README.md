@@ -5,7 +5,7 @@ Open, extensible desktop customization and development platform for Linux
 customization projects — themes, widgets and plugins — without tying the
 project model to one compositor or shell.
 
-> Status: **Milestone M complete in code** (the last planned milestone; GitHub upload awaits a separate owner decision). SUDP 1.0 schemas, a sample
+> Status: **Milestones N/O/P/Q/R complete in code** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS honestly unknown, and dotfiles rice import; G–M uploaded to GitHub as commit 4a1544a, N–R upload awaits a separate owner decision). SUDP 1.0 schemas, a sample
 > theme project, a zero-dependency fixture validator and the Rust core
 > crate (`crates/scarlix-core`: manifest + theme token model,
 > validation, project create/open/save with atomic writes, migration

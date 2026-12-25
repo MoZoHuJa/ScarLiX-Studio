@@ -1,0 +1,12 @@
+{
+  "format": "scarlix.preset",
+  "formatVersion": "1.0.0",
+  "id": "org.example.midnight-cozy",
+  "name": "Midnight Cozy",
+  "version": "1.0.0",
+  "author": "Example Author",
+  "license": "MIT",
+  "description": "Bundled example rice preset (data only, no code).",
+  "dependencies": ["scarlix.noctalia", "scarlix.niri"],
+  "isDark": true
+}

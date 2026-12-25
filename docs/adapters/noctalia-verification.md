@@ -114,3 +114,42 @@ primary `#3318BF` / secondary `#228B87` / tertiary `#B16E16` /
 surface `#FBFBFC`). This verifies the `dark`+`light` v2 palette
 shape offline. Loading it in a running session (hot reload,
 light-mode rendering) remains untested — no GUI was launched.
+
+## Milestone O experiment (2026-12-25): rice layout config
+
+Verified against the installed 5.8.0 binary and official docs
+before any layout generation was written:
+
+- `noctalia config export full --credentials omit` on hugox prints
+  the full effective config (772 lines), including `[bar] order`,
+  `[bar.default]` (`position`, `thickness`, `margin_ends`,
+  `margin_edge`, `padding`, `widget_spacing`, `radius`,
+  `background_opacity`, `capsule`, `enabled`, and the
+  `start`/`center`/`end` lanes with the default widget names),
+  `[desktop_widgets]`/`[lockscreen_widgets]` (`enabled`,
+  `schema_version = 2`, `[*.grid]`), and `[widget.<name>]`
+  definition tables (`active_window`, `cpu`, `date`, `media`,
+  `ram`, `spacer`, `temp`, volume/network/keyboard kinds).
+- Official docs (docs.noctalia.dev/noctalia/desktop/widgets/):
+  layouts are declared in `~/.config/noctalia/*.toml`; instances
+  are `[desktop_widgets.widget.<id>]` with `type`, `output`,
+  `cx`, `cy`, `box_width`, `box_height`, `rotation` (radians),
+  `enabled` and `[*.settings]`; `widget_order` is authoritative;
+  the schema mirrors to `[lockscreen_widgets]`; GUI/editor
+  overrides live in the state `settings.toml` and win over
+  declarative files. Shipped desktop widget types: `button`,
+  `calendar`, `clock`, `label`, `welcome`, `audio_visualizer`,
+  `fancy_audio_visualizer`, `sticker`, `weather`, `media_player`,
+  `volume`, `sysmon`.
+- Experiment: the sample rice rendered by
+  `cargo run -p scarlix-adapter-noctalia --example dump_rice`
+  into a temp config directory with its palette passed
+  `noctalia config validate <dir>` ("✓ Config is valid", exit 0)
+  on the installed 5.8.0 binary, for bar positions top, bottom,
+  left and right.
+
+Not tested: loading the generated file in a running Noctalia
+session (hot reload, bar/widget rendering, interaction with
+existing `settings.toml` overrides). Studio therefore exports to
+a user-chosen directory and documents manual installation; it
+never writes into the live config directory.

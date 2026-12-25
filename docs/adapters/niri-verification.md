@@ -77,3 +77,68 @@ the auto-revert guard and offers the persistent KDL export.
   interface found; Identify flashes numbers on the Studio canvas.
 - Noctalia notification suppression / shell visibility IPC: not
   verified from official sources; mode intent only, never executed.
+
+## Compositor layer: keybinds, window rules, layout (Milestone P)
+
+Verified 2026-12-25 against the installed niri 26.04
+(`niri 26.04 (v26.04-modified)`), the shipped
+`/usr/share/doc/niri/default-config.kdl`, `niri msg action --help`
+on the installed binary, the official wiki (Configuration:
+Window Rules / Layout / Include), and offline `niri validate -c`
+experiments with a probe config in `/tmp` that includes the
+generated file. No live session was touched and no `niri msg`
+command was sent to a running compositor (`--help` only).
+
+- **Actions**: `niri msg action --help` lists every action the
+  editor offers (close/focus/move/consume/expel/swap/center/
+  preset/floating/overview/screenshot/hotkey-overlay/power/quit,
+  workspace/monitor variants, `set-column-width`,
+  `set-window-height`, `switch-layout`, `spawn`). The universal
+  rice action ids map 1:1 to these names; `launch-app` renders as
+  `spawn "<declared app name>";` with exactly one argument.
+  `spawn-sh` exists upstream but is deliberately not
+  representable in a rice (settings only, no shell commands).
+- **Binds syntax** from the default config: `Mod+Q { close-window; }`,
+  modifiers `Mod`/`Super`/`Ctrl`/`Alt`/`Shift` plus an XKB key
+  name, `focus-workspace 1` (index) and `focus-workspace "chat"`
+  (name) both validated, `set-column-width "-10%"`,
+  `switch-layout "next"`.
+- **Window rules** from the default config + wiki:
+  `match app-id="..." title="..."` (regular expressions),
+  `open-floating`, `open-maximized`, `open-fullscreen`,
+  `open-on-workspace "chat"`, `opacity 0.9`,
+  `geometry-corner-radius 12`, `clip-to-geometry true` — all in
+  the validate probe. Regex backslashes are escaped in the KDL
+  string (`"^org\\.telegram\\.desktop$"` in the file).
+- **Layout** from the default config: `gaps`, `center-focused-column
+  "never"|"always"|"on-overflow"`, `default-column-width
+  { proportion 0.5; }`, `focus-ring { width, active-color,
+  inactive-color }`, `border { ... }`, and `off` variants of
+  focus-ring/border — all validated. Gaps/border/focus-ring/corner
+  radius are logical pixels; the adapter rounds to integers.
+- **Include**: the generated file is installed as
+  `~/.config/niri/scarlix-rice.kdl` and pulled in by one manual
+  line at the end of the user's config,
+  `include optional=true "scarlix-rice.kdl"` (positional,
+  live-reloaded, missing file is a warning — re-verified: probe
+  with the include target removed still validated with a warning).
+  Studio never edits the user's config.
+- **Experiments** (2026-12-25, probe in `/tmp`): full generated-
+  shape file (layout + global corner-radius rule + floating/
+  workspace/opacity/maximized rules + 18 binds incl. spawn,
+  workspace index+name, percent and switch-layout arguments)
+  validated exit 0 ("config is valid"); off-variants validated
+  exit 0; the adapter's golden-test file validated exit 0; a bogus
+  action (`teleport-window`) failed validation exit 1, so the
+  check is meaningful.
+
+## Hyprland: not generated (unknown)
+
+Hyprland is not installed on the target machine, and its config
+format is mid-transition: legacy hyprlang `hyprland.conf` vs Lua
+`hyprland.lua` since 0.55, with conflicting reports on which file
+wins when both exist. Without an installed binary to validate
+against, Studio claims nothing: every Hyprland cell in the
+capability matrix is `unknown` and no Hyprland file is generated.
+The same applies to other compositors and to niri blur intent
+(carried in the rice model only).

@@ -18,8 +18,11 @@ pub mod package_trust;
 pub mod palette;
 pub mod permissions;
 pub mod plugin;
+pub mod preset;
 pub mod profile;
 pub mod project;
+pub mod rice;
+pub mod rice_import;
 pub mod sanitize;
 pub mod shell;
 pub mod storage;
@@ -114,4 +117,22 @@ pub use modes::{
 };
 pub use widget_layer::{
     evaluate_widget, perf_class, widget_templates, RenderModel, ThemeWatch, WidgetTemplate,
+};
+
+pub use rice::{
+    canonical_rice_json, default_keybinds, default_window_rules, diff_rice, keybind_conflicts,
+    merge_rice_keybinds, normalize_chord, plan_rice_export, replace_shell_and_theme,
+    rice_from_template, rice_templates, universal_action, ActionArgument, AppsLayer, BarForm,
+    BarItem, BarLayout, BarPosition, CenterFocusedColumn, CompositorLayer, KeybindConflict,
+    RiceKeybind, RiceProject, RiceWidget, RiceWindowRule, ShellLayer, ThemeLayer, UniversalAction,
+    WidgetAnchor, RICE_PATH, RICE_SCHEMA_VERSION, UNIVERSAL_ACTIONS, UNIVERSAL_ARGUMENT_ACTIONS,
+};
+
+pub use rice_import::{import_rice_from_dotfiles, RiceImportFinding, RiceImportReport};
+
+pub use preset::{
+    apply_dotfiles_export, audit_license, dotfiles_readme, export_preset_package,
+    import_preset_package, plan_dotfiles_export, scan_preset_gallery, validate_preset_package,
+    validate_preset_payload, DotfileFile, DotfilesPlan, DotfilesReport, PresetCard,
+    PresetExportReport, PresetGalleryScan, PresetImport, PresetMeta, PresetValidation,
 };

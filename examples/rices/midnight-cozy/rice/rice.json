@@ -1,0 +1,195 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "Midnight Cozy",
+  "plateWidth": 1600.0,
+  "plateHeight": 900.0,
+  "shell": {
+    "target": "noctalia",
+    "bar": {
+      "enabled": true,
+      "position": "top",
+      "form": "floating",
+      "thickness": 38.0,
+      "marginEnds": 100.0,
+      "marginEdge": 10.0,
+      "padding": 14.0,
+      "widgetSpacing": 6.0,
+      "radius": 16.0,
+      "backgroundOpacity": 0.92,
+      "capsule": true,
+      "start": [
+        {
+          "id": "launcher",
+          "kind": "launcher",
+          "label": "Launcher",
+          "enabled": true
+        },
+        {
+          "id": "workspaces",
+          "kind": "workspaces",
+          "label": "Workspaces",
+          "enabled": true
+        }
+      ],
+      "center": [
+        {
+          "id": "clock",
+          "kind": "clock",
+          "label": "Clock",
+          "enabled": true
+        }
+      ],
+      "end": [
+        {
+          "id": "media",
+          "kind": "media",
+          "label": "Media",
+          "enabled": true
+        },
+        {
+          "id": "tray",
+          "kind": "tray",
+          "label": "Tray",
+          "enabled": true
+        },
+        {
+          "id": "notifications",
+          "kind": "notifications",
+          "label": "Notifications",
+          "enabled": true
+        },
+        {
+          "id": "network",
+          "kind": "network",
+          "label": "Network",
+          "enabled": true
+        },
+        {
+          "id": "volume",
+          "kind": "volume",
+          "label": "Volume",
+          "enabled": true
+        },
+        {
+          "id": "battery",
+          "kind": "battery",
+          "label": "Battery",
+          "enabled": true
+        },
+        {
+          "id": "control-center",
+          "kind": "control-center",
+          "label": "Control Center",
+          "enabled": true
+        },
+        {
+          "id": "session",
+          "kind": "session",
+          "label": "Session",
+          "enabled": true
+        }
+      ]
+    },
+    "desktopWidgets": [
+      {
+        "id": "clock-main",
+        "kind": "clock",
+        "label": "Clock",
+        "anchor": "top-right",
+        "cx": 1380.0,
+        "cy": 150.0,
+        "boxWidth": 0.0,
+        "boxHeight": 0.0,
+        "rotationDegrees": 0.0,
+        "enabled": true,
+        "settings": {
+          "format": "{:%H:%M}"
+        }
+      },
+      {
+        "id": "calendar-main",
+        "kind": "calendar",
+        "label": "Calendar",
+        "anchor": "top-right",
+        "cx": 1380.0,
+        "cy": 360.0,
+        "boxWidth": 0.0,
+        "boxHeight": 0.0,
+        "rotationDegrees": 0.0,
+        "enabled": true
+      }
+    ],
+    "lockWidgets": [
+      {
+        "id": "lock-clock",
+        "kind": "clock",
+        "label": "Lock clock",
+        "anchor": "center",
+        "cx": 800.0,
+        "cy": 360.0,
+        "boxWidth": 0.0,
+        "boxHeight": 0.0,
+        "rotationDegrees": 0.0,
+        "enabled": true,
+        "settings": {
+          "format": "{:%H:%M}"
+        }
+      }
+    ]
+  },
+  "compositor": {
+    "target": "niri",
+    "gaps": 12.0,
+    "borderWidth": 2.0,
+    "cornerRadius": 14.0,
+    "blur": true
+  },
+  "theme": {
+    "tokens": {
+      "colors": {
+        "accent": "#F0B66A",
+        "background": "#10131C",
+        "border": "#343C50",
+        "danger": "#E47783",
+        "primary": "#9B87FF",
+        "secondary": "#59D6D1",
+        "success": "#63C995",
+        "surface": "#191E2B",
+        "surfaceElevated": "#242B3B",
+        "text": "#F1F1F8",
+        "textMuted": "#A7AEC0",
+        "warning": "#E8B75A"
+      },
+      "effects": {
+        "blurIntent": 18,
+        "panelOpacity": 0.94
+      },
+      "schemaVersion": "1.0.0",
+      "shape": {
+        "borderWidth": 1,
+        "radiusLarge": 16,
+        "radiusMedium": 10,
+        "radiusSmall": 6
+      },
+      "spacing": {
+        "lg": 16,
+        "md": 12,
+        "sm": 8,
+        "xl": 24,
+        "xs": 4
+      },
+      "typography": {
+        "family": "Inter",
+        "sizeBase": 14,
+        "weightBold": 700,
+        "weightMedium": 500,
+        "weightRegular": 400
+      }
+    },
+    "variant": "both",
+    "paletteName": "Midnight Cozy"
+  },
+  "apps": {
+    "terminal": "alacritty"
+  }
+}

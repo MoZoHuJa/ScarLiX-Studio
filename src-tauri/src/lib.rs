@@ -102,6 +102,23 @@ pub fn run() {
             commands::import_apply,
             commands::display_sample,
             commands::display_plan,
+            commands::rice_template_list,
+            commands::rice_create_from_template,
+            commands::rice_validate,
+            commands::rice_diff,
+            commands::rice_plan_export,
+            commands::rice_apply_export,
+            commands::rice_compositor_info,
+            commands::rice_targets_info,
+            commands::rice_import_dotfiles,
+            commands::preset_export,
+            commands::preset_validate,
+            commands::preset_import,
+            commands::preset_gallery_scan,
+            commands::preset_install_plan,
+            commands::preset_install_apply,
+            commands::dotfiles_plan,
+            commands::dotfiles_apply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ScarLiX Studio");
