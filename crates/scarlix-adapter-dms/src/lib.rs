@@ -162,7 +162,7 @@ impl DesktopAdapter for DmsAdapter {
             description:
                 "Runtime/IPC descriptor for shell switching. Theme/settings export is unknown and refused until the settings schema is verified on a real install."
                     .into(),
-            license: "LicenseRef-Proprietary".into(),
+            license: "MIT".into(),
             entrypoint: Entrypoint {
                 kind: "builtin".into(),
                 module: "dms".into(),

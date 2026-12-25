@@ -13,8 +13,8 @@ UI in `src/lib/PaletteStudio.svelte` (Palette & Variants section,
 dark/light quick switch in the topbar).
 
 Everything is Studio's own implementation. No code, palette or
-asset was taken from another project (Studio's license is still
-undecided); the offline palettes are seed colors invented here,
+asset was taken from another project (Studio is MIT-licensed);
+the offline palettes are seed colors invented here,
 and no wallpaper is bundled or downloaded.
 
 ## J1 Runtime theming: wallpaper → palette → restyle

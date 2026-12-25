@@ -19,6 +19,13 @@ and the project adheres to semantic versioning.
 
 ### Added
 
+- MIT license (2026-12-25): the owner chose MIT. `LICENSE` added
+  (Copyright (c) 2026 Morena / ScarLiX Studio), Cargo workspace and
+  `package.json` declare `MIT`, built-in adapter manifests declare
+  `MIT`, and docs that called the license undecided now state MIT.
+  Copyleft upstreams (Caelestia GPL-3.0, Quickshell LGPL-3.0) remain
+  format/external-runtime targets only; no upstream code or assets
+  are shipped.
 - Milestone R (2026-12-25): more rice targets, own shell, import.
   Caelestia rice export (sparse `shell.json`: verified
   `bar.entries`/`bar.statusIcons` ids, lanes joined by spacers,

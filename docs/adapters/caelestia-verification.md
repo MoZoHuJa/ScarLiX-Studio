@@ -2,7 +2,7 @@
 
 Date: 2026-12-23. Source: official `caelestia-dots/shell` README
 (github.com/caelestia-dots/shell, main @ 6dfba12 when read).
-Upstream license GPL-3.0; Studio's license is undecided, so only the
+Upstream license GPL-3.0; Studio is MIT-licensed, so only the
 documented file format is used as a target — no code/assets copied.
 Caelestia is **not installed** on the development machine (checked
 2026-12-23: no `caelestia`/`qs` binary, no package), so no version is

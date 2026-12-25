@@ -517,7 +517,7 @@ impl DesktopAdapter for QuickshellAdapter {
             description: format!(
                 "Generates Studio's own Quickshell shell (bar, launcher, notification popups) from a universal rice. Quickshell is an external LGPL-3.0 runtime; templates lint-verified against {LINT_VERIFIED_RUNTIME}, live session unverified."
             ),
-            license: "LicenseRef-Proprietary".into(),
+            license: "MIT".into(),
             entrypoint: Entrypoint {
                 kind: "builtin".into(),
                 module: "quickshell".into(),

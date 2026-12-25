@@ -207,11 +207,14 @@ last planned milestone. The first integration target is Noctalia on
 niri; its palette and plugin formats were verified against the
 installed Noctalia 5.8.0 before the adapter code was written (see
 `docs/adapters/`), and the GUI has since run in the owner's niri
-session. Next steps are the owner's decisions: GitHub upload of
-G–M, license, live verification (Noctalia palette/plugin, modes,
+session. Next steps are the owner's decisions: live verification
+(Noctalia palette/plugin, modes,
 display discovery), a real AI endpoint and release bundling.
 
 ## License
 
-Not yet decided. No license grant is made by this repository until a
-`LICENSE` file is added by the project owner.
+ScarLiX Studio is released under the [MIT License](LICENSE).
+Copyright (c) 2026 Morena / ScarLiX Studio. Third-party targets
+(Noctalia, Caelestia, Quickshell, Waybar, niri, DMS) keep their own
+licenses; Studio adapters use only their documented file formats and
+ship no upstream code or assets.

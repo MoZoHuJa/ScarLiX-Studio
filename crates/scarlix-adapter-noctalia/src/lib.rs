@@ -316,7 +316,7 @@ impl DesktopAdapter for NoctaliaAdapter {
             sdk_compatibility: ">=1.0.0 <2.0.0".into(),
             description:
                 "Exports SUDP theme colors as a Noctalia custom palette (format version 2, dark/light/both variants) and generates a verified Noctalia plugin scaffold from a widget descriptor.".into(),
-            license: "LicenseRef-Proprietary".into(),
+            license: "MIT".into(),
             entrypoint: Entrypoint {
                 kind: "builtin".into(),
                 module: "noctalia".into(),

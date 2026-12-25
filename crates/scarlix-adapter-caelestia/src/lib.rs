@@ -28,7 +28,7 @@
 //! verified, so theme colors are `unknown`, never invented), and IPC
 //! action names beyond the documented `mpris getActive` example.
 //!
-//! Upstream is GPL-3.0. Studio's license is undecided, so this adapter
+//! Upstream is GPL-3.0 and Studio is MIT-licensed, so this adapter
 //! uses only the documented file format as a target — no upstream
 //! code, assets or config content is copied. The adapter only plans
 //! exports into a user-chosen directory (ADR-004).
@@ -283,7 +283,7 @@ impl DesktopAdapter for CaelestiaAdapter {
             description:
                 "Exports a sparse Caelestia shell.json (verified keys only) plus an optional per-monitor override. No version tested yet; colors are dynamic upstream and not exported."
                     .into(),
-            license: "LicenseRef-Proprietary".into(),
+            license: "MIT".into(),
             entrypoint: Entrypoint {
                 kind: "builtin".into(),
                 module: "caelestia".into(),

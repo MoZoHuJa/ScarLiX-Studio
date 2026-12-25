@@ -413,7 +413,7 @@ impl DesktopAdapter for WaybarAdapter {
             description: format!(
                 "Exports a Waybar config.jsonc + style.css from a universal rice (verified module names only; kinds without a module are omitted with a warning). Tested format: Waybar {TESTED_WAYBAR_VERSION}."
             ),
-            license: "LicenseRef-Proprietary".into(),
+            license: "MIT".into(),
             entrypoint: Entrypoint {
                 kind: "builtin".into(),
                 module: "waybar".into(),
