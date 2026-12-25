@@ -2492,6 +2492,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "scarlix-adapter-cosmic"
+version = "0.1.0"
+dependencies = [
+ "scarlix-adapter-sdk",
+ "scarlix-core",
+ "serde_json",
+]
+
+[[package]]
 name = "scarlix-adapter-dms"
 version = "0.1.0"
 dependencies = [
@@ -2577,6 +2586,7 @@ version = "0.1.0"
 dependencies = [
  "example-adapter",
  "scarlix-adapter-caelestia",
+ "scarlix-adapter-cosmic",
  "scarlix-adapter-dms",
  "scarlix-adapter-hyprland",
  "scarlix-adapter-niri",

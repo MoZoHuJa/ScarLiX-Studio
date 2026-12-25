@@ -6,6 +6,28 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### DMS and COSMIC formats (2026-12-25, point 7)
+
+- DMS (renamed Dux Shell in v2.0): the officially documented
+  surface is now generated — custom theme JSON (17 required
+  colors) plus a sparse `config.d/50-scarlix-studio.json`
+  drop-in (theme activation, font family, no `configVersion`).
+  The full `settings.json` schema stays internal
+  (configVersion 54, no official schema), so `barConfigs` is
+  never generated from scratch. Status: partial, no version
+  tested on hugox.
+- New `scarlix-adapter-cosmic` crate: rice theme tokens render
+  to cosmic-config ThemeBuilder RON key files
+  (`CosmicTheme.Dark/Light.Builder/v1/*`: accent, bg_color,
+  tints, success/warning/destructive, corner_radii, gaps,
+  is_frosted), verified against COSMIC 1.12.0 shipped defaults
+  on hugox. Panel/shortcuts not generated; manual copy into
+  `~/.config/cosmic/`, live config never written.
+- Targets chapter lists DMS and COSMIC as partial; capability
+  matrices updated. Evidence:
+  `docs/adapters/dms-verification.md`,
+  `docs/adapters/cosmic-verification.md`.
+
 ### Hyprland Lua generator (2026-12-25, point 6)
 
 - New `scarlix-adapter-hyprland` crate: the rice compositor layer

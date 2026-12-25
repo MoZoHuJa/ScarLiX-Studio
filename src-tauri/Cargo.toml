@@ -22,6 +22,7 @@ scarlix-adapter-sdk = { path = "../crates/scarlix-adapter-sdk" }
 scarlix-adapter-noctalia = { path = "../crates/scarlix-adapter-noctalia" }
 scarlix-adapter-niri = { path = "../crates/scarlix-adapter-niri" }
 scarlix-adapter-hyprland = { path = "../crates/scarlix-adapter-hyprland" }
+scarlix-adapter-cosmic = { path = "../crates/scarlix-adapter-cosmic" }
 scarlix-adapter-caelestia = { path = "../crates/scarlix-adapter-caelestia" }
 scarlix-adapter-dms = { path = "../crates/scarlix-adapter-dms" }
 scarlix-adapter-waybar = { path = "../crates/scarlix-adapter-waybar" }

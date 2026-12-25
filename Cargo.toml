@@ -6,6 +6,7 @@ members = [
     "crates/scarlix-adapter-noctalia",
     "crates/scarlix-adapter-niri",
     "crates/scarlix-adapter-hyprland",
+    "crates/scarlix-adapter-cosmic",
     "crates/scarlix-adapter-caelestia",
     "crates/scarlix-adapter-dms",
     "crates/scarlix-adapter-waybar",

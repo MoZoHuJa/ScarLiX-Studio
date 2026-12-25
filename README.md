@@ -9,7 +9,7 @@ The GUI is localized in English and Slovak (top-bar EN/SK
 switcher, persisted choice, Slovak systems start in Slovak);
 see `docs/i18n.md`.
 
-> Status: **Milestones A–R complete in code, plus the 2026-12-25 audit-fix pass** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS honestly unknown, dotfiles rice import, and apply-path revalidation after a full code audit — see `docs/audit-2026-12-25.md`). SUDP 1.0 schemas, a sample
+> Status: **Milestones A–R complete in code, plus the 2026-12-25 audit-fix pass** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS/Dux Shell and COSMIC theme targets partial (point 7), dotfiles rice import, and apply-path revalidation after a full code audit — see `docs/audit-2026-12-25.md`). SUDP 1.0 schemas, a sample
 > theme project, a zero-dependency fixture validator and the Rust core
 > crate (`crates/scarlix-core`: manifest + theme token model,
 > validation, project create/open/save with atomic writes, migration
@@ -93,9 +93,9 @@ see `docs/i18n.md`.
 > checks, atomic dark/light specialisation of the whole token set
 > (topbar quick switch; Studio restyles itself), declarative
 > export formats (colors.json read/write of all 29 tokens,
-> base16/Stylix scheme YAML, presets.json import; COSMIC stays
-> `unknown` until its format is verified from an official
-> source), and Noctalia dark/light/both palette variants through
+> base16/Stylix scheme YAML, presets.json import; COSMIC theme
+> export is partial via the rice target — ThemeBuilder RON keys
+> verified against COSMIC 1.12.0 shipped defaults), and Noctalia dark/light/both palette variants through
 > the same transactional plan/apply pipeline; see
 > `docs/theme/README.md`. The new GUI sections still await owner
 > verification. Milestone K adds package-manager sources,
@@ -122,8 +122,9 @@ see `docs/i18n.md`.
 > (sparse `shell.json` export from verified documented keys, optional
 > per-monitor override; colors stay `unknown` because the scheme is
 > dynamic upstream and no version is tested yet) and a DMS adapter
-> skeleton (verified runtime/IPC descriptor; settings export refused
-> as `unknown` until verified on a real install), the capability ×
+> adapter (verified runtime/IPC descriptor; point 7 adds the
+> documented custom-theme + config.d drop-in export, full
+> settings schema stays internal/unknown), the capability ×
 > adapter support matrix with multi-shell plugin assessment, and
 > profile composition by domain with bundles/aspects and user
 > keybinds that survive theme/shell changes. Milestone M adds
@@ -378,7 +379,7 @@ editor. Only niri + Noctalia is verified for both.
 | CachyOS, niri + Noctalia 5.8.0, x86_64 | Yes | Yes (Noctalia adapter, plugin scaffold) | **Verified** (hugox, 2026-12-22) |
 | Arch Linux, niri/Hyprland | Expected (same pacman stack as CachyOS [1][5]) | niri + Hyprland 0.57.2 Lua module (offline verified on CachyOS) | Partially verified |
 | Hyprland 0.57.2 (any distro) | Expected (GTK 3 Wayland client) | Yes — generated Lua module, `--verify-config` verified; live session owner-verified only | Partially verified |
-| COSMIC | Expected (GTK 3 Wayland client; a COSMIC account exists on the dev machine but the GUI was not verified there) | Not a target yet | Unverified |
+| COSMIC | Expected (GTK 3 Wayland client; a COSMIC account exists on the dev machine but the GUI was not verified there) | ThemeBuilder RON keys, partial (1.12.0) | Format verified offline, live unverified |
 | KDE Plasma (Wayland) | Expected | Not a target yet | Unverified |
 | GNOME (Wayland) | Expected | Not a target yet | Unverified |
 | X11 session | Expected to open via GTK 3 X11 backend, but Studio is a Wayland customization editor — compositor/shell features will not apply | No | Unverified |

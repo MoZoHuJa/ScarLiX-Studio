@@ -463,6 +463,7 @@ fn adapter_registry() -> AdapterRegistry {
     registry.register(Box::new(scarlix_adapter_dms::DmsAdapter));
     registry.register(Box::new(scarlix_adapter_waybar::WaybarAdapter));
     registry.register(Box::new(scarlix_adapter_quickshell::QuickshellAdapter));
+    registry.register(Box::new(scarlix_adapter_cosmic::CosmicAdapter));
     registry.register(Box::new(example_adapter::ExampleAdapter));
     registry
 }
@@ -2012,12 +2013,13 @@ pub fn rice_plan_export_blocking(
             scarlix_adapter_quickshell::plan_quickshell_rice_export(&manifest, &rice, &dest)?
         }
         "dms" => scarlix_adapter_dms::plan_dms_rice_export(&manifest, &rice, &dest)?,
+        "cosmic" => scarlix_adapter_cosmic::plan_cosmic_rice_export(&manifest, &rice, &dest)?,
         "universal" => plan_rice_export(&manifest, &rice, &dest)?,
         other => {
             return Err(CommandError::new(
                 "RICE_TARGET_UNKNOWN",
                 format!(
-                    "unknown rice export target {other:?} (expected noctalia, niri, hyprland, caelestia, waybar, quickshell, dms or universal)"
+                    "unknown rice export target {other:?} (expected noctalia, niri, hyprland, caelestia, waybar, quickshell, dms, cosmic or universal)"
                 ),
             ))
         }
@@ -2166,9 +2168,15 @@ pub fn rice_targets_info_blocking() -> Vec<RiceTargetInfo> {
         ),
         info(
             "dms",
-            "DankMaterialShell (DMS)",
-            "unknown",
-            "Settings schema unverified and DMS not installed on the development machine; export is refused rather than guessed.",
+            "DMS / Dux Shell",
+            "partial",
+            "Custom theme JSON + sparse config.d drop-in from official docs; barConfigs is internal and never generated, no version tested on hugox.",
+        ),
+        info(
+            "cosmic",
+            "COSMIC 1.12.0 (theme)",
+            "partial",
+            "ThemeBuilder RON key files verified against shipped defaults (config v1); panel/shortcuts not generated, live rendering owner-verified only.",
         ),
         info(
             "universal",
@@ -3459,13 +3467,14 @@ mod tests {
     fn adapter_list_and_manifest() {
         let manifests = adapter_list_blocking();
         // Noctalia + Caelestia + DMS (L2) + Waybar + Quickshell (R)
-        // + example adapter.
-        assert_eq!(manifests.len(), 6);
+        // + COSMIC (point 7) + example adapter.
+        assert_eq!(manifests.len(), 7);
         let ids: Vec<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
         assert!(ids.contains(&"scarlix.caelestia"));
         assert!(ids.contains(&"scarlix.dms"));
         assert!(ids.contains(&"scarlix.waybar"));
         assert!(ids.contains(&"scarlix.quickshell"));
+        assert!(ids.contains(&"scarlix.cosmic"));
         // Neither new adapter claims a tested version yet.
         for id in ["scarlix.caelestia", "scarlix.dms"] {
             let manifest = adapter_get_manifest_blocking(id.into()).unwrap();
@@ -3475,7 +3484,7 @@ mod tests {
         let shells = shell_list_blocking();
         assert_eq!(shells.len(), 5);
         let matrix = shell_support_matrix_blocking();
-        assert_eq!(matrix.adapter_ids.len(), 6);
+        assert_eq!(matrix.adapter_ids.len(), 7);
         let plan = shell_plan_switch_blocking("caelestia".into()).unwrap();
         assert_eq!(plan.to_shell_id, "caelestia");
         // Dry-run guard executes nothing and reports DryRun.
@@ -4156,10 +4165,14 @@ mod tests {
     #[test]
     fn milestone_r_targets_and_import_commands() {
         let targets = rice_targets_info_blocking();
-        assert_eq!(targets.len(), 8);
+        assert_eq!(targets.len(), 9);
         assert_eq!(
             targets.iter().find(|t| t.id == "dms").unwrap().status,
-            "unknown"
+            "partial"
+        );
+        assert_eq!(
+            targets.iter().find(|t| t.id == "cosmic").unwrap().status,
+            "partial"
         );
         assert_eq!(
             targets.iter().find(|t| t.id == "waybar").unwrap().status,
@@ -4175,6 +4188,11 @@ mod tests {
             ("caelestia", "caelestia/shell.json"),
             ("waybar", "waybar/config.jsonc"),
             ("quickshell", "quickshell/scarlix/shell.qml"),
+            ("dms", "dms/themes/scarlix-theme.json"),
+            (
+                "cosmic",
+                "cosmic/com.system76.CosmicTheme.Dark.Builder/v1/accent",
+            ),
         ] {
             let dest = temp_project_path(&format!("rice-r-{target}"));
             let plan = rice_plan_export_blocking(
@@ -4192,10 +4210,6 @@ mod tests {
             assert!(report.transaction_id.is_some());
             let _ = std::fs::remove_dir_all(&dest);
         }
-        // DMS refuses with the limit named.
-        let dest = temp_project_path("rice-r-dms");
-        let err = rice_plan_export_blocking(manifest, rice, dest, "dms".into()).unwrap_err();
-        assert_eq!(err.code, "ADAPTER_FORMAT_UNKNOWN");
 
         // Import rebuilds a Waybar rice and reports QML as unknown.
         let root = temp_project_path("rice-r-import");

@@ -38,3 +38,36 @@ descriptions). Rice export for DMS therefore stays refused with
 `ADAPTER_FORMAT_UNKNOWN`, the capability matrix labels it
 `unknown`, and the dotfiles importer reports a DMS settings file
 without interpreting it.
+
+## Update 2026-12-25 (point 7): documented surface generated
+
+DMS renamed to **Dux Shell** in v2.0 (2026-10-20,
+`duxlabs-dev/dux-shell`, MIT); config moved to `~/.config/dms/`
+(old `DankMaterialShell` paths remain as symlinks), binary still
+`dms`. Verified from official docs (duxlabs.dev: managing,
+custom-themes, cli-doctor, advanced-configuration) and the
+official repo at master `03e5bab`:
+
+- **Custom theme JSON** is officially documented: single-mode
+  flat object or `{dark, light}`, 17 required colors
+  (`primary` … `outline`), hex `#RRGGBB`, activated via
+  `currentThemeName: "custom"` + `customThemeFile`. Studio now
+  generates it (partial).
+- **`config.d/*.json` drop-ins** take precedence over
+  `settings.json`, merge shallowly by top-level key, sparse
+  keys only; hand-written files without `configVersion` are
+  read against the current format. Studio generates a sparse
+  drop-in (theme activation + font family) and never writes
+  `configVersion`.
+- The full `settings.json` schema stays **internal**
+  (`configVersion: 54` on master, ~570 keys in SettingsSpec.js,
+  no official schema). `barConfigs` (bar position/zones/widgets)
+  is therefore never generated from scratch; read-modify-write
+  of an existing config is the only safe route and is not
+  implemented yet. `session.json` (state), `dms-colors.json`
+  (matugen cache) and plugin files are never generated.
+
+Not verified: anything on a real DMS install (not installed on
+hugox) — hot-reload, drop-in precedence and theme reactivity
+are from docs/code, live rendering is owner-verified only. No
+DMS version is claimed as tested.

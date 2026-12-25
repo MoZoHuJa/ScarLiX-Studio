@@ -152,15 +152,19 @@ All imports here are **appearance only**: `command`, `exec`,
 document (`IMPORT_NOT_APPEARANCE_ONLY`), the same gate as capture
 import validation. Import documents are capped at 2 MiB.
 
-### COSMIC (unknown)
+### COSMIC (partial, rice target)
 
-The COSMIC theme file format has **not been verified from an
-official source** in this project, so Studio does not export it.
-It is listed in the UI and in `theme_export_formats` with status
-`unknown`, and planning it is refused
-(`EXPORT_FORMAT_UNKNOWN`) until the format is verified the same
-way the Noctalia palette was (installed package + official docs
-+ experiment). No COSMIC file shape is invented.
+Verified 2026-12-25 against the installed COSMIC 1.12.0
+shipped defaults: cosmic-config ThemeBuilder RON key files
+under `com.system76.CosmicTheme.Dark/Light.Builder/v1/`. The
+rice export target `cosmic` generates accent, bg_color, tints,
+success/warning/destructive, corner_radii, gaps and is_frosted
+for manual copy into `~/.config/cosmic/`; panel/shortcuts are
+not generated and live rendering is owner-verified only. The
+theme-format list still reports COSMIC as `unknown` there
+because that pipeline is target-independent interchange, not
+the adapter export. Evidence:
+`docs/adapters/cosmic-verification.md`.
 
 ## J3 Light/dark specialisation
 
