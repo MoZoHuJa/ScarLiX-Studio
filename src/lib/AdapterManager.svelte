@@ -4,6 +4,7 @@
     adapterDetectEnvironment,
     adapterGetCapabilities,
     adapterList,
+    adapterOptionsSchema,
     adapterValidateProject,
   } from "./api";
   import type {
@@ -12,9 +13,12 @@
     CapabilityReport,
     CommandError,
     CompatibilityReport,
+    OptionSchema,
     ProjectManifest,
     ThemeTokens,
   } from "./types";
+  import ApplyTransaction from "./ApplyTransaction.svelte";
+  import SchemaOptions from "./SchemaOptions.svelte";
 
   interface Props {
     manifest: ProjectManifest | null;
@@ -30,6 +34,13 @@
   let report = $state<CompatibilityReport | null>(null);
   let busy = $state(false);
   let error = $state("");
+  // Destination to check/undo (Milestone G). Adapter exports are
+  // applied from Theme Studio; this checks any destination an apply
+  // wrote to, including one from an earlier session.
+  let transactionDest = $state("");
+  // Schema-driven options (Milestone H2), declared by the adapter.
+  let optionSchema = $state<OptionSchema | null>(null);
+  let optionValues = $state<Record<string, unknown>>({});
 
   const selected = $derived(adapters.find((a) => a.id === selectedId) ?? null);
 
@@ -46,7 +57,10 @@
     capabilities = null;
     environment = null;
     report = null;
+    optionSchema = null;
+    optionValues = {};
     try {
+      optionSchema = await adapterOptionsSchema(id);
       capabilities = await adapterGetCapabilities(id);
       environment = await adapterDetectEnvironment(id);
       if (manifest) {
@@ -125,6 +139,9 @@
             {:else}
               — no tested version claimed
             {/if}
+            {#if target.version.minimum && target.version.maximum}
+              (declared support: {target.version.minimum} – {target.version.maximum})
+            {/if}
           {/each}
         </dd>
         <dt>Theme export</dt>
@@ -150,9 +167,27 @@
           {environment.targetId} was not detected on this machine.
         {/if}
       </p>
+      {#if environment.warning}
+        <p class="status-warning" role="alert">{environment.warning}</p>
+      {/if}
       {#each environment.details as detail (detail)}
         <p><code>{detail}</code></p>
       {/each}
+    {/if}
+
+    {#if optionSchema}
+      <h3>{optionSchema.title}</h3>
+      <p class="muted">
+        Declared by the adapter as a schema (v{optionSchema.schemaVersion});
+        Studio renders this form from it and the backend validates every
+        value. Try-before-save: nothing is written here — options take
+        effect when you plan an export in Theme Studio.
+      </p>
+      <SchemaOptions
+        schema={optionSchema}
+        bind:values={optionValues}
+        {inDesktopShell}
+      />
     {/if}
 
     {#if capabilities}
@@ -190,5 +225,25 @@
     {:else if !busy}
       <p>No compatibility report loaded.</p>
     {/if}
+  {/if}
+
+  <h3>Apply transactions</h3>
+  <p>
+    Every apply records a transaction with a backup in its destination.
+    Enter a destination an export was applied to (for example from
+    Theme Studio, including in an earlier session) to check it with
+    Doctor or undo its last apply.
+  </p>
+  <label>
+    Destination directory
+    <input
+      bind:value={transactionDest}
+      placeholder="~/exports/my-theme"
+      autocomplete="off"
+      spellcheck="false"
+    />
+  </label>
+  {#if transactionDest.trim()}
+    <ApplyTransaction destDir={transactionDest.trim()} {inDesktopShell} />
   {/if}
 </section>

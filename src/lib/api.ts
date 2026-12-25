@@ -18,13 +18,61 @@ import type {
   AiCapabilities,
   AiProviderConfig,
   AiRequestPreview,
+  DoctorReport,
   InstallPlan,
   InstallReport,
   PackageExportReport,
   PackageInspect,
+  PluginApiAssessment,
+  OptionSchema,
+  OptionsPreview,
+  ReleaseChecklist,
+  ReleaseChecklistInput,
+  VersionAssessment,
   ThemeProposal,
+  UndoReport,
   UninstallPlan,
   UninstallReport,
+  CaptureDiff,
+  CapturedAppearance,
+  CatalogScan,
+  ModeListView,
+  ModePlanView,
+  ModeProfile,
+  ModeGuard,
+  ModeReport,
+  WidgetTemplate,
+  RenderModel,
+  AgentInfo,
+  VerifiedProposal,
+  ImportReport,
+  DisplayProfile,
+  DisplayPlanView,
+  ChecklistItem,
+  ComponentInstallPlan,
+  ComponentInstallReport,
+  InstallDoctorReport,
+  LockfileCheck,
+  PackageExportOptions,
+  PackageLockfile,
+  PreStudioRollbackPlan,
+  PreStudioRollbackReport,
+  SourceCatalog,
+  SourceDefinition,
+  SourceRefreshReport,
+  SanitizationPreview,
+  ExportFormatInfo,
+  GeneratedPalette,
+  ImportedTheme,
+  PaletteCatalog,
+  ThemeVariant,
+  VariantPair,
+  ShellListEntry,
+  SupportMatrix,
+  SwitchPlan,
+  SwitchGuard,
+  SwitchReport,
+  ProfileSampleView,
 } from "./types";
 
 /**
@@ -158,12 +206,32 @@ export function adapterPlanExport(
   manifest: ProjectManifest,
   tokens: ThemeTokens,
   destPath: string,
+  options?: Record<string, unknown>,
 ): Promise<ExportPlan> {
   return invoke<ExportPlan>("adapter_plan_export", {
     adapterId,
     manifest,
     tokens,
     destPath,
+    options: options ?? null,
+  });
+}
+
+// --- Schema-driven adapter options (Milestone H2) ---
+
+export function adapterOptionsSchema(
+  adapterId: string,
+): Promise<OptionSchema | null> {
+  return invoke<OptionSchema | null>("adapter_options_schema", { adapterId });
+}
+
+export function adapterOptionsPreview(
+  adapterId: string,
+  values: Record<string, unknown>,
+): Promise<OptionsPreview> {
+  return invoke<OptionsPreview>("adapter_options_preview", {
+    adapterId,
+    values,
   });
 }
 
@@ -203,12 +271,14 @@ export function widgetPlanExport(
   plugin: PluginManifest | null,
   target: string,
   destPath: string,
+  pluginApi: number | null,
 ): Promise<ExportPlan> {
   return invoke<ExportPlan>("widget_plan_export", {
     widget,
     plugin,
     target,
     destPath,
+    pluginApi,
   });
 }
 
@@ -276,12 +346,14 @@ export function packageExport(
   destPath: string,
   permissions: string[],
   approveOverwrite: boolean,
+  options?: PackageExportOptions | null,
 ): Promise<PackageExportReport> {
   return invoke<PackageExportReport>("package_export", {
     projectPath,
     destPath,
     permissions,
     approveOverwrite,
+    options: options ?? null,
   });
 }
 
@@ -329,4 +401,434 @@ export function packageUninstallApply(
     plan,
     approveModified,
   });
+}
+
+// --- Apply transactions: undo / doctor, Noctalia plugin_api (Milestone G) ---
+// Every apply (export, install, uninstall) records a transaction with a
+// backup; undo restores it and doctor checks a destination against the
+// recorded manifest. plugin_api is the lowest plugin API level a plugin
+// requires, not the Noctalia shell version.
+
+export function applyUndo(destPath: string): Promise<UndoReport> {
+  return invoke<UndoReport>("apply_undo", { destPath });
+}
+
+export function applyDoctor(destPath: string): Promise<DoctorReport> {
+  return invoke<DoctorReport>("apply_doctor", { destPath });
+}
+
+export function noctaliaPluginApi(
+  requiredApi: number,
+  targetVersion: string | null,
+): Promise<PluginApiAssessment> {
+  return invoke<PluginApiAssessment>("noctalia_plugin_api", {
+    requiredApi,
+    targetVersion,
+  });
+}
+
+export function noctaliaVersionAssessment(
+  detectedVersion: string | null,
+): Promise<VersionAssessment> {
+  return invoke<VersionAssessment>("noctalia_version_assessment", {
+    detectedVersion,
+  });
+}
+
+export function pluginReleaseChecklist(
+  pluginJson: string,
+  input: ReleaseChecklistInput,
+): Promise<ReleaseChecklist> {
+  return invoke<ReleaseChecklist>("plugin_release_checklist", {
+    pluginJson,
+    input,
+  });
+}
+
+// --- Capture, sanitization, catalog (Milestone I) ---
+// Capture is read-only over verified Noctalia sources; the catalog
+// scans only local sources the user names. Nothing is downloaded.
+
+export function captureNoctaliaLive(): Promise<CapturedAppearance> {
+  return invoke<CapturedAppearance>("capture_noctalia_live");
+}
+
+export function captureDiff(
+  profile: ThemeTokens,
+  captured: CapturedAppearance,
+): Promise<CaptureDiff> {
+  return invoke<CaptureDiff>("capture_diff", { profile, captured });
+}
+
+export function captureSnapshot(
+  path: string,
+  id: string,
+  name: string,
+  captured: CapturedAppearance,
+  fallback: ThemeTokens | null,
+): Promise<ProjectView> {
+  return invoke<ProjectView>("capture_snapshot", {
+    path,
+    id,
+    name,
+    captured,
+    fallback,
+  });
+}
+
+export function captureImportValidate(json: string): Promise<ValidationReport> {
+  return invoke<ValidationReport>("capture_import_validate", { json });
+}
+
+export function exportChecklist(): Promise<ChecklistItem[]> {
+  return invoke<ChecklistItem[]>("export_checklist");
+}
+
+export function sanitizePreview(json: string): Promise<SanitizationPreview> {
+  return invoke<SanitizationPreview>("sanitize_preview", { json });
+}
+
+export function catalogScan(sources: string[]): Promise<CatalogScan> {
+  return invoke<CatalogScan>("catalog_scan", { sources });
+}
+
+// --- Theme Engine runtime + export formats (Milestone J) ---
+// Generation is local computation over user-chosen seeds; applying
+// a palette only replaces the draft tokens. Writing still goes
+// through project save or the transactional export pipeline.
+
+export function themePaletteCatalog(): Promise<PaletteCatalog> {
+  return invoke<PaletteCatalog>("theme_palette_catalog");
+}
+
+export function themeGenerateFromImage(
+  baseTokens: ThemeTokens,
+  imagePath: string,
+  mode: string,
+): Promise<GeneratedPalette> {
+  return invoke<GeneratedPalette>("theme_generate_from_image", {
+    baseTokens,
+    imagePath,
+    mode,
+  });
+}
+
+export function themeGenerateFromSeeds(
+  baseTokens: ThemeTokens,
+  seedColors: string[],
+  mode: string,
+): Promise<GeneratedPalette> {
+  return invoke<GeneratedPalette>("theme_generate_from_seeds", {
+    baseTokens,
+    seedColors,
+    mode,
+  });
+}
+
+export function themeGenerateOffline(
+  baseTokens: ThemeTokens,
+  paletteId: string,
+  mode: string,
+): Promise<GeneratedPalette> {
+  return invoke<GeneratedPalette>("theme_generate_offline", {
+    baseTokens,
+    paletteId,
+    mode,
+  });
+}
+
+export function themeSpecializeVariant(
+  tokens: ThemeTokens,
+  variant: ThemeVariant,
+): Promise<ThemeTokens> {
+  return invoke<ThemeTokens>("theme_specialize_variant", { tokens, variant });
+}
+
+export function themeVariantPair(tokens: ThemeTokens): Promise<VariantPair> {
+  return invoke<VariantPair>("theme_variant_pair", { tokens });
+}
+
+export function themeExportFormats(): Promise<ExportFormatInfo[]> {
+  return invoke<ExportFormatInfo[]>("theme_export_formats");
+}
+
+export function themePlanFormatExport(
+  manifest: ProjectManifest,
+  tokens: ThemeTokens,
+  destPath: string,
+  format: string,
+): Promise<ExportPlan> {
+  return invoke<ExportPlan>("theme_plan_format_export", {
+    manifest,
+    tokens,
+    destPath,
+    format,
+  });
+}
+
+export function themeApplyFormatExport(
+  plan: ExportPlan,
+  approveOverwrite: boolean,
+): Promise<ExportApplyReport> {
+  return invoke<ExportApplyReport>("theme_apply_format_export", {
+    plan,
+    approveOverwrite,
+  });
+}
+
+export function themeImportColors(
+  json: string,
+  fallbackTokens: ThemeTokens,
+): Promise<ImportedTheme> {
+  return invoke<ImportedTheme>("theme_import_colors", { json, fallbackTokens });
+}
+
+export function themeImportPresets(
+  json: string,
+  fallbackTokens: ThemeTokens,
+): Promise<ImportedTheme[]> {
+  return invoke<ImportedTheme[]>("theme_import_presets", { json, fallbackTokens });
+}
+
+export function themeImportBase16(
+  yaml: string,
+  fallbackTokens: ThemeTokens,
+): Promise<ImportedTheme> {
+  return invoke<ImportedTheme>("theme_import_base16", { yaml, fallbackTokens });
+}
+
+// --- Package sources, lockfiles, trust (Milestone K) ---
+// Sources are definitions until explicitly refreshed (the only
+// network step). Catalog reading is offline. Component install is
+// plan/apply into the Studio library; nothing is enabled or run.
+
+export function sourceListDefault(): Promise<SourceDefinition[]> {
+  return invoke<SourceDefinition[]>("source_list_default");
+}
+
+export function sourceValidate(
+  source: SourceDefinition,
+): Promise<ValidationReport> {
+  return invoke<ValidationReport>("source_validate", { source });
+}
+
+export function sourceReadCatalog(
+  source: SourceDefinition,
+  rootPath: string,
+): Promise<SourceCatalog> {
+  return invoke<SourceCatalog>("source_read_catalog", { source, rootPath });
+}
+
+export function sourceRefresh(
+  source: SourceDefinition,
+  cacheRoot: string,
+  approveNetwork: boolean,
+): Promise<SourceRefreshReport> {
+  return invoke<SourceRefreshReport>("source_refresh", {
+    source,
+    cacheRoot,
+    approveNetwork,
+  });
+}
+
+export function sourceBuildLockfile(
+  source: SourceDefinition,
+  catalog: SourceCatalog,
+  namespaceIds: string[],
+  channel: string,
+): Promise<PackageLockfile> {
+  return invoke<PackageLockfile>("source_build_lockfile", {
+    source,
+    catalog,
+    namespaceIds,
+    channel,
+  });
+}
+
+export function sourceCheckLockfile(
+  lockfile: PackageLockfile,
+  catalog: SourceCatalog,
+): Promise<LockfileCheck> {
+  return invoke<LockfileCheck>("source_check_lockfile", { lockfile, catalog });
+}
+
+export function componentInstallPlan(
+  source: SourceDefinition,
+  catalog: SourceCatalog,
+  namespaceId: string,
+  installRoot: string,
+  trustLevel: string,
+): Promise<ComponentInstallPlan> {
+  return invoke<ComponentInstallPlan>("component_install_plan", {
+    source,
+    catalog,
+    namespaceId,
+    installRoot,
+    trustLevel,
+  });
+}
+
+export function componentInstallApply(
+  plan: ComponentInstallPlan,
+  approveOverwrite: boolean,
+  acknowledgeUnsandboxed: boolean,
+): Promise<ComponentInstallReport> {
+  return invoke<ComponentInstallReport>("component_install_apply", {
+    plan,
+    approveOverwrite,
+    acknowledgeUnsandboxed,
+  });
+}
+
+export function componentPromote(
+  installRoot: string,
+  namespaceId: string,
+  version: string,
+  approveOverwrite: boolean,
+  acknowledgeUnsandboxed: boolean,
+): Promise<ComponentInstallReport> {
+  return invoke<ComponentInstallReport>("component_promote", {
+    installRoot,
+    namespaceId,
+    version,
+    approveOverwrite,
+    acknowledgeUnsandboxed,
+  });
+}
+
+export function componentDiscard(
+  installRoot: string,
+  namespaceId: string,
+  version: string,
+  approveModified: boolean,
+): Promise<string[]> {
+  return invoke<string[]>("component_discard", {
+    installRoot,
+    namespaceId,
+    version,
+    approveModified,
+  });
+}
+
+export function packageDoctor(
+  installRoot: string,
+): Promise<InstallDoctorReport> {
+  return invoke<InstallDoctorReport>("package_doctor", { installRoot });
+}
+
+export function packageRollbackPlan(
+  installRoot: string,
+): Promise<PreStudioRollbackPlan> {
+  return invoke<PreStudioRollbackPlan>("package_rollback_plan", {
+    installRoot,
+  });
+}
+
+export function packageRollbackApply(
+  plan: PreStudioRollbackPlan,
+  approveModified: boolean,
+): Promise<PreStudioRollbackReport> {
+  return invoke<PreStudioRollbackReport>("package_rollback_apply", {
+    plan,
+    approveModified,
+  });
+}
+
+// --- Shell switching / profiles (Milestone L) ---
+
+export function shellList(): Promise<ShellListEntry[]> {
+  return invoke<ShellListEntry[]>("shell_list");
+}
+
+export function shellSupportMatrix(): Promise<SupportMatrix> {
+  return invoke<SupportMatrix>("shell_support_matrix");
+}
+
+export function shellPlanSwitch(toShellId: string): Promise<SwitchPlan> {
+  return invoke<SwitchPlan>("shell_plan_switch", { toShellId });
+}
+
+export function shellExecuteSwitch(
+  toShellId: string,
+  guard: SwitchGuard,
+): Promise<SwitchReport> {
+  return invoke<SwitchReport>("shell_execute_switch", { toShellId, guard });
+}
+
+export function shellPlanAction(
+  shellId: string,
+  actionId: string,
+): Promise<string[]> {
+  return invoke<string[]>("shell_plan_action", { shellId, actionId });
+}
+
+export function profileSampleCompose(): Promise<ProfileSampleView> {
+  return invoke<ProfileSampleView>("profile_sample_compose");
+}
+
+// --- Milestone M ---
+
+export function modeList(): Promise<ModeListView> {
+  return invoke<ModeListView>("mode_list");
+}
+export function modePlan(mode: ModeProfile): Promise<ModePlanView> {
+  return invoke<ModePlanView>("mode_plan", { mode });
+}
+export function modeEnter(mode: ModeProfile, guard: ModeGuard): Promise<ModeReport> {
+  return invoke<ModeReport>("mode_enter", { mode, guard });
+}
+export function modeLeave(): Promise<ModeReport> {
+  return invoke<ModeReport>("mode_leave");
+}
+export function widgetTemplatesList(): Promise<WidgetTemplate[]> {
+  return invoke<WidgetTemplate[]>("widget_templates_list");
+}
+export function widgetEvaluate(
+  descriptor: WidgetDescriptor,
+  values: Record<string, unknown>,
+  tokens: ThemeTokens,
+): Promise<RenderModel> {
+  return invoke<RenderModel>("widget_evaluate", { descriptor, values, tokens });
+}
+export function aiAgentInfo(): Promise<AgentInfo> {
+  return invoke<AgentInfo>("ai_agent_info");
+}
+export function aiAgentValidate(
+  operationId: string,
+  params: Record<string, unknown>,
+): Promise<ValidationReport> {
+  return invoke<ValidationReport>("ai_agent_validate", { operationId, params });
+}
+export function aiVerifyTokens(
+  candidate: ThemeTokens,
+  current: ThemeTokens | null,
+): Promise<VerifiedProposal> {
+  return invoke<VerifiedProposal>("ai_verify_tokens", { candidate, current });
+}
+export function aiApplyApproved(
+  verified: VerifiedProposal,
+  approval: { proposalHash: string; approved: boolean },
+): Promise<ThemeTokens> {
+  return invoke<ThemeTokens>("ai_apply_approved", { verified, approval });
+}
+export function importScan(path: string): Promise<ImportReport> {
+  return invoke<ImportReport>("import_scan", { path });
+}
+export function importPlan(report: ImportReport, destDir: string): Promise<ExportPlan> {
+  return invoke<ExportPlan>("import_plan", { report, destDir });
+}
+export function importApply(
+  plan: ExportPlan,
+  approveOverwrite: boolean,
+): Promise<ExportApplyReport> {
+  return invoke<ExportApplyReport>("import_apply", { plan, approveOverwrite });
+}
+export function displaySample(): Promise<DisplayProfile> {
+  return invoke<DisplayProfile>("display_sample");
+}
+export function displayPlan(
+  current: DisplayProfile,
+  target: DisplayProfile,
+): Promise<DisplayPlanView> {
+  return invoke<DisplayPlanView>("display_plan", { current, target });
 }

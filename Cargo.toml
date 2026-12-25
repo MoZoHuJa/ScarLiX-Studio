@@ -4,6 +4,8 @@ members = [
     "crates/scarlix-core",
     "crates/scarlix-adapter-sdk",
     "crates/scarlix-adapter-noctalia",
+    "crates/scarlix-adapter-caelestia",
+    "crates/scarlix-adapter-dms",
     "examples/adapters/example-adapter",
     "src-tauri",
 ]

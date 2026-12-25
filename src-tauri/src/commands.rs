@@ -292,6 +292,154 @@ pub fn theme_apply_export(
     Ok(theme_engine::apply_export(&plan, approve_overwrite)?)
 }
 
+// --- Theme Engine runtime + export formats (Milestone J) ---
+//
+// Palette generation is pure core computation over seeds the user
+// chose (wallpaper file, offline palette, hand-entered dominant
+// colors). Nothing is downloaded, the wallpaper is read-only and
+// never copied, and applying a generated palette only replaces the
+// draft tokens in the UI — writing still goes through project save
+// or the ADR-004/006 export plan/apply pipeline.
+
+use scarlix_core::export_formats;
+use scarlix_core::palette::{self, PaletteMode, ThemeVariant};
+use scarlix_core::{
+    ExportFormatInfo, GeneratedPalette, ImportedTheme, OfflinePalette, PaletteModeInfo, VariantPair,
+};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteCatalog {
+    pub modes: Vec<PaletteModeInfo>,
+    pub offline_palettes: Vec<OfflinePalette>,
+    /// Honest decoder limits, shown in the UI next to the picker.
+    pub image_limits: String,
+}
+
+#[tauri::command]
+pub fn theme_palette_catalog() -> PaletteCatalog {
+    PaletteCatalog {
+        modes: palette::palette_modes(),
+        offline_palettes: palette::offline_palettes(),
+        image_limits: "Wallpaper decoding: PNG (non-interlaced), PPM and BMP. JPEG/WebP are not decoded (no decoder dependency) — enter dominant colors instead.".into(),
+    }
+}
+
+fn parse_mode(mode: &str) -> Result<PaletteMode, CommandError> {
+    Ok(PaletteMode::parse(mode)?)
+}
+
+#[tauri::command]
+pub fn theme_generate_from_image(
+    base_tokens: ThemeTokens,
+    image_path: String,
+    mode: String,
+) -> Result<GeneratedPalette, CommandError> {
+    let path = expand_path(&image_path)?;
+    Ok(palette::generate_from_image_file(
+        &base_tokens,
+        &path,
+        parse_mode(&mode)?,
+    )?)
+}
+
+#[tauri::command]
+pub fn theme_generate_from_seeds(
+    base_tokens: ThemeTokens,
+    seed_colors: Vec<String>,
+    mode: String,
+) -> Result<GeneratedPalette, CommandError> {
+    Ok(palette::generate_from_seed_colors(
+        &base_tokens,
+        &seed_colors,
+        parse_mode(&mode)?,
+    )?)
+}
+
+#[tauri::command]
+pub fn theme_generate_offline(
+    base_tokens: ThemeTokens,
+    palette_id: String,
+    mode: String,
+) -> Result<GeneratedPalette, CommandError> {
+    Ok(palette::generate_from_offline(
+        &base_tokens,
+        &palette_id,
+        parse_mode(&mode)?,
+    )?)
+}
+
+/// Atomically specialise the whole token set to dark or light
+/// (J3). Same-variant is a verbatim no-op in the core.
+#[tauri::command]
+pub fn theme_specialize_variant(
+    tokens: ThemeTokens,
+    variant: String,
+) -> Result<ThemeTokens, CommandError> {
+    Ok(palette::specialize_tokens(
+        &tokens,
+        ThemeVariant::parse(&variant)?,
+    )?)
+}
+
+#[tauri::command]
+pub fn theme_variant_pair(tokens: ThemeTokens) -> Result<VariantPair, CommandError> {
+    Ok(palette::variant_pair(&tokens)?)
+}
+
+#[tauri::command]
+pub fn theme_export_formats() -> Vec<ExportFormatInfo> {
+    export_formats::export_formats()
+}
+
+#[tauri::command]
+pub fn theme_plan_format_export(
+    manifest: ProjectManifest,
+    tokens: ThemeTokens,
+    dest_path: String,
+    format: String,
+) -> Result<ExportPlan, CommandError> {
+    let dest = expand_path(&dest_path)?;
+    Ok(export_formats::plan_format_export(
+        &manifest, &tokens, &dest, &format,
+    )?)
+}
+
+#[tauri::command]
+pub fn theme_apply_format_export(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    Ok(export_formats::apply_format_export(
+        &plan,
+        approve_overwrite,
+    )?)
+}
+
+#[tauri::command]
+pub fn theme_import_colors(
+    json: String,
+    fallback_tokens: ThemeTokens,
+) -> Result<ImportedTheme, CommandError> {
+    Ok(export_formats::parse_colors_json(&json, &fallback_tokens)?)
+}
+
+#[tauri::command]
+pub fn theme_import_presets(
+    json: String,
+    fallback_tokens: ThemeTokens,
+) -> Result<Vec<ImportedTheme>, CommandError> {
+    Ok(export_formats::parse_presets_json(&json, &fallback_tokens)?)
+}
+
+#[tauri::command]
+pub fn theme_import_base16(
+    yaml: String,
+    fallback_tokens: ThemeTokens,
+) -> Result<ImportedTheme, CommandError> {
+    Ok(export_formats::parse_base16_yaml(&yaml, &fallback_tokens)?)
+}
+
 // --- Adapter SDK commands (Milestone D, guide sections 7/17) ---
 
 use scarlix_adapter_sdk::{
@@ -302,6 +450,8 @@ use scarlix_adapter_sdk::{
 fn adapter_registry() -> AdapterRegistry {
     let mut registry = AdapterRegistry::new();
     registry.register(Box::new(scarlix_adapter_noctalia::NoctaliaAdapter));
+    registry.register(Box::new(scarlix_adapter_caelestia::CaelestiaAdapter));
+    registry.register(Box::new(scarlix_adapter_dms::DmsAdapter));
     registry.register(Box::new(example_adapter::ExampleAdapter));
     registry
 }
@@ -363,17 +513,84 @@ pub fn adapter_plan_export(
     manifest: ProjectManifest,
     tokens: ThemeTokens,
     dest_path: String,
+    options: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<ExportPlan, CommandError> {
     let registry = adapter_registry();
     let adapter = get_adapter(&registry, &adapter_id)?;
     let dest = expand_path(&dest_path)?;
-    Ok(adapter.plan_export(
-        &ProjectInput {
-            manifest: &manifest,
-            tokens: Some(&tokens),
-        },
-        &dest,
-    )?)
+    let input = ProjectInput {
+        manifest: &manifest,
+        tokens: Some(&tokens),
+    };
+    // Schema-driven options (Milestone H2): validated against the
+    // adapter's declared schema before planning. Adapters with an
+    // options-aware planner (Noctalia) receive the values; others
+    // must not silently ignore chosen options.
+    if let Some(values) = options.filter(|v| !v.is_empty()) {
+        if adapter_id == scarlix_adapter_caelestia::ADAPTER_ID {
+            return Ok(scarlix_adapter_caelestia::CaelestiaAdapter
+                .plan_export_with_options(&input, &dest, &values)?);
+        }
+        if adapter_id == scarlix_adapter_noctalia::ADAPTER_ID {
+            return Ok(scarlix_adapter_noctalia::NoctaliaAdapter
+                .plan_export_with_options(&input, &dest, &values)?);
+        }
+        return Err(CommandError::new(
+            "ADAPTER_OPTIONS_UNSUPPORTED",
+            format!("adapter {adapter_id:?} does not accept export options yet"),
+        ));
+    }
+    Ok(adapter.plan_export(&input, &dest)?)
+}
+
+/// Declared option schema of an adapter (Milestone H2), or null when
+/// the adapter declares no user options.
+#[tauri::command]
+pub fn adapter_options_schema(
+    adapter_id: String,
+) -> Result<Option<scarlix_adapter_sdk::OptionSchema>, CommandError> {
+    let registry = adapter_registry();
+    Ok(get_adapter(&registry, &adapter_id)?.option_schema())
+}
+
+/// Try-before-save preview of option values: backend validation,
+/// the changed-only diff against defaults, and the deterministic
+/// rendered record. Nothing is written.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionsPreview {
+    pub valid: bool,
+    pub errors: Vec<ValidationIssue>,
+    pub changed: Vec<scarlix_adapter_sdk::OptionDiff>,
+    pub rendered: String,
+}
+
+#[tauri::command]
+pub fn adapter_options_preview(
+    adapter_id: String,
+    values: serde_json::Map<String, serde_json::Value>,
+) -> Result<OptionsPreview, CommandError> {
+    let registry = adapter_registry();
+    let adapter = get_adapter(&registry, &adapter_id)?;
+    let schema = adapter.option_schema().ok_or_else(|| {
+        CommandError::new(
+            "ADAPTER_OPTIONS_UNSUPPORTED",
+            format!("adapter {adapter_id:?} declares no options"),
+        )
+    })?;
+    let errors = schema.validate_values(&values);
+    Ok(OptionsPreview {
+        valid: errors.is_empty(),
+        errors: errors
+            .into_iter()
+            .map(|e| ValidationIssue {
+                path: e.path,
+                message: e.message,
+            })
+            .collect(),
+        changed: schema.changed_values(&values),
+        rendered: scarlix_adapter_sdk::render_options_json(&schema, &values),
+    })
 }
 
 /// Apply an adapter plan. The core re-validates paths, hashes and
@@ -389,15 +606,18 @@ pub fn adapter_apply_export(
         &plan,
         approve_overwrite,
         &|file| {
-            if file.relative_path.ends_with(".json") {
-                serde_json::from_str::<serde_json::Value>(&file.content).map_err(|e| {
-                    ProjectError::new(
-                        "EXPORT_PLAN_INVALID",
-                        format!("planned {} is not valid JSON: {e}", file.relative_path),
-                    )
-                })?;
+            // H3: rendered configs are validated before writing,
+            // by format (JSON fully parsed, TOML structurally).
+            let issues = scarlix_adapter_sdk::validate_rendered_config(
+                scarlix_adapter_sdk::ConfigFormat::from_path(&file.relative_path),
+                &file.relative_path,
+                &file.content,
+            );
+            if issues.is_empty() {
+                Ok(())
+            } else {
+                Err(ProjectError::invalid(issues))
             }
-            Ok(())
         },
     )?)
 }
@@ -484,6 +704,7 @@ pub fn widget_plan_export(
     plugin: Option<PluginManifest>,
     target: String,
     dest_path: String,
+    plugin_api: Option<u32>,
 ) -> Result<ExportPlan, CommandError> {
     let dest = expand_path(&dest_path)?;
     match target.as_str() {
@@ -496,8 +717,11 @@ pub fn widget_plan_export(
                 )
             })?;
             Ok(
-                scarlix_adapter_noctalia::plugin_scaffold::plan_noctalia_widget_export(
-                    &plugin, &widget, &dest,
+                scarlix_adapter_noctalia::plugin_scaffold::plan_noctalia_widget_export_with_api(
+                    &plugin,
+                    &widget,
+                    &dest,
+                    plugin_api.unwrap_or(scarlix_adapter_noctalia::plugin_api::SCAFFOLD_PLUGIN_API),
                 )?,
             )
         }
@@ -519,15 +743,18 @@ pub fn widget_apply_export(
         &plan,
         approve_overwrite,
         &|file| {
-            if file.relative_path.ends_with(".json") {
-                serde_json::from_str::<serde_json::Value>(&file.content).map_err(|e| {
-                    ProjectError::new(
-                        "EXPORT_PLAN_INVALID",
-                        format!("planned {} is not valid JSON: {e}", file.relative_path),
-                    )
-                })?;
+            // H3: rendered configs are validated before writing,
+            // by format (JSON fully parsed, TOML structurally).
+            let issues = scarlix_adapter_sdk::validate_rendered_config(
+                scarlix_adapter_sdk::ConfigFormat::from_path(&file.relative_path),
+                &file.relative_path,
+                &file.content,
+            );
+            if issues.is_empty() {
+                Ok(())
+            } else {
+                Err(ProjectError::invalid(issues))
             }
-            Ok(())
         },
     )?)
 }
@@ -543,6 +770,66 @@ pub fn widget_compatibility_report(
         return Err(ProjectError::invalid(issues).into());
     }
     Ok(scarlix_adapter_noctalia::plugin_scaffold::widget_compatibility_report(&widget))
+}
+
+/// Assess a required Noctalia plugin API level against a target
+/// version (Milestone G). Only the tested version has a verified
+/// range; other versions report `unknown`, never a guess.
+#[tauri::command]
+pub fn noctalia_plugin_api(
+    required_api: u32,
+    target_version: Option<String>,
+) -> scarlix_adapter_noctalia::plugin_api::PluginApiAssessment {
+    scarlix_adapter_noctalia::plugin_api::assess_plugin_api(required_api, target_version.as_deref())
+}
+
+/// Assess a detected Noctalia version against the adapter's
+/// declared support range (Milestone H1). Only the tested version
+/// is claimed compatible.
+#[tauri::command]
+pub fn noctalia_version_assessment(
+    detected_version: Option<String>,
+) -> scarlix_adapter_noctalia::version::VersionAssessment {
+    scarlix_adapter_noctalia::version::assess_detected_version(detected_version.as_deref())
+}
+
+/// Plugin release checklist (Milestone H4): version sync between
+/// plugin.toml/catalog.toml, thumbnail/README/translations,
+/// declared dependencies and review rules over entry text. Pure
+/// checking — nothing is executed, installed or written.
+#[tauri::command]
+pub fn plugin_release_checklist(
+    plugin_json: String,
+    input: scarlix_adapter_noctalia::release::ReleaseChecklistInput,
+) -> Result<scarlix_adapter_noctalia::release::ReleaseChecklist, CommandError> {
+    let plugin =
+        PluginManifest::from_json(&plugin_json).map_err(|e| ProjectError::invalid(vec![e]))?;
+    Ok(scarlix_adapter_noctalia::release::release_checklist(
+        &plugin, &input,
+    ))
+}
+
+// --- Transaction commands (Milestone G, ADR-006) ---
+//
+// Undo reverses the last committed apply transaction in a
+// destination directory (refusing when files changed since apply);
+// doctor is a read-only consistency check of the managed-path
+// manifest against the disk.
+
+#[tauri::command]
+pub fn apply_undo(
+    dest_path: String,
+) -> Result<scarlix_core::transaction::UndoReport, CommandError> {
+    let dest = expand_path(&dest_path)?;
+    Ok(scarlix_core::transaction::undo_last_transaction(&dest)?)
+}
+
+#[tauri::command]
+pub fn apply_doctor(
+    dest_path: String,
+) -> Result<scarlix_core::transaction::DoctorReport, CommandError> {
+    let dest = expand_path(&dest_path)?;
+    Ok(scarlix_core::transaction::doctor(&dest))
 }
 
 // --- AI + Package commands (Milestone F, guide sections 13/14/17) ---
@@ -644,14 +931,16 @@ pub fn package_export(
     dest_path: String,
     permissions: Vec<String>,
     approve_overwrite: bool,
+    options: Option<scarlix_core::PackageExportOptions>,
 ) -> Result<PackageExportReport, CommandError> {
     let project = expand_path(&project_path)?;
     let dest = expand_path(&dest_path)?;
-    Ok(package::export_project_package(
+    Ok(package::export_project_package_with_options(
         &project,
         &dest,
         &permissions,
         approve_overwrite,
+        &options.unwrap_or_default(),
     )?)
 }
 
@@ -697,6 +986,786 @@ pub fn package_uninstall_apply(
     approve_modified: bool,
 ) -> Result<UninstallReport, CommandError> {
     Ok(package::apply_uninstall(&plan, approve_modified)?)
+}
+
+// --- Package sources, lockfiles, trust (Milestone K) ---
+//
+// Sources are definitions until the user explicitly refreshes one
+// (the only network step, gated by `approve_network`). Catalog
+// reading is offline over a local checkout. Component install is
+// plan/apply into the Studio library; Studio never enables a
+// plugin in Noctalia and never executes plugin code.
+
+use scarlix_core::package_source;
+use scarlix_core::{
+    ComponentInstallPlan, ComponentInstallReport, InstallDoctorReport, LockfileCheck,
+    PackageLockfile, PreStudioRollbackPlan, PreStudioRollbackReport, SourceCatalog,
+    SourceDefinition, SourceRefreshReport,
+};
+
+/// Built-in source definitions (community-plugins). Metadata only:
+/// nothing has been downloaded.
+#[tauri::command]
+pub fn source_list_default() -> Vec<SourceDefinition> {
+    package_source::default_sources()
+}
+
+#[tauri::command]
+pub fn source_validate(source: SourceDefinition) -> ValidationReport {
+    report_from(package_source::validate_source(&source))
+}
+
+/// Read a source catalog from a local directory / checkout.
+/// Offline, read-only.
+#[tauri::command]
+pub fn source_read_catalog(
+    source: SourceDefinition,
+    root_path: String,
+) -> Result<SourceCatalog, CommandError> {
+    let root = expand_path(&root_path)?;
+    Ok(package_source::read_source_catalog(&source, &root)?)
+}
+
+/// Refresh a git source into `<cache_root>/<source-id>`. Refused
+/// without explicit network approval from the UI.
+#[tauri::command]
+pub fn source_refresh(
+    source: SourceDefinition,
+    cache_root: String,
+    approve_network: bool,
+) -> Result<SourceRefreshReport, CommandError> {
+    let cache = expand_path(&cache_root)?;
+    Ok(package_source::refresh_source(
+        &source,
+        &cache,
+        approve_network,
+    )?)
+}
+
+#[tauri::command]
+pub fn source_build_lockfile(
+    source: SourceDefinition,
+    catalog: SourceCatalog,
+    namespace_ids: Vec<String>,
+    channel: String,
+) -> Result<PackageLockfile, CommandError> {
+    Ok(package_source::build_lockfile(
+        &source,
+        &catalog,
+        &namespace_ids,
+        &channel,
+    )?)
+}
+
+#[tauri::command]
+pub fn source_check_lockfile(lockfile: PackageLockfile, catalog: SourceCatalog) -> LockfileCheck {
+    package_source::check_lockfile(&lockfile, &catalog)
+}
+
+#[tauri::command]
+pub fn component_install_plan(
+    source: SourceDefinition,
+    catalog: SourceCatalog,
+    namespace_id: String,
+    install_root: String,
+    trust_level: String,
+) -> Result<ComponentInstallPlan, CommandError> {
+    let root = expand_path(&install_root)?;
+    Ok(package_source::plan_component_install(
+        &source,
+        &catalog,
+        &namespace_id,
+        &root,
+        &trust_level,
+    )?)
+}
+
+#[tauri::command]
+pub fn component_install_apply(
+    plan: ComponentInstallPlan,
+    approve_overwrite: bool,
+    acknowledge_unsandboxed: bool,
+) -> Result<ComponentInstallReport, CommandError> {
+    Ok(package_source::apply_component_install(
+        &plan,
+        approve_overwrite,
+        acknowledge_unsandboxed,
+    )?)
+}
+
+#[tauri::command]
+pub fn component_promote(
+    install_root: String,
+    namespace_id: String,
+    version: String,
+    approve_overwrite: bool,
+    acknowledge_unsandboxed: bool,
+) -> Result<ComponentInstallReport, CommandError> {
+    let root = expand_path(&install_root)?;
+    Ok(package_source::promote_component(
+        &root,
+        &namespace_id,
+        &version,
+        approve_overwrite,
+        acknowledge_unsandboxed,
+    )?)
+}
+
+#[tauri::command]
+pub fn component_discard(
+    install_root: String,
+    namespace_id: String,
+    version: String,
+    approve_modified: bool,
+) -> Result<Vec<String>, CommandError> {
+    let root = expand_path(&install_root)?;
+    Ok(package_source::discard_component(
+        &root,
+        &namespace_id,
+        &version,
+        approve_modified,
+    )?)
+}
+
+/// Read-only doctor over everything Studio installed under a root.
+#[tauri::command]
+pub fn package_doctor(install_root: String) -> Result<InstallDoctorReport, CommandError> {
+    let root = expand_path(&install_root)?;
+    Ok(scarlix_core::doctor_install_root(&root))
+}
+
+#[tauri::command]
+pub fn package_rollback_plan(install_root: String) -> Result<PreStudioRollbackPlan, CommandError> {
+    let root = expand_path(&install_root)?;
+    Ok(scarlix_core::plan_pre_studio_rollback(&root))
+}
+
+#[tauri::command]
+pub fn package_rollback_apply(
+    plan: PreStudioRollbackPlan,
+    approve_modified: bool,
+) -> Result<PreStudioRollbackReport, CommandError> {
+    Ok(scarlix_core::package_trust::apply_pre_studio_rollback(
+        &plan,
+        approve_modified,
+    )?)
+}
+
+// --- Capture, sanitization checklist, catalog (Milestone I) ---
+//
+// Capture reads only verified Noctalia sources (config dir +
+// custom palette file) and is read-only; unknown appearance is
+// reported as unknown. The catalog scans only local sources the
+// user names — nothing is downloaded. Try/preview happens in the
+// frontend over the tokens returned here; install stays the
+// existing package plan/apply flow.
+
+use scarlix_core::capture::CapturedAppearance;
+use scarlix_core::catalog::CatalogScan;
+
+#[tauri::command]
+pub fn capture_noctalia_live() -> Result<CapturedAppearance, CommandError> {
+    Ok(scarlix_adapter_noctalia::capture::capture_live()?)
+}
+
+/// Diff a capture against the open profile's tokens: manual desktop
+/// changes show up as proposals, uncaptured tokens as unknown.
+#[tauri::command]
+pub fn capture_diff(
+    profile: ThemeTokens,
+    captured: CapturedAppearance,
+) -> scarlix_core::CaptureDiff {
+    scarlix_core::diff_capture(&profile, &captured)
+}
+
+/// Snapshot a capture into a new SUDP project ("theme from my
+/// desktop"). Refuses a non-empty directory; license stays unset
+/// until the user decides.
+#[tauri::command]
+pub fn capture_snapshot(
+    path: String,
+    id: String,
+    name: String,
+    captured: CapturedAppearance,
+    fallback: Option<ThemeTokens>,
+) -> Result<ProjectView, CommandError> {
+    let dir = expand_path(&path)?;
+    let data =
+        scarlix_core::snapshot_capture_to_project(&dir, &id, &name, &captured, fallback.as_ref())?;
+    project_view(&path, data)
+}
+
+/// Appearance-only import gate: command/exec/script/autostart keys
+/// and secrets anywhere in the document are rejected.
+#[tauri::command]
+pub fn capture_import_validate(json: String) -> Result<ValidationReport, CommandError> {
+    let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| {
+        CommandError::new(
+            "IMPORT_INVALID_JSON",
+            format!("import is not valid JSON ({e})"),
+        )
+    })?;
+    let issues = scarlix_core::validate_appearance_only(&value);
+    Ok(ValidationReport {
+        valid: issues.is_empty(),
+        errors: issues
+            .into_iter()
+            .map(|e| ValidationIssue {
+                path: e.path,
+                message: e.message,
+            })
+            .collect(),
+    })
+}
+
+/// The "what is never tracked/exported" checklist (Milestone I2).
+#[tauri::command]
+pub fn export_checklist() -> Vec<scarlix_core::sanitize::ChecklistItem> {
+    scarlix_core::NOT_TRACKED_CHECKLIST.to_vec()
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SanitizationPreview {
+    pub cleaned: serde_json::Value,
+    pub report: scarlix_core::SanitizationReport,
+}
+
+/// Preview exactly what export sanitization would remove from a
+/// JSON document, without writing anything.
+#[tauri::command]
+pub fn sanitize_preview(json: String) -> Result<SanitizationPreview, CommandError> {
+    let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| {
+        CommandError::new(
+            "IMPORT_INVALID_JSON",
+            format!("document is not valid JSON ({e})"),
+        )
+    })?;
+    let (cleaned, findings) = scarlix_core::sanitize::sanitize_value(&value, "document");
+    Ok(SanitizationPreview {
+        cleaned,
+        report: scarlix_core::SanitizationReport::new(findings),
+    })
+}
+
+/// Scan local catalog sources (project dirs, library dirs, package
+/// files) and prepend the bundled Midnight sample. Local only:
+/// nothing is fetched, extracted or executed.
+#[tauri::command]
+pub fn catalog_scan(sources: Vec<String>) -> Result<CatalogScan, CommandError> {
+    let paths: Vec<std::path::PathBuf> = sources
+        .iter()
+        .map(|s| expand_path(s))
+        .collect::<Result<_, _>>()?;
+    let mut scan = scarlix_core::scan_catalog(&paths);
+    if let Ok(tokens) = sample_tokens() {
+        let manifest: ProjectManifest =
+            serde_json::from_str(SAMPLE_MANIFEST).expect("sample manifest parses");
+        let author = manifest.project.authors.first().map(|a| a.name.clone());
+        let (trust, warnings) = scarlix_core::catalog::assess_trust(
+            scarlix_core::catalog::CatalogSourceKind::BundledSample,
+            author.as_deref(),
+            manifest.project.license.as_deref(),
+        );
+        let dominant = scarlix_core::catalog::dominant_color(&tokens);
+        scan.entries.insert(
+            0,
+            scarlix_core::CatalogEntry {
+                id: manifest.project.id.clone(),
+                name: manifest.project.name.clone(),
+                version: manifest.project.version.clone(),
+                author,
+                license: manifest.project.license.clone(),
+                description: manifest.project.description.clone(),
+                dependencies: manifest
+                    .targets
+                    .iter()
+                    .map(|t| t.adapter_id.clone())
+                    .collect(),
+                permissions: Vec::new(),
+                is_dark: scarlix_core::catalog::is_dark_tokens(&tokens),
+                hue_family: dominant
+                    .as_deref()
+                    .and_then(scarlix_core::catalog::hue_family)
+                    .map(str::to_string),
+                dominant_color: dominant,
+                palette: [
+                    "background",
+                    "surface",
+                    "surfaceElevated",
+                    "primary",
+                    "secondary",
+                    "accent",
+                    "text",
+                ]
+                .iter()
+                .filter_map(|name| tokens.colors.get(*name).cloned())
+                .collect(),
+                tokens: Some(tokens),
+                source_kind: scarlix_core::catalog::CatalogSourceKind::BundledSample,
+                source_path: None,
+                trust,
+                warnings,
+            },
+        );
+    }
+    Ok(scan)
+}
+
+// --- Shell switching / profiles (Milestone L) ---
+
+use scarlix_core::profile::{
+    compose_profile, merge_keybinds, resolve_bundle, sample_profile, ComposedProfile,
+    KeybindMergeReport,
+};
+use scarlix_core::shell::{
+    execute_switch, plan_shell_action, plan_switch, read_running_shell, shell_state_dir,
+    ShellAction, ShellDescriptor, SwitchGuard, SwitchPlan, SwitchReport, SystemProcessControl,
+};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellListEntry {
+    pub descriptor: ShellDescriptor,
+    pub installed: Option<bool>,
+    pub support_status: String,
+    pub warning: Option<String>,
+    /// True only for the shell Studio itself recorded as running
+    /// (exact PID in the state file, still alive).
+    pub recorded_running: bool,
+}
+
+fn shell_state_base() -> Result<PathBuf, CommandError> {
+    if let Some(state) = env_var("XDG_STATE_HOME") {
+        return Ok(shell_state_dir(
+            &PathBuf::from(state).join("scarlix-studio"),
+        ));
+    }
+    let home = env_var("HOME").ok_or_else(|| {
+        CommandError::new("SHELL_STATE", "HOME is not set; cannot locate shell state")
+    })?;
+    Ok(shell_state_dir(
+        &PathBuf::from(home).join(".local/state/scarlix-studio"),
+    ))
+}
+
+fn recorded_running() -> Option<(ShellDescriptor, u32)> {
+    let state_dir = shell_state_base().ok()?;
+    let state = read_running_shell(&state_dir)?;
+    let registry = adapter_registry();
+    let descriptor = registry
+        .shell_descriptors()
+        .into_iter()
+        .find(|d| d.id == state.shell_id)?;
+    let mut control = SystemProcessControl;
+    use scarlix_core::shell::ShellProcessControl as _;
+    if control.is_alive(state.pid) {
+        Some((descriptor, state.pid))
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+pub fn shell_list() -> Vec<ShellListEntry> {
+    let registry = adapter_registry();
+    let running_id = recorded_running().map(|(d, _)| d.id);
+    registry
+        .adapters()
+        .into_iter()
+        .filter_map(|adapter| {
+            let descriptor = adapter.shell_descriptor()?;
+            let env = adapter.detect_environment();
+            Some(ShellListEntry {
+                recorded_running: running_id.as_deref() == Some(descriptor.id.as_str()),
+                descriptor,
+                installed: env.installed,
+                support_status: env.support_status,
+                warning: env.warning,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn shell_support_matrix() -> scarlix_adapter_sdk::SupportMatrix {
+    let registry = adapter_registry();
+    scarlix_adapter_sdk::support_matrix(&registry.adapters())
+}
+
+fn get_shell(shell_id: &str) -> Result<ShellDescriptor, CommandError> {
+    adapter_registry()
+        .shell_descriptors()
+        .into_iter()
+        .find(|d| d.id == shell_id)
+        .ok_or_else(|| CommandError::new("SHELL_NOT_FOUND", format!("unknown shell {shell_id:?}")))
+}
+
+/// Dry-run plan only. Never starts or stops anything.
+#[tauri::command]
+pub fn shell_plan_switch(to_shell_id: String) -> Result<SwitchPlan, CommandError> {
+    let to = get_shell(&to_shell_id)?;
+    let current = recorded_running();
+    Ok(plan_switch(current.as_ref().map(|(d, _)| d), &to))
+}
+
+/// Execute a switch under the guard. The frontend may set
+/// `confirmed_stop_current` only from an explicit confirmation UI;
+/// the core re-checks every guard rule before touching a process,
+/// and only ever signals the exact PID Studio recorded.
+#[tauri::command]
+pub fn shell_execute_switch(
+    to_shell_id: String,
+    guard: SwitchGuard,
+) -> Result<SwitchReport, CommandError> {
+    let to = get_shell(&to_shell_id)?;
+    let current = recorded_running();
+    let state_dir = shell_state_base()?;
+    let token = format!("studio-{}", std::process::id());
+    let mut control = SystemProcessControl;
+    Ok(execute_switch(
+        current.as_ref().map(|(d, pid)| (d, *pid)),
+        &to,
+        guard,
+        &state_dir,
+        &token,
+        10,
+        &mut control,
+        &mut || std::thread::sleep(std::time::Duration::from_millis(300)),
+    ))
+}
+
+/// Resolve a shell-agnostic action to its verified argv (preview).
+/// Unverified bindings are refused with the reason named.
+#[tauri::command]
+pub fn shell_plan_action(shell_id: String, action_id: String) -> Result<Vec<String>, CommandError> {
+    let descriptor = get_shell(&shell_id)?;
+    let action = ShellAction::from_id(&action_id).ok_or_else(|| {
+        CommandError::new(
+            "SHELL_ACTION_UNKNOWN",
+            format!("unknown action {action_id:?}"),
+        )
+    })?;
+    Ok(plan_shell_action(&descriptor, action)?)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSampleView {
+    pub bundle_name: String,
+    pub composed: ComposedProfile,
+    pub keybinds: KeybindMergeReport,
+}
+
+/// Compose the sample bundle and merge sample keybinds (L3 demo data,
+/// real core logic). User keybinds win over shell defaults.
+#[tauri::command]
+pub fn profile_sample_compose() -> Result<ProfileSampleView, CommandError> {
+    let (layers, aspects, bundles, user_keybinds, shell_defaults) = sample_profile();
+    let resolved = resolve_bundle(&bundles[0], &aspects, &layers)?;
+    Ok(ProfileSampleView {
+        bundle_name: bundles[0].name.clone(),
+        composed: compose_profile(&resolved),
+        keybinds: merge_keybinds(&user_keybinds, &shell_defaults),
+    })
+}
+
+// --- Milestone M: modes, widget layer, AI agent, import, display ---
+
+use scarlix_core::ai_agent::{
+    agent_info, apply_approved, validate_agent_request, verify_tokens, AgentInfo, ProposalApproval,
+    VerifiedProposal,
+};
+use scarlix_core::display::{
+    diff_profiles, needs_auto_revert, sample_display_profile, DisplayChange, DisplayProfile,
+};
+use scarlix_core::import_dotfiles::{
+    plan_import_to_project, scan_import, ImportFile, ImportReport,
+};
+use scarlix_core::modes::{
+    builtin_modes, enter_mode, leave_mode, plan_mode_transition, read_active_mode, ModeGuard,
+    ModePlan, ModeProfile, ModeReport, SystemModeControl,
+};
+use scarlix_core::widget::WidgetDescriptor as CoreWidgetDescriptor;
+use scarlix_core::widget_layer::{evaluate_widget, widget_templates, RenderModel, WidgetTemplate};
+
+fn mode_state_base() -> Result<PathBuf, CommandError> {
+    if let Some(state) = env_var("XDG_STATE_HOME") {
+        return Ok(PathBuf::from(state).join("scarlix-studio/modes"));
+    }
+    let home = env_var("HOME").ok_or_else(|| {
+        CommandError::new("MODE_STATE", "HOME is not set; cannot locate mode state")
+    })?;
+    Ok(PathBuf::from(home).join(".local/state/scarlix-studio/modes"))
+}
+
+/// Default overlay location next to the user's niri config. Studio
+/// writes only this file (transactionally); the include line in the
+/// main config is a one-time manual step, shown in the UI.
+fn default_overlay_path() -> Result<PathBuf, CommandError> {
+    if let Some(config) = env_var("XDG_CONFIG_HOME") {
+        return Ok(PathBuf::from(config)
+            .join("niri")
+            .join(scarlix_adapter_noctalia::niri_overlay::OVERLAY_FILE_NAME));
+    }
+    let home = env_var("HOME").ok_or_else(|| {
+        CommandError::new(
+            "MODE_OVERLAY",
+            "HOME is not set; cannot locate the overlay file",
+        )
+    })?;
+    Ok(PathBuf::from(home)
+        .join(".config/niri")
+        .join(scarlix_adapter_noctalia::niri_overlay::OVERLAY_FILE_NAME))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModeListView {
+    pub modes: Vec<ModeProfile>,
+    pub active_mode_id: Option<String>,
+    pub overlay_path: String,
+    pub overlay_include_line: String,
+}
+
+#[tauri::command]
+pub fn mode_list() -> Result<ModeListView, CommandError> {
+    let state_dir = mode_state_base()?;
+    Ok(ModeListView {
+        modes: builtin_modes(),
+        active_mode_id: read_active_mode(&state_dir).map(|s| s.mode_id),
+        overlay_path: default_overlay_path()?.display().to_string(),
+        overlay_include_line: scarlix_adapter_noctalia::niri_overlay::OVERLAY_INCLUDE_LINE
+            .to_string(),
+    })
+}
+
+/// Dry-run plan + rendered overlay preview. Touches nothing.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModePlanView {
+    pub plan: ModePlan,
+    pub overlay_kdl: String,
+}
+
+#[tauri::command]
+pub fn mode_plan(mode: ModeProfile) -> Result<ModePlanView, CommandError> {
+    let state_dir = mode_state_base()?;
+    let from = read_active_mode(&state_dir)
+        .and_then(|s| builtin_modes().into_iter().find(|m| m.id == s.mode_id));
+    Ok(ModePlanView {
+        plan: plan_mode_transition(from.as_ref(), &mode),
+        overlay_kdl: scarlix_adapter_noctalia::niri_overlay::mode_overlay_kdl(&mode),
+    })
+}
+
+/// Enter a mode under the guard. The core re-checks confirmations;
+/// stop actions need per-PID confirmation in the guard.
+#[tauri::command]
+pub fn mode_enter(mode: ModeProfile, guard: ModeGuard) -> Result<ModeReport, CommandError> {
+    let state_dir = mode_state_base()?;
+    let overlay_path = default_overlay_path()?;
+    let overlay_kdl = scarlix_adapter_noctalia::niri_overlay::mode_overlay_kdl(&mode);
+    let mut control = SystemModeControl;
+    Ok(enter_mode(
+        &mut control,
+        &state_dir,
+        &mode,
+        Some((&overlay_path, &overlay_kdl)),
+        &guard,
+    )?)
+}
+
+/// Leave the active mode: thaw, empty overlay, clear state.
+#[tauri::command]
+pub fn mode_leave() -> Result<ModeReport, CommandError> {
+    let state_dir = mode_state_base()?;
+    let mut control = SystemModeControl;
+    Ok(leave_mode(&mut control, &state_dir)?)
+}
+
+#[tauri::command]
+pub fn widget_templates_list() -> Vec<WidgetTemplate> {
+    widget_templates()
+}
+
+/// Evaluate widget logic into a render model (preview values are
+/// supplied by the UI; missing providers render as dashes).
+#[tauri::command]
+pub fn widget_evaluate(
+    descriptor: CoreWidgetDescriptor,
+    values: std::collections::BTreeMap<String, serde_json::Value>,
+    tokens: ThemeTokens,
+) -> Result<RenderModel, CommandError> {
+    let issues = descriptor.validate();
+    if !issues.is_empty() {
+        return Err(scarlix_core::ProjectError::invalid(issues).into());
+    }
+    Ok(evaluate_widget(&descriptor, &values, &tokens))
+}
+
+#[tauri::command]
+pub fn ai_agent_info() -> AgentInfo {
+    agent_info()
+}
+
+#[tauri::command]
+pub fn ai_agent_validate(operation_id: String, params: serde_json::Value) -> ValidationReport {
+    let errors = validate_agent_request(&operation_id, &params);
+    ValidationReport {
+        valid: errors.is_empty(),
+        errors: errors
+            .into_iter()
+            .map(|e| ValidationIssue {
+                path: e.path,
+                message: e.message,
+            })
+            .collect(),
+    }
+}
+
+/// Verify candidate tokens + diff (step 1–2 of the AI pipeline).
+#[tauri::command]
+pub fn ai_verify_tokens(candidate: ThemeTokens, current: Option<ThemeTokens>) -> VerifiedProposal {
+    verify_tokens(&candidate, current.as_ref())
+}
+
+/// Apply an approved proposal (steps 3–4). Returns tokens for the
+/// normal save flow; writes nothing itself.
+#[tauri::command]
+pub fn ai_apply_approved(
+    verified: VerifiedProposal,
+    approval: ProposalApproval,
+) -> Result<ThemeTokens, CommandError> {
+    apply_approved(&verified, &approval).map_err(|e| CommandError {
+        code: "AI_APPROVAL".into(),
+        message: e.message,
+        issues: vec![ValidationIssue {
+            path: e.path,
+            message: String::new(),
+        }],
+    })
+}
+
+/// Read a user-chosen dotfiles directory (bounded) and scan it.
+/// Reading only; nothing is written or executed.
+#[tauri::command]
+pub fn import_scan(path: String) -> Result<ImportReport, CommandError> {
+    let root = expand_path(&path)?;
+    if !root.is_dir() {
+        return Err(CommandError::new(
+            "IMPORT_NOT_A_DIRECTORY",
+            format!("{} is not a directory", root.display()),
+        ));
+    }
+    let mut files = Vec::new();
+    collect_import_files(&root, &root, 0, &mut files)?;
+    Ok(scan_import(&files, &sample_tokens()?))
+}
+
+fn collect_import_files(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    depth: usize,
+    out: &mut Vec<ImportFile>,
+) -> Result<(), CommandError> {
+    if depth > 6 || out.len() >= 2000 {
+        return Ok(());
+    }
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| CommandError::new("IMPORT_READ", format!("reading {}: {e}", dir.display())))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == ".git" || name == "node_modules" || name == "target" {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue; // never follow symlinks out of the chosen root
+        }
+        if file_type.is_dir() {
+            collect_import_files(root, &path, depth + 1, out)?;
+        } else if file_type.is_file() {
+            let relative = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            let content = match std::fs::metadata(&path) {
+                Ok(meta) if meta.len() <= 256 * 1024 => std::fs::read_to_string(&path).ok(),
+                _ => None,
+            };
+            out.push(ImportFile {
+                path: relative,
+                content,
+            });
+            if out.len() >= 2000 {
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Plan importing a scanned report into a project directory.
+#[tauri::command]
+pub fn import_plan(report: ImportReport, dest_dir: String) -> Result<ExportPlan, CommandError> {
+    Ok(plan_import_to_project(&report, &expand_path(&dest_dir)?)?)
+}
+
+#[tauri::command]
+pub fn import_apply(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    Ok(theme_engine::apply_export_plan(
+        &plan,
+        approve_overwrite,
+        &|_| Ok(()),
+    )?)
+}
+
+#[tauri::command]
+pub fn display_sample() -> DisplayProfile {
+    sample_display_profile()
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayPlanView {
+    pub valid: bool,
+    pub issues: Vec<ValidationIssue>,
+    pub changes: Vec<DisplayChange>,
+    pub needs_auto_revert: bool,
+    pub kdl: String,
+    pub apply_argv: Vec<Vec<String>>,
+    pub feature_status: Vec<(String, String, String)>,
+}
+
+/// Validate + diff + render a display profile. Planning only: real
+/// displays are never changed by this command.
+#[tauri::command]
+pub fn display_plan(current: DisplayProfile, target: DisplayProfile) -> DisplayPlanView {
+    let issues = target.validate();
+    let changes = diff_profiles(&current, &target);
+    DisplayPlanView {
+        valid: issues.is_empty(),
+        issues: issues
+            .into_iter()
+            .map(|e| ValidationIssue {
+                path: e.path,
+                message: e.message,
+            })
+            .collect(),
+        needs_auto_revert: needs_auto_revert(&changes),
+        changes,
+        kdl: scarlix_adapter_noctalia::niri_overlay::display_profile_kdl(&target),
+        apply_argv: scarlix_adapter_noctalia::niri_overlay::display_apply_argv(&target),
+        feature_status: scarlix_adapter_noctalia::niri_overlay::display_feature_status(),
+    }
 }
 
 #[cfg(test)]
@@ -842,7 +1911,36 @@ mod tests {
     #[test]
     fn adapter_list_and_manifest() {
         let manifests = adapter_list();
-        assert_eq!(manifests.len(), 2);
+        // Noctalia + Caelestia + DMS (Milestone L2) + example adapter.
+        assert_eq!(manifests.len(), 4);
+        let ids: Vec<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
+        assert!(ids.contains(&"scarlix.caelestia"));
+        assert!(ids.contains(&"scarlix.dms"));
+        // Neither new adapter claims a tested version yet.
+        for id in ["scarlix.caelestia", "scarlix.dms"] {
+            let manifest = adapter_get_manifest(id.into()).unwrap();
+            assert!(manifest.targets[0].version.tested.is_empty(), "{id}");
+        }
+        // Shell list + matrix + dry-run plan (L1/L2): planning only.
+        let shells = shell_list();
+        assert_eq!(shells.len(), 3);
+        let matrix = shell_support_matrix();
+        assert_eq!(matrix.adapter_ids.len(), 4);
+        let plan = shell_plan_switch("caelestia".into()).unwrap();
+        assert_eq!(plan.to_shell_id, "caelestia");
+        // Dry-run guard executes nothing and reports DryRun.
+        let report = shell_execute_switch("dms".into(), SwitchGuard::default()).unwrap();
+        assert_eq!(report.outcome, scarlix_core::shell::SwitchOutcome::DryRun);
+        assert!(report.executed.is_empty());
+        // Verified DMS action resolves; unverified Noctalia one refuses.
+        assert_eq!(
+            shell_plan_action("dms".into(), "volume-up".into()).unwrap(),
+            vec!["dms", "ipc", "call", "audio", "increment", "5"]
+        );
+        assert!(shell_plan_action("noctalia".into(), "toggle-launcher".into()).is_err());
+        // Profile composition sample (L3): user keybind preserved.
+        let profile = profile_sample_compose().unwrap();
+        assert_eq!(profile.keybinds.preserved_user_chords, vec!["Mod+Space"]);
         let noctalia = adapter_get_manifest("scarlix.noctalia".into()).unwrap();
         assert_eq!(noctalia.targets[0].version.tested, vec!["5.8.0"]);
         assert!(noctalia.capabilities.theme.export);
@@ -882,6 +1980,7 @@ mod tests {
             created.manifest.clone(),
             created.tokens.clone().unwrap(),
             dest.clone(),
+            None,
         )
         .unwrap();
         assert_eq!(plan.adapter_id, "scarlix.noctalia");
@@ -924,8 +2023,8 @@ mod tests {
         let plugin = PluginManifest::from_json(&plugin_sample()).unwrap();
 
         let dest = temp_project_path("widget-universal");
-        let plan =
-            widget_plan_export(widget.clone(), None, "universal".into(), dest.clone()).unwrap();
+        let plan = widget_plan_export(widget.clone(), None, "universal".into(), dest.clone(), None)
+            .unwrap();
         assert!(plan
             .files
             .iter()
@@ -940,6 +2039,7 @@ mod tests {
             None,
             "scarlix.noctalia".into(),
             dest.clone(),
+            None,
         )
         .unwrap_err();
         assert_eq!(err.code, "PLUGIN_MANIFEST_REQUIRED");
@@ -948,6 +2048,7 @@ mod tests {
             Some(plugin),
             "scarlix.noctalia".into(),
             dest.clone(),
+            Some(42),
         )
         .unwrap();
         assert!(plan
@@ -958,10 +2059,10 @@ mod tests {
         let toml =
             std::fs::read_to_string(std::path::Path::new(&dest).join("example-plugin/plugin.toml"))
                 .unwrap();
-        assert!(toml.contains("plugin_api = 3"));
+        assert!(toml.contains("plugin_api = 42"));
         let _ = std::fs::remove_dir_all(&dest);
 
-        let err = widget_plan_export(widget, None, "waybar".into(), dest).unwrap_err();
+        let err = widget_plan_export(widget, None, "waybar".into(), dest, None).unwrap_err();
         assert_eq!(err.code, "EXPORT_TARGET_UNKNOWN");
     }
 
@@ -1023,14 +2124,14 @@ mod tests {
         .unwrap();
         // Created projects have no license yet; packaging must refuse.
         let archive = format!("{path}-pkg.tar.gz");
-        let err = package_export(path.clone(), archive.clone(), vec![], false).unwrap_err();
+        let err = package_export(path.clone(), archive.clone(), vec![], false, None).unwrap_err();
         assert_eq!(err.code, "PACKAGE_LICENSE_MISSING");
 
         let mut manifest = created.manifest.clone();
         manifest.project.license = Some("MIT".into());
         project_save(path.clone(), manifest, created.tokens.clone()).unwrap();
 
-        let report = package_export(path.clone(), archive.clone(), vec![], false).unwrap();
+        let report = package_export(path.clone(), archive.clone(), vec![], false, None).unwrap();
         assert_eq!(report.manifest.id, "org.example.midnight");
         let inspect = package_inspect(archive.clone()).unwrap();
         assert_eq!(inspect.file_count, 2);
@@ -1050,5 +2151,231 @@ mod tests {
         let _ = std::fs::remove_dir_all(&path);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_file(&archive);
+    }
+    #[test]
+    fn source_catalog_lockfile_and_trust_commands() {
+        // Default source is a definition; refresh without network
+        // approval is refused, catalog read before fetch is honest.
+        let sources = source_list_default();
+        assert_eq!(sources.len(), 1);
+        assert!(source_validate(sources[0].clone()).valid);
+        let cache = temp_project_path("source-cache");
+        let err = source_refresh(sources[0].clone(), cache.clone(), false).unwrap_err();
+        assert_eq!(err.code, "SOURCE_NETWORK_NOT_APPROVED");
+        let err = source_read_catalog(sources[0].clone(), cache.clone()).unwrap_err();
+        assert_eq!(err.code, "SOURCE_NOT_FETCHED");
+
+        // Local fixture source: catalog -> lockfile -> try -> promote
+        // -> doctor -> pre-Studio rollback, all offline.
+        let root = temp_project_path("source-fixture");
+        let plugin_dir = format!("{root}/clock-widget");
+        std::fs::create_dir_all(&plugin_dir).unwrap();
+        std::fs::write(
+            format!("{plugin_dir}/plugin.toml"),
+            "id = \"alice/clock-widget\"\nname = \"Clock\"\nversion = \"1.0.0\"\nplugin_api = 19\nlicense = \"MIT\"\n",
+        )
+        .unwrap();
+        std::fs::write(format!("{plugin_dir}/widget.luau"), "-- clock\n").unwrap();
+        let source = SourceDefinition {
+            id: "fixture".into(),
+            name: "Fixture".into(),
+            kind: "local-directory".into(),
+            location: root.clone(),
+            channel: "stable".into(),
+            built_in: false,
+            description: None,
+        };
+        let catalog = source_read_catalog(source.clone(), root.clone()).unwrap();
+        assert_eq!(catalog.plugins.len(), 1);
+        assert_eq!(catalog.plugins[0].namespace_id, "alice.clock-widget");
+        // No git checkout -> no exact commit to pin.
+        let err = source_build_lockfile(
+            source.clone(),
+            catalog.clone(),
+            vec!["alice.clock-widget".into()],
+            "stable".into(),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "LOCKFILE_NO_COMMIT");
+
+        let library = temp_project_path("source-library");
+        let plan = component_install_plan(
+            source.clone(),
+            catalog,
+            "alice.clock-widget".into(),
+            library.clone(),
+            "try-then-promote".into(),
+        )
+        .unwrap();
+        assert_eq!(plan.state, "try");
+        let staged = component_install_apply(plan, false, false).unwrap();
+        assert_eq!(staged.state, "try");
+        // Promotion of code needs the unsandboxed acknowledgement.
+        let err = component_promote(
+            library.clone(),
+            "alice.clock-widget".into(),
+            "1.0.0".into(),
+            false,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "TRUST_ACKNOWLEDGEMENT_REQUIRED");
+        let promoted = component_promote(
+            library.clone(),
+            "alice.clock-widget".into(),
+            "1.0.0".into(),
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(promoted.state, "installed");
+        let doctor = package_doctor(library.clone()).unwrap();
+        assert!(doctor.healthy);
+        assert_eq!(doctor.components.len(), 1);
+        let rollback = package_rollback_plan(library.clone()).unwrap();
+        let report = package_rollback_apply(rollback, false).unwrap();
+        assert_eq!(report.removed_components.len(), 1);
+        assert!(package_doctor(library.clone())
+            .unwrap()
+            .components
+            .is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&library);
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn capture_catalog_and_checklist_commands() {
+        // Appearance-only gate rejects commands, accepts colors.
+        let evil = capture_import_validate(
+            r##"{"colors":{"primary":"#FF0000"},"command":"rm -rf /"}"##.into(),
+        )
+        .unwrap();
+        assert!(!evil.valid);
+        let clean =
+            capture_import_validate(r##"{"colors":{"primary":"#FF0000"}}"##.into()).unwrap();
+        assert!(clean.valid);
+        // Checklist is the I2 contract.
+        assert!(export_checklist().iter().any(|i| i.id == "autostart"));
+        // Sanitization preview redacts without writing.
+        let preview =
+            sanitize_preview(r#"{"note":"/home/morena/x","autostart":"evil"}"#.into()).unwrap();
+        assert_eq!(preview.report.findings.len(), 2);
+        assert!(!preview.cleaned.to_string().contains("morena"));
+        // Catalog always contains the bundled sample, local only.
+        let scan = catalog_scan(vec![]).unwrap();
+        assert_eq!(scan.entries.len(), 1);
+        assert_eq!(scan.entries[0].name, "Midnight");
+        assert_eq!(scan.entries[0].is_dark, Some(true));
+        // Snapshot a capture into a project and reopen it.
+        let captured = CapturedAppearance {
+            source: "scarlix.noctalia".into(),
+            label: "Midnight".into(),
+            variant: scarlix_core::AppearanceVariant::Dark,
+            colors: sample_tokens().unwrap().colors.clone(),
+            unknown_roles: vec!["hover".into()],
+            notes: vec![],
+        };
+        let diff = capture_diff(sample_tokens().unwrap(), captured.clone());
+        assert_eq!(diff.changed_count, 0);
+        let path = temp_project_path("capture-snapshot");
+        let view = capture_snapshot(
+            path.clone(),
+            "org.example.my-desktop".into(),
+            "My Desktop".into(),
+            captured,
+            None,
+        )
+        .unwrap();
+        assert_eq!(view.summary.name, "My Desktop");
+        assert!(view.manifest.project.license.is_none());
+        let _ = std::fs::remove_dir_all(&path);
+    }
+    #[test]
+    fn milestone_m_commands_plan_without_touching_hardware() {
+        // Modes: list + dry plan only (no enter in tests).
+        let view = mode_list().unwrap();
+        assert_eq!(view.modes.len(), 3);
+        assert!(view.modes.iter().all(|m| m.process_actions.is_empty()));
+        let plan = mode_plan(view.modes[0].clone()).unwrap();
+        assert!(plan.plan.blockers.is_empty());
+        assert!(plan.overlay_kdl.contains("animations"));
+
+        // Widget gallery + evaluation.
+        let templates = widget_templates_list();
+        assert_eq!(templates.len(), 6);
+        let mut values = std::collections::BTreeMap::new();
+        values.insert("clock.time".to_string(), serde_json::json!("21:47"));
+        let model = widget_evaluate(
+            templates[0].descriptor.clone(),
+            values,
+            sample_tokens().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(model.components[0].text, "21:47");
+
+        // AI agent interface.
+        assert_eq!(ai_agent_info().format, "scarlix.agent-info");
+        assert!(
+            ai_agent_validate("theme.propose".into(), serde_json::json!({"brief": "calm"})).valid
+        );
+        assert!(
+            !ai_agent_validate(
+                "theme.propose".into(),
+                serde_json::json!({"brief": "calm", "temperature": 9})
+            )
+            .valid
+        );
+        let current = sample_tokens().unwrap();
+        let verified = ai_verify_tokens(current.clone(), Some(current));
+        assert!(verified.valid);
+        let applied = ai_apply_approved(
+            verified.clone(),
+            ProposalApproval {
+                proposal_hash: verified.proposal_hash.clone(),
+                approved: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            applied.colors["primary"],
+            sample_tokens().unwrap().colors["primary"]
+        );
+
+        // Display: plan only, sample valid, KDL + argv rendered.
+        let sample = display_sample();
+        let plan = display_plan(sample.clone(), sample);
+        assert!(plan.valid);
+        assert!(plan.changes.is_empty());
+        assert!(!plan.needs_auto_revert);
+        assert!(plan.kdl.contains("output \"DP-1\""));
+        assert!(plan.apply_argv.iter().all(|c| c[0] == "niri"));
+        assert!(plan
+            .feature_status
+            .iter()
+            .any(|(id, status, _)| id == "identify-overlay" && status == "unknown"));
+    }
+
+    #[test]
+    fn import_scan_reads_directory_without_writing() {
+        let root = temp_project_path("import-src");
+        std::fs::create_dir_all(format!("{root}/dot_config/app")).unwrap();
+        std::fs::write(
+            format!("{root}/dot_config/app/theme.toml"),
+            "background = \"#10131C\"\nprimary = \"#9B87FF\"\n",
+        )
+        .unwrap();
+        std::fs::write(format!("{root}/run_once_setup.sh"), "#!/bin/sh\necho hi\n").unwrap();
+        let report = import_scan(root.clone()).unwrap();
+        assert_eq!(report.format, scarlix_core::ImportFormat::Chezmoi);
+        assert!(report.excluded_files.iter().any(|p| p.contains("run_once")));
+        assert_eq!(report.tokens.unwrap().colors["background"], "#10131C");
+        let dest = temp_project_path("import-dest");
+        let plan = import_plan(import_scan(root.clone()).unwrap(), dest.clone()).unwrap();
+        assert!(!std::path::Path::new(&dest).exists());
+        assert_eq!(import_apply(plan, false).unwrap().written.len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&dest);
     }
 }

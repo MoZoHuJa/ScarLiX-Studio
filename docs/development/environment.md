@@ -187,3 +187,45 @@ rendered. This closes the "GUI never launched" gap. Still unverified:
 live Noctalia behavior after selecting an exported palette (hot
 reload and actual appearance), enabling a generated plugin in a live
 session, any real AI endpoint, and release bundling.
+
+## Update 2026-12-23 (Milestone G): plugin API versioning + transactional apply
+
+Implemented after the owner's analysis of 74 desktop-customization
+projects. Plugin API facts re-verified the same day: installed
+`noctalia v5.8.0` on hugox; upstream manifest docs state supported
+plugin APIs 3 through 63 and the 5.8.0 release notes say "Plugin API
+version 63"; `plugin_api` is the oldest level required (cumulative).
+Scaffold default remains 3 (base-level capabilities only), now
+explicitly targetable and range-validated by Studio; generated
+scaffold lint-checked offline with the real binary at plugin_api 3
+and 42 (0 errors, 0 warnings; code never executed). Transactional
+apply (ADR-006) wraps theme/adapter exports and package
+install/uninstall with backup, rollback, undo, managed-path
+manifest and doctor. Verification on hugox: cargo test --workspace
+94/94 (was 80/80), clippy/fmt, npm test, svelte-check, frontend
+build and debug binary — see CHANGELOG. Still unverified: GUI of
+the new Undo/Doctor/plugin_api UI, live Noctalia palette/plugin
+behavior, real AI endpoint, release bundling.
+
+## Update 2026-12-23 (Milestone H): adapter 2.0, schema SDK, GUI redesign
+
+Implemented and verified on hugox (no GitHub writes — the owner
+decided uploads wait until Milestone M; no sudo; GUI not launched
+into any session): H1 Noctalia version assessment against the
+declared support range (exactly the tested 5.8.0, warning for
+untested versions, plugin-API range claimed only for 5.8.0);
+H2 schema-driven adapter options in the SDK (`options.rs`) with a
+generated form (search, changed-only, diff, try-before-save) and
+backend validation, Noctalia + example adapter schemas, options
+recorded in the export manifest; H3 provenance headers/include
+wrappers and rendered-config validation before plan/apply;
+H4 plugin release checklist (version sync plugin.toml/catalog.toml,
+thumbnail/README/translations, dependencies, review rules) in
+Plugin Studio. GUI redesign: shell themes itself from the active
+project tokens, topbar + section rail, rounded panels, one accent,
+large controls, split Midnight-reference vs draft preview.
+Verification: cargo test --workspace 112/112 (was 94/94), clippy,
+fmt, npm test 9/9, svelte-check, frontend build, Tauri debug build,
+binary copied to /tmp/scarlix-studio. Unverified: the redesigned
+GUI visually (owner test pending), live Noctalia palette/plugin,
+real AI endpoint, release bundle, licence.

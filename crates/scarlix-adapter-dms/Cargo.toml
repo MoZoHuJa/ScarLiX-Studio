@@ -1,0 +1,13 @@
+[package]
+name = "scarlix-adapter-dms"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "ScarLiX Studio DMS adapter: runtime and IPC descriptor; settings export unknown until the schema is verified"
+
+[dependencies]
+scarlix-core = { path = "../scarlix-core" }
+scarlix-adapter-sdk = { path = "../scarlix-adapter-sdk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

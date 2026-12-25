@@ -141,7 +141,64 @@ pub struct WidgetComponent {
     pub format: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
+    /// Color as a *token role* (Milestone M2), never a raw hex value:
+    /// the widget recolors with the theme. Must be a known role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_role: Option<String>,
 }
+
+/// Color roles a widget component may reference: the required theme
+/// roles plus the semantic extras themes commonly carry.
+pub const COLOR_ROLES: &[&str] = &[
+    "background",
+    "surface",
+    "surfaceElevated",
+    "primary",
+    "secondary",
+    "accent",
+    "text",
+    "textMuted",
+    "border",
+    "success",
+    "warning",
+    "danger",
+];
+
+/// Placement of a widget in the layer under the shell (Milestone M2).
+/// Declarative only: an adapter maps anchor/layer to its target, or
+/// reports `unknown`; nothing here executes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetLayer {
+    /// `top-left`, `top-right`, `bottom-left`, `bottom-right`, `center`.
+    pub anchor: String,
+    #[serde(default)]
+    pub offset_x: i64,
+    #[serde(default)]
+    pub offset_y: i64,
+    /// `background` (under windows) or `bottom` (above wallpaper,
+    /// under the shell panels). Never `top`/`overlay`: widgets must
+    /// not cover the shell or dialogs.
+    #[serde(default = "default_layer")]
+    pub layer: String,
+    /// Output name intent; `None` = every output. Machine-specific,
+    /// highlighted on import.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+}
+
+fn default_layer() -> String {
+    "bottom".to_string()
+}
+
+pub const WIDGET_ANCHORS: &[&str] = &[
+    "top-left",
+    "top-right",
+    "bottom-left",
+    "bottom-right",
+    "center",
+];
+pub const WIDGET_LAYERS: &[&str] = &["background", "bottom"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,6 +247,9 @@ pub struct WidgetDescriptor {
     pub settings: Vec<WidgetSetting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accessibility: Option<Accessibility>,
+    /// Layer-under-shell placement (Milestone M2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<WidgetLayer>,
     /// Target-specific generation hints, namespaced by adapter id.
     #[serde(default)]
     pub targets: BTreeMap<String, serde_json::Value>,
@@ -397,6 +457,14 @@ impl WidgetDescriptor {
                     ));
                 }
             }
+            if let Some(role) = &component.color_role {
+                if !COLOR_ROLES.contains(&role.as_str()) {
+                    errors.push(ValidationError::new(
+                        format!("{path}.colorRole"),
+                        format!("color must be a token role {COLOR_ROLES:?}, not {role:?}; raw hex values are not allowed"),
+                    ));
+                }
+            }
             if let Some(asset) = &component.asset {
                 if !is_safe_relative_path(asset) {
                     errors.push(ValidationError::new(
@@ -430,6 +498,28 @@ impl WidgetDescriptor {
             }
             if setting.label.trim().is_empty() {
                 errors.push(ValidationError::new(format!("{path}.label"), "required"));
+            }
+        }
+        if let Some(layer) = &self.layer {
+            if !WIDGET_ANCHORS.contains(&layer.anchor.as_str()) {
+                errors.push(ValidationError::new(
+                    "layer.anchor",
+                    format!("must be one of {WIDGET_ANCHORS:?}"),
+                ));
+            }
+            if !WIDGET_LAYERS.contains(&layer.layer.as_str()) {
+                errors.push(ValidationError::new(
+                    "layer.layer",
+                    "widgets live under the shell: only background or bottom",
+                ));
+            }
+            if !(-4096..=4096).contains(&layer.offset_x)
+                || !(-4096..=4096).contains(&layer.offset_y)
+            {
+                errors.push(ValidationError::new(
+                    "layer.offset",
+                    "offsets must be within ±4096 logical pixels",
+                ));
             }
         }
         if let Ok(raw) = serde_json::to_value(self) {

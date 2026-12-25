@@ -30,6 +30,18 @@ impl AdapterRegistry {
             .map(|a| a.as_ref())
     }
 
+    pub fn adapters(&self) -> Vec<&dyn DesktopAdapter> {
+        self.adapters.iter().map(|a| a.as_ref()).collect()
+    }
+
+    /// Verified shell-switching descriptors from all adapters (L1).
+    pub fn shell_descriptors(&self) -> Vec<scarlix_core::shell::ShellDescriptor> {
+        self.adapters
+            .iter()
+            .filter_map(|a| a.shell_descriptor())
+            .collect()
+    }
+
     pub fn len(&self) -> usize {
         self.adapters.len()
     }

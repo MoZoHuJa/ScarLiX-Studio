@@ -131,6 +131,45 @@ export interface ExportApplyReport {
   destDir: string;
   written: string[];
   unchanged: string[];
+  transactionId: string | null;
+  backupDir: string | null;
+}
+
+/** Result of undoing the last apply transaction in a destination. */
+export interface UndoReport {
+  destDir: string;
+  transactionId: string;
+  restored: string[];
+  removed: string[];
+}
+
+/** One doctor finding; status is one of
+ * ok | missing | modified | unmanaged | no-manifest. */
+export interface DoctorFinding {
+  path: string;
+  status: string;
+  detail: string;
+}
+
+export interface DoctorReport {
+  destDir: string;
+  healthy: boolean;
+  findings: DoctorFinding[];
+  lastTransactionId: string | null;
+}
+
+/** Noctalia plugin_api assessment; status is one of
+ * compatible | incompatible | unknown. plugin_api is the lowest
+ * plugin API level a plugin requires — not the shell version. */
+export interface PluginApiAssessment {
+  requiredApi: number;
+  scaffoldApi: number;
+  minSupportedApi: number;
+  maxSupportedApi: number;
+  testedNoctaliaVersion: string;
+  targetVersion: string | null;
+  status: string;
+  message: string;
 }
 
 /** Adapter manifest (guide section 7.2), from scarlix-adapter-sdk. */
@@ -175,7 +214,91 @@ export interface AdapterEnvironment {
   installed: boolean | null;
   version: string | null;
   versionTested: boolean;
+  /** tested | untested | not-installed | unknown (Milestone H1). */
+  supportStatus: string;
+  warning?: string;
   details: string[];
+}
+
+/** Schema-driven adapter options (Milestone H2). The adapter
+ * declares fields as data; Studio renders the form and the backend
+ * validates values against the same schema. */
+export type OptionKind =
+  | "boolean"
+  | "number"
+  | "integer"
+  | "text"
+  | "color"
+  | "choice";
+
+export interface OptionField {
+  path: string;
+  group: string;
+  label: string;
+  description: string;
+  kind: OptionKind;
+  default: unknown;
+  required: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  choices?: { value: string; label: string }[];
+  unit?: string;
+}
+
+export interface OptionSchema {
+  adapterId: string;
+  schemaVersion: string;
+  title: string;
+  fields: OptionField[];
+}
+
+export interface OptionDiff {
+  path: string;
+  label: string;
+  default: unknown;
+  value: unknown;
+}
+
+/** Try-before-save options preview from the backend. */
+export interface OptionsPreview {
+  valid: boolean;
+  errors: ValidationIssue[];
+  changed: OptionDiff[];
+  rendered: string;
+}
+
+/** Detected Noctalia version vs declared support (Milestone H1). */
+export interface VersionAssessment {
+  detectedVersion: string | null;
+  testedVersion: string;
+  supportedMinVersion: string;
+  supportedMaxVersion: string;
+  pluginApiMin: number | null;
+  pluginApiMax: number | null;
+  status: string;
+  warning: string | null;
+  message: string;
+}
+
+/** Plugin release checklist (Milestone H4). */
+export interface ReleaseChecklistInput {
+  pluginToml?: string | null;
+  catalogToml?: string | null;
+  files: string[];
+  entryTexts: Record<string, string>;
+}
+
+export interface ReleaseChecklist {
+  pluginId: string;
+  version: string;
+  ready: boolean;
+  items: {
+    id: string;
+    label: string;
+    status: "pass" | "warn" | "fail" | "unknown";
+    detail: string;
+  }[];
 }
 
 export interface CompatibilityReport {
@@ -211,6 +334,7 @@ export interface WidgetDescriptor {
       valueBinding?: string;
       format?: string;
       asset?: string;
+      colorRole?: string;
     }[];
   };
   settings?: {
@@ -221,6 +345,7 @@ export interface WidgetDescriptor {
     options?: string[];
   }[];
   accessibility?: { label?: string; description?: string };
+  layer?: { anchor: string; offsetX: number; offsetY: number; layer: string; output?: string };
   targets?: Record<string, unknown>;
   [key: string]: unknown;
 }
@@ -292,8 +417,8 @@ export interface ThemeProposal {
   rawExcerpt: string;
 }
 
-/** Package manifest (guide section 14.2). Signature metadata is
- * reported, not verified, by this version. */
+/** Package manifest (guide section 14.2; Milestone K adds the
+ * component lockfile and HMAC-SHA256 signing). */
 export interface PackageManifest {
   manifestVersion: string;
   format: string;
@@ -309,7 +434,21 @@ export interface PackageManifest {
   targets?: { adapterId: string; versionConstraint?: string }[];
   permissions?: string[];
   files: { path: string; sha256: string; size: number }[];
+  lockfile?: PackageLockfile;
   signature?: { algorithm: string; signer: string; value: string };
+}
+
+export interface SignatureStatus {
+  status: "unsigned" | "verified" | "failed" | "no-key" | "unsupported-algorithm";
+  algorithm: string | null;
+  signer: string | null;
+  detail: string;
+}
+
+export interface PackageExportOptions {
+  lockfile?: PackageLockfile | null;
+  signAs?: string | null;
+  signingKeyEnv?: string | null;
 }
 
 export interface PackageInspect {
@@ -319,6 +458,7 @@ export interface PackageInspect {
   manifest: PackageManifest;
   fileCount: number;
   totalSize: number;
+  signatureStatus: SignatureStatus;
   warnings: string[];
 }
 
@@ -327,6 +467,8 @@ export interface PackageExportReport {
   archiveSha256: string;
   archiveSize: number;
   manifest: PackageManifest;
+  /** What export sanitization removed/rewrote (Milestone I2). */
+  sanitization: SanitizationReport;
 }
 
 export interface InstallPlan {
@@ -351,6 +493,8 @@ export interface InstallReport {
   written: string[];
   unchanged: string[];
   recordPath: string;
+  transactionId: string | null;
+  backupDir: string | null;
 }
 
 export interface UninstallPlan {
@@ -373,4 +517,583 @@ export interface UninstallReport {
   deleted: string[];
   missing: string[];
   warnings: string[];
+  transactionId: string | null;
+  backupDir: string | null;
+}
+
+/** Capture / sanitization / catalog (Milestone I). */
+
+export interface CapturedAppearance {
+  source: string;
+  label: string;
+  variant: "dark" | "light" | "unknown";
+  colors: Record<string, string>;
+  unknownRoles?: string[];
+  notes?: string[];
+}
+
+export interface CaptureDiffEntry {
+  token: string;
+  profileValue: string | null;
+  capturedValue: string | null;
+  status: "same" | "changed" | "only-profile" | "only-captured";
+}
+
+export interface CaptureDiff {
+  source: string;
+  label: string;
+  variant: "dark" | "light" | "unknown";
+  entries: CaptureDiffEntry[];
+  changedCount: number;
+  unknownRoles: string[];
+  notes: string[];
+}
+
+export interface RedactionFinding {
+  path: string;
+  kind:
+    | "personal-path"
+    | "secret"
+    | "token"
+    | "autostart-command"
+    | "machine-id"
+    | "email";
+  action: "removed" | "replaced";
+}
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  detail: string;
+}
+
+export interface SanitizationReport {
+  findings: RedactionFinding[];
+  checklist: ChecklistItem[];
+}
+
+export interface SanitizationPreview {
+  cleaned: unknown;
+  report: SanitizationReport;
+}
+
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  version: string;
+  author: string | null;
+  license: string | null;
+  description: string | null;
+  dependencies: string[];
+  permissions: string[];
+  isDark: boolean | null;
+  dominantColor: string | null;
+  hueFamily: string | null;
+  palette: string[];
+  tokens: ThemeTokens | null;
+  sourceKind: "local-project" | "local-package" | "bundled-sample";
+  sourcePath: string | null;
+  trust: "own" | "local-unverified" | "unknown-author";
+  warnings: string[];
+}
+
+export interface CatalogScan {
+  entries: CatalogEntry[];
+  warnings: string[];
+}
+
+/** Theme Engine runtime + export formats (Milestone J). */
+
+export type ThemeVariant = "dark" | "light";
+
+export interface PaletteModeInfo {
+  id: string;
+  label: string;
+  variant: ThemeVariant;
+  description: string;
+}
+
+export interface OfflinePalette {
+  id: string;
+  name: string;
+  description: string;
+  seedColors: string[];
+}
+
+export interface PaletteCatalog {
+  modes: PaletteModeInfo[];
+  offlinePalettes: OfflinePalette[];
+  imageLimits: string;
+}
+
+export interface SeedColor {
+  hex: string;
+  share: number;
+}
+
+export interface ContrastCheck {
+  pair: string;
+  ratio: number;
+  passesAa: boolean;
+}
+
+export interface GeneratedPalette {
+  mode: string;
+  modeLabel: string;
+  variant: ThemeVariant;
+  source: string;
+  seedColors: SeedColor[];
+  tokens: ThemeTokens;
+  contrast: ContrastCheck[];
+  notes: string[];
+}
+
+export interface VariantPair {
+  dark: ThemeTokens;
+  light: ThemeTokens;
+  sourceVariant: ThemeVariant;
+}
+
+export interface ExportFormatInfo {
+  id: string;
+  label: string;
+  status: "supported" | "import-only" | "unknown";
+  description: string;
+  fileName?: string;
+}
+
+export interface ImportedTheme {
+  name: string | null;
+  variant: ThemeVariant | null;
+  tokens: ThemeTokens;
+  filledFromFallback: string[];
+  warnings: string[];
+}
+
+/** Package sources, lockfiles, trust (Milestone K). */
+
+export interface SourceDefinition {
+  id: string;
+  name: string;
+  kind: "git" | "local-directory";
+  location: string;
+  channel: "stable" | "rolling";
+  builtIn?: boolean;
+  description?: string | null;
+}
+
+export interface SourcePlugin {
+  id: string;
+  namespaceId: string;
+  name: string;
+  version: string | null;
+  author: string | null;
+  /** Per-plugin license; null = unknown, never defaulted. */
+  license: string | null;
+  description: string | null;
+  pluginApi: number | null;
+  tags: string[];
+  dependencies: string[];
+  path: string;
+  warnings: string[];
+}
+
+export interface SourceCatalog {
+  sourceId: string;
+  sourceName: string;
+  channel: string;
+  root: string;
+  commit: string | null;
+  branch: string | null;
+  readFrom: string;
+  plugins: SourcePlugin[];
+  warnings: string[];
+}
+
+export interface SourceRefreshReport {
+  sourceId: string;
+  root: string;
+  commit: string | null;
+  branch: string | null;
+  pluginCount: number;
+  networkUsed: boolean;
+  warnings: string[];
+}
+
+export interface LockComponent {
+  namespaceId: string;
+  kind: string;
+  version: string | null;
+  license: string | null;
+  sourceId: string;
+  sourceLocation: string;
+  commit: string;
+  path?: string;
+  dependencies?: string[];
+}
+
+export interface PackageLockfile {
+  format: string;
+  formatVersion: string;
+  channel: "stable" | "rolling";
+  components: LockComponent[];
+}
+
+export interface LockfileCheck {
+  channel: string;
+  catalogCommit: string | null;
+  entries: { namespaceId: string; status: string; detail: string }[];
+  warnings: string[];
+}
+
+export interface TrustAssessment {
+  hasCode: boolean;
+  sandboxAvailable: boolean;
+  recommended: string;
+  warnings: string[];
+}
+
+export interface ComponentInstallPlan {
+  sourceId: string;
+  sourceRoot: string;
+  commit: string | null;
+  channel: string;
+  plugin: SourcePlugin;
+  trustLevel: string;
+  installRoot: string;
+  installDir: string;
+  state: "installed" | "try";
+  files: {
+    path: string;
+    action: "create" | "replace" | "unchanged";
+    sha256: string;
+    size: number;
+    existingSha256?: string;
+  }[];
+  needsOverwriteApproval: boolean;
+  trust: TrustAssessment;
+  warnings?: string[];
+}
+
+export interface ComponentInstallReport {
+  installDir: string;
+  namespaceId: string;
+  state: string;
+  trustLevel: string;
+  written: string[];
+  unchanged: string[];
+  recordPath: string;
+  transactionId: string | null;
+  backupDir: string | null;
+  lockComponent: LockComponent;
+}
+
+export interface InstallDoctorReport {
+  installRoot: string;
+  healthy: boolean;
+  components: {
+    installDir: string;
+    kind: string;
+    id: string;
+    version: string;
+    trustLevel: string | null;
+    state: string | null;
+    files: { path: string; status: string }[];
+  }[];
+  unmanaged: string[];
+  warnings: string[];
+}
+
+export interface PreStudioRollbackPlan {
+  installRoot: string;
+  components: {
+    installDir: string;
+    kind: string;
+    id: string;
+    version: string;
+    files: { path: string; status: string }[];
+  }[];
+  needsModifiedApproval: boolean;
+  warnings?: string[];
+}
+
+export interface PreStudioRollbackReport {
+  installRoot: string;
+  removedComponents: string[];
+  deletedFiles: number;
+  warnings: string[];
+}
+
+// --- Shell switching / profiles (Milestone L) ---
+
+export interface ShellActionBinding {
+  action: string;
+  argv?: string[];
+  verified: boolean;
+  source: string;
+}
+
+export interface ShellDescriptor {
+  id: string;
+  name: string;
+  adapterId: string;
+  runtime: string;
+  startArgv: string[];
+  stop: { kind: string; argv?: string[]; reason?: string };
+  readiness: { kind: string; argv?: string[]; reason?: string };
+  actions: ShellActionBinding[];
+  compositors: string[];
+  notes: string;
+}
+
+export interface ShellListEntry {
+  descriptor: ShellDescriptor;
+  installed: boolean | null;
+  supportStatus: string;
+  warning: string | null;
+  recordedRunning: boolean;
+}
+
+export interface SwitchStep {
+  kind: string;
+  description: string;
+  argv: string[];
+  requiresConfirmation: boolean;
+}
+
+export interface SwitchPlan {
+  fromShellId: string | null;
+  toShellId: string;
+  steps: SwitchStep[];
+  warnings: string[];
+  blockers: string[];
+}
+
+export interface SwitchGuard {
+  dryRun: boolean;
+  confirmedStopCurrent: boolean;
+  acceptUnknownReadiness: boolean;
+}
+
+export interface SwitchReport {
+  outcome: string;
+  plan: SwitchPlan;
+  executed: string[];
+  notes: string[];
+  runningShellId?: string;
+  runningPid?: number;
+}
+
+export interface SupportMatrix {
+  adapterIds: string[];
+  rows: {
+    capabilityId: string;
+    cells: { adapterId: string; status: string; note?: string }[];
+  }[];
+}
+
+export interface ProfileSampleView {
+  bundleName: string;
+  composed: {
+    domains: Record<string, Record<string, unknown>>;
+    provenance: Record<string, { layerId: string; priority: number }>;
+    conflicts: unknown[];
+    contributingLayers: string[];
+  };
+  keybinds: {
+    effective: { chord: string; action: string; origin: string }[];
+    preservedUserChords: string[];
+    shadowedIncoming: { chord: string; action: string; origin: string }[];
+    duplicateUserChords: string[];
+  };
+}
+
+// --- Milestone M: modes, widget layer, AI agent, import, display ---
+
+export interface ModeEffects {
+  animations?: boolean;
+  gaps?: number;
+  notifications: "keep" | "suppress";
+  shell: "keep" | "minimal" | "hidden";
+}
+
+export interface ProcessAction {
+  label: string;
+  pid: number;
+  action: "freeze" | "stop";
+  confirmed: boolean;
+}
+
+export interface ModeProfile {
+  id: string;
+  name: string;
+  kind: "gaming" | "focus" | "presentation" | "custom";
+  description: string;
+  effects: ModeEffects;
+  processActions?: ProcessAction[];
+}
+
+export interface ModeStep {
+  id: string;
+  description: string;
+  kind: string;
+  binding: string;
+  requiresConfirmation: boolean;
+  pid?: number;
+}
+
+export interface ModePlan {
+  fromModeId?: string;
+  toModeId: string;
+  steps: ModeStep[];
+  teardownSteps: ModeStep[];
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface ModeGuard {
+  dryRun: boolean;
+  confirmedEnter: boolean;
+  confirmedStopPids: number[];
+}
+
+export interface ModeReport {
+  modeId: string;
+  dryRun: boolean;
+  executed: string[];
+  skippedUnknown: string[];
+  failures: string[];
+  activeModeId?: string;
+}
+
+export interface ModeListView {
+  modes: ModeProfile[];
+  activeModeId?: string;
+  overlayPath: string;
+  overlayIncludeLine: string;
+}
+
+export interface ModePlanView {
+  plan: ModePlan;
+  overlayKdl: string;
+}
+
+export interface WidgetTemplate {
+  id: string;
+  name: string;
+  description: string;
+  perfClass: string;
+  descriptor: WidgetDescriptor;
+}
+
+export interface RenderedComponent {
+  type: string;
+  label?: string;
+  text: string;
+  progress?: number;
+  colorRole?: string;
+  color?: string;
+}
+
+export interface RenderModel {
+  widgetId: string;
+  name: string;
+  layout: string;
+  anchor?: string;
+  layer?: string;
+  components: RenderedComponent[];
+  missingProviders: string[];
+  themeHash: string;
+}
+
+export interface AgentParameterBound {
+  name: string;
+  valueType: string;
+  required: boolean;
+  min?: number;
+  max?: number;
+  maxLength?: number;
+  description: string;
+}
+
+export interface AgentOperation {
+  id: string;
+  description: string;
+  parameters: AgentParameterBound[];
+  mutating: boolean;
+  requiresApproval: boolean;
+}
+
+export interface AgentInfo {
+  format: string;
+  formatVersion: string;
+  studioVersion: string;
+  operations: AgentOperation[];
+  safetyRules: string[];
+  exportFormats: string[];
+}
+
+export interface VerifiedProposal {
+  valid: boolean;
+  issues: ValidationIssue[];
+  diff: TokenDiff[];
+  proposalHash: string;
+  tokens?: ThemeTokens;
+}
+
+export interface ImportReport {
+  format: string;
+  formatEvidence: string[];
+  fileCount: number;
+  appearanceFiles: string[];
+  excludedFiles: string[];
+  license: { status: string; spdx?: string; file?: string; note: string };
+  highlights: { file: string; kind: string; excerpt: string }[];
+  tokens?: ThemeTokens;
+  extractedRoles: string[];
+  warnings: string[];
+}
+
+export interface DisplayMode {
+  width: number;
+  height: number;
+  refreshMhz: number;
+}
+
+export interface OutputConfig {
+  name: string;
+  label?: string;
+  enabled: boolean;
+  mode: DisplayMode;
+  availableModes?: DisplayMode[];
+  scaleMilli: number;
+  transform: string;
+  x: number;
+  y: number;
+  vrr: "off" | "on" | "on-demand";
+  vrrSupported?: boolean;
+}
+
+export interface DisplayProfile {
+  id: string;
+  name: string;
+  outputs: OutputConfig[];
+}
+
+export interface DisplayChange {
+  output: string;
+  field: string;
+  from: string;
+  to: string;
+  risky: boolean;
+}
+
+export interface DisplayPlanView {
+  valid: boolean;
+  issues: ValidationIssue[];
+  changes: DisplayChange[];
+  needsAutoRevert: boolean;
+  kdl: string;
+  applyArgv: string[][];
+  featureStatus: [string, string, string][];
 }

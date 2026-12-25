@@ -81,3 +81,28 @@ nothing.
   server; no real cloud calls are made in development or CI. A real
   endpoint (local server or cloud account) is unverified until the
   owner tries it.
+
+## Agent interface (Milestone M3)
+
+`crates/scarlix-core/src/ai_agent.rs` adds a machine-readable
+discovery document and a fixed pipeline over the provider
+abstraction above:
+
+- **`agent-info`** (`ai_agent_info` command): operations
+  (`theme.propose`, `theme.verify`, `theme.applyApproved`,
+  `theme.export`), parameter bounds (brief ≤ 8 KiB, temperature
+  0–1, maxTokens 256–2048, …), safety rules and validated export
+  formats. `ai_agent_validate` refuses unknown operations,
+  unknown parameters and out-of-bound values.
+- **Verify**: candidate tokens pass the normal validator plus a
+  text-on-background contrast floor of 4.5; below it the proposal
+  is rejected however it was produced.
+- **Diff**: per-token diff against the current theme, shown before
+  any approval.
+- **Approval**: bound to the exact proposal content hash. A
+  changed proposal needs new approval; the core refuses a
+  mismatched hash.
+- **Apply**: returns the approved tokens to the normal project
+  save flow. The agent module never writes files and never calls
+  a provider; generation stays behind the consent gate, keys stay
+  environment-only, and tests use mock providers only.

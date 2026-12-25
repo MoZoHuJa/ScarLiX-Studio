@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 use crate::project::ProjectManifest;
 use crate::storage::{atomic_write, resolve_inside, ProjectError, DEFAULT_THEME_PATH};
 use crate::theme::{ThemeTokens, REQUIRED_COLORS};
+use crate::transaction::{Transaction, TransactionEntry};
 
 pub const EXPORT_MANIFEST_FILE: &str = "scarlix-export.json";
 pub const EXPORT_FORMAT: &str = "scarlix.theme-export";
@@ -277,6 +278,10 @@ pub struct ExportApplyReport {
     pub dest_dir: String,
     pub written: Vec<String>,
     pub unchanged: Vec<String>,
+    /// Transaction that backed up replaced files (Milestone G);
+    /// `None` when nothing was written.
+    pub transaction_id: Option<String>,
+    pub backup_dir: Option<String>,
 }
 
 fn flatten_tokens(tokens: &ThemeTokens) -> Vec<(String, String)> {
@@ -301,6 +306,11 @@ fn flatten_tokens(tokens: &ThemeTokens) -> Vec<(String, String)> {
 
 /// Per-token diff between two token sets (also used for AI proposal
 /// review in `crate::ai`).
+/// Public diff for the AI verify step (Milestone M3).
+pub fn diff_tokens_pub(old: &ThemeTokens, new: &ThemeTokens) -> Vec<TokenDiff> {
+    diff_tokens(old, new)
+}
+
 pub(crate) fn diff_tokens(old: &ThemeTokens, new: &ThemeTokens) -> Vec<TokenDiff> {
     let old_flat = flatten_tokens(old);
     let new_flat = flatten_tokens(new);
@@ -370,7 +380,23 @@ pub fn adapter_export_manifest_json(
     adapter_version: &str,
     files: &[(&str, &str)],
 ) -> String {
-    let value = serde_json::json!({
+    adapter_export_manifest_json_ext(manifest, adapter_id, adapter_version, files, None, None)
+}
+
+/// [`adapter_export_manifest_json`] with Milestone H3 provenance and
+/// the schema-driven options the export was rendered with. JSON
+/// targets cannot carry a comment header, so this sidecar manifest
+/// is where their provenance lives. Both extras are deterministic
+/// values supplied by the adapter; no timestamps, no absolute paths.
+pub fn adapter_export_manifest_json_ext(
+    manifest: &ProjectManifest,
+    adapter_id: &str,
+    adapter_version: &str,
+    files: &[(&str, &str)],
+    provenance: Option<serde_json::Value>,
+    options: Option<serde_json::Value>,
+) -> String {
+    let mut value = serde_json::json!({
         "format": EXPORT_FORMAT,
         "formatVersion": EXPORT_FORMAT_VERSION,
         "adapter": { "id": adapter_id, "version": adapter_version },
@@ -384,6 +410,12 @@ pub fn adapter_export_manifest_json(
             serde_json::json!({ "path": path, "sha256": hash })
         }).collect::<Vec<_>>(),
     });
+    if let Some(provenance) = provenance {
+        value["provenance"] = provenance;
+    }
+    if let Some(options) = options {
+        value["options"] = options;
+    }
     let mut text = serde_json::to_string_pretty(&value).expect("export manifest serializes");
     text.push('\n');
     text
@@ -539,6 +571,18 @@ pub fn apply_export_plan(
     approve_overwrite: bool,
     validate_file: &dyn Fn(&ExportFilePlan) -> Result<(), ProjectError>,
 ) -> Result<ExportApplyReport, ProjectError> {
+    apply_export_plan_with_hook(plan, approve_overwrite, validate_file, &|_| Ok(()))
+}
+
+/// [`apply_export_plan`] with a hook invoked after each file write.
+/// The hook exists so tests can inject a mid-apply failure and prove
+/// rollback; production callers use [`apply_export_plan`].
+pub fn apply_export_plan_with_hook(
+    plan: &ExportPlan,
+    approve_overwrite: bool,
+    validate_file: &dyn Fn(&ExportFilePlan) -> Result<(), ProjectError>,
+    after_write: &dyn Fn(&str) -> Result<(), ProjectError>,
+) -> Result<ExportApplyReport, ProjectError> {
     let dest_dir = PathBuf::from(&plan.dest_dir);
     if plan.files.is_empty() {
         return Err(ProjectError::new(
@@ -598,34 +642,84 @@ pub fn apply_export_plan(
         ProjectError::new("IO_ERROR", format!("creating {}: {e}", dest_dir.display()))
     })?;
 
+    // Milestone G: the whole apply is one transaction. Replaced
+    // files are backed up before the first write; any failure rolls
+    // the destination back to its pre-apply state, and a committed
+    // transaction can be undone later.
+    let changed: Vec<&ExportFilePlan> = plan
+        .files
+        .iter()
+        .filter(|f| f.action != "unchanged")
+        .collect();
+    let transaction = if changed.is_empty() {
+        None
+    } else {
+        let entries = changed
+            .iter()
+            .map(|f| TransactionEntry {
+                path: f.relative_path.clone(),
+                existed_before: f.existing_hash.is_some(),
+                before_hash: f.existing_hash.clone(),
+                after_hash: Some(f.content_hash.clone()),
+            })
+            .collect();
+        Some(Transaction::begin(
+            &dest_dir,
+            &format!("export:{}", plan.adapter_id),
+            entries,
+        )?)
+    };
+
+    let write_all = |written: &mut Vec<String>, unchanged: &mut Vec<String>| {
+        // Tokens first, export manifest last: the manifest on disk then
+        // always describes a complete export.
+        let mut ordered: Vec<&ExportFilePlan> = plan.files.iter().collect();
+        ordered.sort_by_key(|f| f.relative_path == EXPORT_MANIFEST_FILE);
+        for file in ordered {
+            if file.action == "unchanged" {
+                unchanged.push(file.relative_path.clone());
+                continue;
+            }
+            let dest = resolve_inside(&dest_dir, &file.relative_path)?;
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    ProjectError::new("IO_ERROR", format!("creating {}: {e}", parent.display()))
+                })?;
+                // Re-resolve after creating parents (symlink safety, as in storage).
+                let dest = resolve_inside(&dest_dir, &file.relative_path)?;
+                atomic_write(&dest, &file.content)?;
+            } else {
+                atomic_write(&dest, &file.content)?;
+            }
+            written.push(file.relative_path.clone());
+            after_write(&file.relative_path)?;
+        }
+        Ok::<(), ProjectError>(())
+    };
     let mut written = Vec::new();
     let mut unchanged = Vec::new();
-    // Tokens first, export manifest last: the manifest on disk then
-    // always describes a complete export.
-    let mut ordered: Vec<&ExportFilePlan> = plan.files.iter().collect();
-    ordered.sort_by_key(|f| f.relative_path == EXPORT_MANIFEST_FILE);
-    for file in ordered {
-        if file.action == "unchanged" {
-            unchanged.push(file.relative_path.clone());
-            continue;
+    if let Err(error) = write_all(&mut written, &mut unchanged) {
+        if let Some(tx) = &transaction {
+            let _ = tx.rollback();
         }
-        let dest = resolve_inside(&dest_dir, &file.relative_path)?;
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| {
-                ProjectError::new("IO_ERROR", format!("creating {}: {e}", parent.display()))
-            })?;
-            // Re-resolve after creating parents (symlink safety, as in storage).
-            let dest = resolve_inside(&dest_dir, &file.relative_path)?;
-            atomic_write(&dest, &file.content)?;
-        } else {
-            atomic_write(&dest, &file.content)?;
-        }
-        written.push(file.relative_path.clone());
+        return Err(error);
     }
+    let (transaction_id, backup_dir) = match &transaction {
+        Some(tx) => {
+            tx.commit()?;
+            (
+                Some(tx.id.clone()),
+                Some(tx.backup_dir.display().to_string()),
+            )
+        }
+        None => (None, None),
+    };
     Ok(ExportApplyReport {
         dest_dir: plan.dest_dir.clone(),
         written,
         unchanged,
+        transaction_id,
+        backup_dir,
     })
 }
 
@@ -818,6 +912,41 @@ mod tests {
             "EXPORT_PLAN_INVALID"
         );
         assert!(!tmp.path().join("escape.json").exists());
+    }
+
+    #[test]
+    fn transactional_apply_undo_and_rollback() {
+        let tmp = TempDir::new("tx");
+        let dest = tmp.path().join("export");
+        // First apply creates files inside a transaction.
+        let plan = plan_export(&manifest(), &tokens(), &dest).unwrap();
+        let report = apply_export(&plan, false).unwrap();
+        assert_eq!(report.transaction_id.as_deref(), Some("tx-0001"));
+        assert!(dest
+            .join(crate::transaction::MANAGED_MANIFEST_FILE)
+            .is_file());
+        assert!(crate::transaction::doctor(&dest).healthy);
+
+        // Second apply replaces tokens; undo restores the first state.
+        let mut changed = tokens();
+        changed.colors.insert("primary".into(), "#000000".into());
+        let plan2 = plan_export(&manifest(), &changed, &dest).unwrap();
+        let report2 = apply_export(&plan2, true).unwrap();
+        assert_eq!(report2.transaction_id.as_deref(), Some("tx-0002"));
+        let undo = crate::transaction::undo_last_transaction(&dest).unwrap();
+        assert_eq!(undo.transaction_id, "tx-0002");
+        let restored = fs::read_to_string(dest.join(DEFAULT_THEME_PATH)).unwrap();
+        assert_eq!(restored, canonical_tokens_json(&tokens()));
+
+        // Mid-apply failure rolls back already-written files.
+        let plan3 = plan_export(&manifest(), &changed, &dest).unwrap();
+        let err = apply_export_plan_with_hook(&plan3, true, &|_| Ok(()), &|_| {
+            Err(ProjectError::new("IO_ERROR", "injected failure"))
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "IO_ERROR");
+        let after = fs::read_to_string(dest.join(DEFAULT_THEME_PATH)).unwrap();
+        assert_eq!(after, canonical_tokens_json(&tokens()));
     }
 
     #[test]

@@ -2,6 +2,7 @@
   import {
     adapterApplyExport,
     adapterList,
+    adapterOptionsSchema,
     adapterPlanExport,
     themeApplyExport,
     themePlanExport,
@@ -10,20 +11,32 @@
   import type {
     AdapterManifest,
     CommandError,
+    ExportApplyReport,
     ExportPlan,
+    OptionSchema,
     ProjectManifest,
     ThemeTokens,
     TokenMetadata,
     ValidationIssue,
   } from "./types";
+  import ApplyTransaction from "./ApplyTransaction.svelte";
+  import SchemaOptions from "./SchemaOptions.svelte";
 
   interface Props {
     tokens: ThemeTokens;
     metadata: TokenMetadata[];
     manifest: ProjectManifest;
     inDesktopShell: boolean;
+    /** Reference tokens for the split comparison (Midnight sample). */
+    referenceTokens?: ThemeTokens | null;
   }
-  let { tokens = $bindable(), metadata, manifest, inDesktopShell }: Props = $props();
+  let {
+    tokens = $bindable(),
+    metadata,
+    manifest,
+    inDesktopShell,
+    referenceTokens = null,
+  }: Props = $props();
 
   let issues = $state<ValidationIssue[]>([]);
   let validationError = $state("");
@@ -37,9 +50,25 @@
   let exportBusy = $state(false);
   let exportError = $state("");
   let exportNotice = $state("");
+  // Last successful apply, for undo/doctor (Milestone G).
+  let lastApply = $state<ExportApplyReport | null>(null);
   // Export target: "universal" or an adapter id (Milestone D).
   let exportTarget = $state("universal");
   let adapters = $state<AdapterManifest[]>([]);
+  // Schema-driven export options for the selected adapter (H2).
+  let optionSchema = $state<OptionSchema | null>(null);
+  let optionValues = $state<Record<string, unknown>>({});
+  $effect(() => {
+    const target = exportTarget;
+    optionSchema = null;
+    optionValues = {};
+    if (!inDesktopShell || target === "universal") return;
+    adapterOptionsSchema(target)
+      .then((schema) => {
+        if (exportTarget === target) optionSchema = schema;
+      })
+      .catch(() => (optionSchema = null));
+  });
   $effect(() => {
     if (!inDesktopShell || adapters.length > 0) return;
     adapterList()
@@ -53,7 +82,8 @@
   );
   const planStale = $derived(
     plan !== null &&
-      planSnapshot !== JSON.stringify({ manifest, tokens, destPath, exportTarget }),
+      planSnapshot !==
+      JSON.stringify({ manifest, tokens, destPath, exportTarget, optionValues }),
   );
 
   function errorMessage(e: unknown): string {
@@ -126,28 +156,32 @@
     return () => clearTimeout(validationTimer);
   });
 
-  const previewStyle = $derived(
-    [
-      `--preview-background: ${tokens.colors.background ?? "#10131c"}`,
-      `--preview-surface: ${tokens.colors.surface ?? "#191e2b"}`,
-      `--preview-surface-elevated: ${tokens.colors.surfaceElevated ?? "#242b3b"}`,
-      `--preview-primary: ${tokens.colors.primary ?? "#9b87ff"}`,
-      `--preview-secondary: ${tokens.colors.secondary ?? "#59d6d1"}`,
-      `--preview-accent: ${tokens.colors.accent ?? "#f0b66a"}`,
-      `--preview-text: ${tokens.colors.text ?? "#f1f1f8"}`,
-      `--preview-text-muted: ${tokens.colors.textMuted ?? "#a7aec0"}`,
-      `--preview-border: ${tokens.colors.border ?? "#343c50"}`,
-      `--preview-success: ${tokens.colors.success ?? "#63c995"}`,
-      `--preview-warning: ${tokens.colors.warning ?? "#e8b75a"}`,
-      `--preview-danger: ${tokens.colors.danger ?? "#e47783"}`,
-      `--preview-radius: ${tokens.shape?.radiusMedium ?? 10}px`,
-      `--preview-radius-small: ${tokens.shape?.radiusSmall ?? 6}px`,
-      `--preview-border-width: ${tokens.shape?.borderWidth ?? 1}px`,
-      `--preview-spacing: ${tokens.spacing?.md ?? 12}px`,
-      `--preview-font-size: ${tokens.typography?.sizeBase ?? 14}px`,
-      `--preview-font-family: ${tokens.typography?.family ?? "sans-serif"}`,
-      `--preview-panel-opacity: ${tokens.effects?.panelOpacity ?? 1}`,
-    ].join("; "),
+  function previewStyleFor(t: ThemeTokens): string {
+    return [
+      `--preview-background: ${t.colors.background ?? "#10131c"}`, 
+      `--preview-surface: ${t.colors.surface ?? "#191e2b"}`,
+      `--preview-surface-elevated: ${t.colors.surfaceElevated ?? "#242b3b"}`,
+      `--preview-primary: ${t.colors.primary ?? "#9b87ff"}`,
+      `--preview-secondary: ${t.colors.secondary ?? "#59d6d1"}`,
+      `--preview-accent: ${t.colors.accent ?? "#f0b66a"}`,
+      `--preview-text: ${t.colors.text ?? "#f1f1f8"}`,
+      `--preview-text-muted: ${t.colors.textMuted ?? "#a7aec0"}`,
+      `--preview-border: ${t.colors.border ?? "#343c50"}`,
+      `--preview-success: ${t.colors.success ?? "#63c995"}`,
+      `--preview-warning: ${t.colors.warning ?? "#e8b75a"}`,
+      `--preview-danger: ${t.colors.danger ?? "#e47783"}`,
+      `--preview-radius: ${t.shape?.radiusMedium ?? 10}px`,
+      `--preview-radius-small: ${t.shape?.radiusSmall ?? 6}px`,
+      `--preview-border-width: ${t.shape?.borderWidth ?? 1}px`,
+      `--preview-spacing: ${t.spacing?.md ?? 12}px`,
+      `--preview-font-size: ${t.typography?.sizeBase ?? 14}px`,
+      `--preview-font-family: ${t.typography?.family ?? "sans-serif"}`,
+      `--preview-panel-opacity: ${t.effects?.panelOpacity ?? 1}`,
+    ].join("; ");
+  }
+  const previewStyle = $derived(previewStyleFor(tokens));
+  const referenceStyle = $derived(
+    referenceTokens ? previewStyleFor(referenceTokens) : previewStyle,
   );
 
   async function planExport() {
@@ -164,8 +198,15 @@
               manifest,
               tokens,
               destPath.trim(),
+              optionValues,
             );
-      planSnapshot = JSON.stringify({ manifest, tokens, destPath, exportTarget });
+      planSnapshot = JSON.stringify({
+        manifest,
+        tokens,
+        destPath,
+        exportTarget,
+        optionValues,
+      });
     } catch (e) {
       plan = null;
       exportError = errorMessage(e);
@@ -192,7 +233,11 @@
         (report.unchanged.length
           ? `; unchanged ${report.unchanged.join(", ")}`
           : "") +
+        (report.transactionId
+          ? `; transaction ${report.transactionId}`
+          : "") +
         ".";
+      lastApply = report;
       plan = null;
       approveOverwrite = false;
     } catch (e) {
@@ -285,29 +330,49 @@
 
   <h3>Preview (approximation)</h3>
   <p>
-    A mock panel rendered with the current tokens. This is a token
-    preview only — not proof of how any target shell will render.
+    Split comparison: the Midnight reference on the left, your current
+    draft on the right — same mock panel, two palettes. This is a token
+    preview only, not proof of how any target shell will render.
   </p>
-  <div class="preview" style={previewStyle} aria-label="Theme token preview">
-    <div class="preview-panel">
-      <span class="preview-dot preview-dot-primary"></span>
-      <span class="preview-panel-title">Panel</span>
-      <span class="preview-muted">12:00</span>
-    </div>
-    <div class="preview-card">
-      <p class="preview-card-title">Card title</p>
-      <p class="preview-muted">Muted text on an elevated surface.</p>
-      <div class="preview-buttons">
-        <button type="button" class="preview-btn preview-btn-primary">Primary</button>
-        <button type="button" class="preview-btn preview-btn-secondary">Secondary</button>
-        <button type="button" class="preview-btn preview-btn-accent">Accent</button>
+  {#snippet mockPanel(style: string, label: string)}
+    <div class="preview" style={style} aria-label="{label} theme token preview">
+      <div class="preview-panel">
+        <span class="preview-dot preview-dot-primary"></span>
+        <span class="preview-panel-title">Panel</span>
+        <span class="preview-muted">12:00</span>
       </div>
-      <p class="preview-status">
-        <span class="preview-success">Success</span>
-        <span class="preview-warning">Warning</span>
-        <span class="preview-danger">Danger</span>
-      </p>
+      <div class="preview-card">
+        <p class="preview-card-title">Card title</p>
+        <p class="preview-muted">Muted text on an elevated surface.</p>
+        <div class="preview-buttons">
+          <button type="button" class="preview-btn preview-btn-primary">Primary</button>
+          <button type="button" class="preview-btn preview-btn-secondary">Secondary</button>
+          <button type="button" class="preview-btn preview-btn-accent">Accent</button>
+        </div>
+        <p class="preview-status">
+          <span class="preview-success">Success</span>
+          <span class="preview-warning">Warning</span>
+          <span class="preview-danger">Danger</span>
+        </p>
+      </div>
+      <div class="preview-swatches" aria-hidden="true">
+        <span style="background: var(--preview-primary)"></span>
+        <span style="background: var(--preview-secondary)"></span>
+        <span style="background: var(--preview-accent)"></span>
+        <span style="background: var(--preview-surface-elevated)"></span>
+        <span style="background: var(--preview-border)"></span>
+      </div>
     </div>
+  {/snippet}
+  <div class="split-preview">
+    <figure class="split-side">
+      <figcaption>Reference — Midnight</figcaption>
+      {@render mockPanel(referenceStyle, "Reference")}
+    </figure>
+    <figure class="split-side">
+      <figcaption>Your draft</figcaption>
+      {@render mockPanel(previewStyle, "Draft")}
+    </figure>
   </div>
 
   <h3>Export theme</h3>
@@ -324,6 +389,14 @@
   {#if exportNotice}
     <p class="status-ok" aria-live="polite">{exportNotice}</p>
   {/if}
+  {#if lastApply}
+    <ApplyTransaction
+      destDir={lastApply.destDir}
+      transactionId={lastApply.transactionId}
+      backupDir={lastApply.backupDir}
+      {inDesktopShell}
+    />
+  {/if}
   <form
     onsubmit={(e) => {
       e.preventDefault();
@@ -339,6 +412,16 @@
         {/each}
       </select>
     </label>
+    {#if optionSchema}
+      <div class="export-options">
+        <h4>{optionSchema.title}</h4>
+        <SchemaOptions
+          schema={optionSchema}
+          bind:values={optionValues}
+          {inDesktopShell}
+        />
+      </div>
+    {/if}
     <label>
       Export directory
       <input
@@ -390,6 +473,7 @@
     {/if}
     <button
       type="button"
+      class="btn-apply"
       disabled={exportBusy || planStale || (needsApproval && !approveOverwrite)}
       onclick={() => void applyExport()}
     >

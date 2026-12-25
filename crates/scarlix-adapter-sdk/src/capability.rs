@@ -9,6 +9,7 @@ use crate::compatibility::CompatibilityStatus;
 /// for identifiers from this list (contract tests enforce it).
 pub const KNOWN_CAPABILITIES: &[&str] = &[
     "theme.colors",
+    "theme.variant",
     "theme.typography",
     "theme.spacing",
     "theme.opacity",

@@ -23,9 +23,13 @@
 //! - install writes only inside `<root>/<package-id>/<version>` in a
 //!   user directory, atomically per file, and records exactly which
 //!   files it installed; uninstall deletes only recorded files;
-//! - `signature` metadata may be present in a manifest but is NOT
-//!   verified by this version; inspection says so in a warning rather
-//!   than pretending a trust check happened.
+//! - `signature` metadata (Milestone K3): HMAC-SHA256 signatures
+//!   produced by Studio are verified when the shared key is present
+//!   in the environment; other algorithms (e.g. Ed25519, for which
+//!   no dependency is bundled) are reported as unverified, never
+//!   claimed checked. A failed verification blocks install.
+//! - the manifest may carry a lockfile (Milestone K2) pinning exact
+//!   source commits of its components under `author.name` ids.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -35,8 +39,16 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::package_source::PackageLockfile;
+use crate::package_trust::{
+    sign_manifest, signing_key_from_env, verify_manifest_signature, SignatureStatus,
+    DEFAULT_SIGNING_KEY_ENV,
+};
 use crate::permissions::is_known_permission;
+use crate::sanitize::{sanitize_text, sanitize_value, RedactionFinding, SanitizationReport};
 use crate::storage::{atomic_write_bytes, open_project, resolve_inside, ProjectError};
+use crate::theme::ThemeTokens;
+use crate::transaction::{Transaction, TransactionEntry};
 use crate::validate::{is_reverse_id, is_safe_relative_path, is_semver, ValidationError};
 
 pub const PACKAGE_MANIFEST_FILE: &str = "scarlix-package.json";
@@ -67,8 +79,9 @@ pub struct PackageFileEntry {
     pub size: u64,
 }
 
-/// Optional signature metadata. Present for forward compatibility;
-/// this version does not verify signatures and says so on inspect.
+/// Optional signature metadata. Studio signs/verifies
+/// `hmac-sha256` itself (Milestone K3, see `package_trust`); other
+/// algorithms are reported as unverified on inspect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureMetadata {
@@ -98,6 +111,9 @@ pub struct PackageManifest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<String>,
     pub files: Vec<PackageFileEntry>,
+    /// Component lockfile pinning exact source commits (K2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lockfile: Option<PackageLockfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<SignatureMetadata>,
 }
@@ -195,6 +211,11 @@ impl PackageManifest {
                 );
             }
         }
+        if let Some(lockfile) = &self.lockfile {
+            for issue in lockfile.validate() {
+                err(&issue.path.clone(), issue.message);
+            }
+        }
         if let Some(signature) = &self.signature {
             if signature.algorithm.trim().is_empty()
                 || signature.signer.trim().is_empty()
@@ -226,7 +247,28 @@ pub struct PackageInspect {
     pub manifest: PackageManifest,
     pub file_count: usize,
     pub total_size: u64,
+    /// Signature verification outcome (K3): unsigned / verified /
+    /// failed / no-key / unsupported-algorithm, with an honest
+    /// explanation of what it proves.
+    pub signature_status: SignatureStatus,
     pub warnings: Vec<String>,
+}
+
+/// Optional export extras (Milestone K2/K3): embed a component
+/// lockfile and/or HMAC-sign the manifest. The signing key is read
+/// from the named environment variable at export time and is never
+/// stored in the project, the package or any log.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageExportOptions {
+    #[serde(default)]
+    pub lockfile: Option<PackageLockfile>,
+    /// Signer label recorded in the signature metadata.
+    #[serde(default)]
+    pub sign_as: Option<String>,
+    /// Environment variable holding the shared signing key.
+    #[serde(default)]
+    pub signing_key_env: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -236,6 +278,9 @@ pub struct PackageExportReport {
     pub archive_sha256: String,
     pub archive_size: u64,
     pub manifest: PackageManifest,
+    /// What export sanitization removed/rewrote (Milestone I2),
+    /// plus the not-tracked checklist shown to the user.
+    pub sanitization: SanitizationReport,
 }
 
 struct PackageData {
@@ -384,6 +429,49 @@ fn append_entry<W: Write>(
         .map_err(|e| ProjectError::new("IO_ERROR", format!("archiving {path}: {e}")))
 }
 
+/// Milestone I2: sanitize every text payload file before it is
+/// checksummed and archived. JSON files are sanitized structurally
+/// (secret/command keys dropped, paths shortened, tokens masked);
+/// other UTF-8 text gets the string-level pass. Binary payloads
+/// (images) pass through untouched — the checklist says so honestly
+/// instead of pretending to scan them.
+fn sanitize_payload(
+    payload: BTreeMap<String, Vec<u8>>,
+) -> (BTreeMap<String, Vec<u8>>, Vec<RedactionFinding>) {
+    let mut findings = Vec::new();
+    let mut out = BTreeMap::new();
+    for (path, bytes) in payload {
+        let cleaned = if path.ends_with(".json") {
+            match std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+            {
+                Some(value) => {
+                    let (cleaned, mut found) = sanitize_value(&value, &path);
+                    if found.is_empty() {
+                        bytes // untouched: keep the author's exact bytes
+                    } else {
+                        findings.append(&mut found);
+                        let mut text = serde_json::to_string_pretty(&cleaned)
+                            .expect("sanitized JSON serializes");
+                        text.push('\n');
+                        text.into_bytes()
+                    }
+                }
+                None => bytes,
+            }
+        } else if let Ok(text) = std::str::from_utf8(&bytes) {
+            let (cleaned, mut found) = sanitize_text(text, &path);
+            findings.append(&mut found);
+            cleaned.into_bytes()
+        } else {
+            bytes
+        };
+        out.insert(path, cleaned);
+    }
+    (out, findings)
+}
+
 /// Export the project in `project_dir` as a deterministic package
 /// archive at `dest_file`. Refuses to overwrite without approval and
 /// refuses a destination inside the project itself.
@@ -392,6 +480,24 @@ pub fn export_project_package(
     dest_file: &Path,
     permissions: &[String],
     approve_overwrite: bool,
+) -> Result<PackageExportReport, ProjectError> {
+    export_project_package_with_options(
+        project_dir,
+        dest_file,
+        permissions,
+        approve_overwrite,
+        &PackageExportOptions::default(),
+    )
+}
+
+/// Export with a component lockfile embedded in the manifest and/or
+/// an HMAC-SHA256 signature over the canonical manifest (K2/K3).
+pub fn export_project_package_with_options(
+    project_dir: &Path,
+    dest_file: &Path,
+    permissions: &[String],
+    approve_overwrite: bool,
+    options: &PackageExportOptions,
 ) -> Result<PackageExportReport, ProjectError> {
     let data = open_project(project_dir)?;
     let meta = &data.manifest.project;
@@ -431,6 +537,7 @@ pub fn export_project_package(
     }
 
     let payload = collect_payload(project_dir)?;
+    let (payload, findings) = sanitize_payload(payload);
     let files: Vec<PackageFileEntry> = payload
         .iter()
         .map(|(path, bytes)| PackageFileEntry {
@@ -444,7 +551,7 @@ pub fn export_project_package(
         .first()
         .map(|a| a.name.clone())
         .unwrap_or_else(|| "unknown".to_string());
-    let manifest = PackageManifest {
+    let mut manifest = PackageManifest {
         manifest_version: PACKAGE_MANIFEST_VERSION.into(),
         format: PACKAGE_FORMAT.into(),
         id: meta.id.clone(),
@@ -467,8 +574,17 @@ pub fn export_project_package(
             .collect(),
         permissions: permissions.to_vec(),
         files,
+        lockfile: options.lockfile.clone(),
         signature: None,
     };
+    if let Some(signer) = &options.sign_as {
+        let env_name = options
+            .signing_key_env
+            .as_deref()
+            .unwrap_or(DEFAULT_SIGNING_KEY_ENV);
+        let key = signing_key_from_env(env_name)?;
+        sign_manifest(&mut manifest, signer, &key)?;
+    }
     let issues = manifest.validate();
     if !issues.is_empty() {
         return Err(ProjectError {
@@ -491,6 +607,7 @@ pub fn export_project_package(
         archive_sha256: sha256_hex(&archive),
         archive_size: archive.len() as u64,
         manifest,
+        sanitization: SanitizationReport::new(findings),
     })
 }
 
@@ -649,12 +766,19 @@ fn read_package(archive_path: &Path) -> Result<PackageData, ProjectError> {
     }
 
     let mut warnings = Vec::new();
-    if manifest.signature.is_some() {
-        warnings.push(
-            "package carries signature metadata, but this version does not verify signatures; \
-             treat the publisher as unverified"
-                .into(),
-        );
+    // K3: verify HMAC signatures when the shared key is in the
+    // environment; report every other state honestly.
+    let verify_key = signing_key_from_env(DEFAULT_SIGNING_KEY_ENV).ok();
+    let signature_status = verify_manifest_signature(&manifest, verify_key.as_deref());
+    if signature_status.status != "unsigned" {
+        warnings.push(signature_status.detail.clone());
+    }
+    if let Some(lockfile) = &manifest.lockfile {
+        warnings.push(format!(
+            "package carries a {}-channel lockfile pinning {} component(s) to exact source commits",
+            lockfile.channel,
+            lockfile.components.len()
+        ));
     }
     if !manifest.permissions.is_empty() {
         warnings.push(format!(
@@ -669,6 +793,7 @@ fn read_package(archive_path: &Path) -> Result<PackageData, ProjectError> {
         file_count: manifest.files.len(),
         total_size: manifest.files.iter().map(|f| f.size).sum(),
         manifest,
+        signature_status,
         warnings,
     };
     Ok(PackageData { inspect, payload })
@@ -697,6 +822,42 @@ fn normalize_entry_path(raw: &str) -> Result<String, ProjectError> {
 /// warnings. Extracts nothing, executes nothing.
 pub fn inspect_package(archive_path: &Path) -> Result<PackageInspect, ProjectError> {
     Ok(read_package(archive_path)?.inspect)
+}
+
+/// Theme tokens inside a package, for catalog preview (Milestone
+/// I3). Reads the payload in memory after full checksum
+/// verification; extracts and executes nothing. `Ok(None)` when the
+/// package carries no readable theme.
+pub fn package_theme_tokens(archive_path: &Path) -> Result<Option<ThemeTokens>, ProjectError> {
+    let data = read_package(archive_path)?;
+    let Some(manifest_bytes) = data.payload.get(crate::storage::MANIFEST_FILE) else {
+        return Ok(None);
+    };
+    let Ok(manifest_text) = std::str::from_utf8(manifest_bytes) else {
+        return Ok(None);
+    };
+    let Ok(project) = crate::project::ProjectManifest::from_json(manifest_text) else {
+        return Ok(None);
+    };
+    // Appearance-only gate: a package whose manifest smuggles
+    // commands gets no preview and is flagged by the caller.
+    if let Ok(raw) = serde_json::from_str::<serde_json::Value>(manifest_text) {
+        if !crate::capture::validate_appearance_only(&raw).is_empty() {
+            return Ok(None);
+        }
+    }
+    let Some(theme_path) = project.content.theme else {
+        return Ok(None);
+    };
+    let Some(bytes) = data.payload.get(&theme_path) else {
+        return Ok(None);
+    };
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Ok(None);
+    };
+    Ok(ThemeTokens::from_json(text)
+        .ok()
+        .filter(|t| t.validate().is_empty()))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -732,6 +893,8 @@ pub struct InstallReport {
     pub written: Vec<String>,
     pub unchanged: Vec<String>,
     pub record_path: String,
+    pub transaction_id: Option<String>,
+    pub backup_dir: Option<String>,
 }
 
 fn install_dir_for(root: &Path, id: &str, version: &str) -> PathBuf {
@@ -770,6 +933,12 @@ fn current_hash(path: &Path) -> Result<Option<String>, ProjectError> {
 /// (`<root>/<id>/<version>`). Planning writes nothing.
 pub fn plan_install(archive_path: &Path, install_root: &Path) -> Result<InstallPlan, ProjectError> {
     let data = read_package(archive_path)?;
+    if data.inspect.signature_status.status == "failed" {
+        return Err(ProjectError::new(
+            "PACKAGE_SIGNATURE_FAILED",
+            "package signature verification failed; refusing to plan an install. The manifest changed after signing or the key is wrong.",
+        ));
+    }
     let manifest = data.inspect.manifest.clone();
     let install_dir = install_dir_for(install_root, &manifest.id, &manifest.version);
     let mut files = Vec::new();
@@ -862,28 +1031,61 @@ pub fn apply_install(
             format!("creating {}: {e}", install_dir.display()),
         )
     })?;
+    // Milestone G: install is one transaction with backup/undo.
+    let changed: Vec<&InstallFilePlan> = plan
+        .files
+        .iter()
+        .filter(|f| f.action != "unchanged")
+        .collect();
+    let transaction = if changed.is_empty() {
+        None
+    } else {
+        let entries = changed
+            .iter()
+            .map(|f| TransactionEntry {
+                path: f.path.clone(),
+                existed_before: f.existing_sha256.is_some(),
+                before_hash: f.existing_sha256.clone(),
+                after_hash: Some(f.sha256.clone()),
+            })
+            .collect();
+        Some(Transaction::begin(
+            &install_dir,
+            "package-install",
+            entries,
+        )?)
+    };
     let mut written = Vec::new();
     let mut unchanged = Vec::new();
-    for file in &plan.files {
-        if file.action == "unchanged" {
-            unchanged.push(file.path.clone());
-            continue;
-        }
-        let bytes = data.payload.get(&file.path).ok_or_else(|| {
-            ProjectError::new(
-                "PACKAGE_PLAN_STALE",
-                format!("payload file {:?} vanished from the archive", file.path),
-            )
-        })?;
-        let dest = resolve_inside(&install_dir, &file.path)?;
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|e| {
-                ProjectError::new("IO_ERROR", format!("creating {}: {e}", parent.display()))
+    let write_all = |written: &mut Vec<String>, unchanged: &mut Vec<String>| {
+        for file in &plan.files {
+            if file.action == "unchanged" {
+                unchanged.push(file.path.clone());
+                continue;
+            }
+            let bytes = data.payload.get(&file.path).ok_or_else(|| {
+                ProjectError::new(
+                    "PACKAGE_PLAN_STALE",
+                    format!("payload file {:?} vanished from the archive", file.path),
+                )
             })?;
+            let dest = resolve_inside(&install_dir, &file.path)?;
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    ProjectError::new("IO_ERROR", format!("creating {}: {e}", parent.display()))
+                })?;
+            }
+            let dest = resolve_inside(&install_dir, &file.path)?;
+            atomic_write_bytes(&dest, bytes)?;
+            written.push(file.path.clone());
         }
-        let dest = resolve_inside(&install_dir, &file.path)?;
-        atomic_write_bytes(&dest, bytes)?;
-        written.push(file.path.clone());
+        Ok::<(), ProjectError>(())
+    };
+    if let Err(error) = write_all(&mut written, &mut unchanged) {
+        if let Some(tx) = &transaction {
+            let _ = tx.rollback();
+        }
+        return Err(error);
     }
     // Record last: a record on disk means a complete install, and it
     // is the exact list uninstall is allowed to delete.
@@ -900,11 +1102,23 @@ pub fn apply_install(
     record_json.push('\n');
     let record_path = install_dir.join(INSTALL_RECORD_FILE);
     atomic_write_bytes(&record_path, record_json.as_bytes())?;
+    let (transaction_id, backup_dir) = match &transaction {
+        Some(tx) => {
+            tx.commit()?;
+            (
+                Some(tx.id.clone()),
+                Some(tx.backup_dir.display().to_string()),
+            )
+        }
+        None => (None, None),
+    };
     Ok(InstallReport {
         install_dir: plan.install_dir.clone(),
         written,
         unchanged,
         record_path: record_path.display().to_string(),
+        transaction_id,
+        backup_dir,
     })
 }
 
@@ -939,6 +1153,8 @@ pub struct UninstallReport {
     pub deleted: Vec<String>,
     pub missing: Vec<String>,
     pub warnings: Vec<String>,
+    pub transaction_id: Option<String>,
+    pub backup_dir: Option<String>,
 }
 
 fn read_install_record(install_dir: &Path) -> Result<InstallRecord, ProjectError> {
@@ -1047,31 +1263,67 @@ pub fn apply_uninstall(
         ));
     }
     let install_dir = PathBuf::from(&plan.install_dir);
+    // Milestone G: uninstall backs up deleted files first, so it can
+    // be undone; the backup lives inside the install directory, which
+    // therefore remains (with a warning) until the backup is removed.
+    let to_delete: Vec<&UninstallFilePlan> = plan
+        .files
+        .iter()
+        .filter(|f| f.action != "missing")
+        .collect();
+    let transaction = if to_delete.is_empty() {
+        None
+    } else {
+        let entries = to_delete
+            .iter()
+            .map(|f| TransactionEntry {
+                path: f.path.clone(),
+                existed_before: true,
+                before_hash: f.current_sha256.clone(),
+                after_hash: None,
+            })
+            .collect();
+        Some(Transaction::begin(
+            &install_dir,
+            "package-uninstall",
+            entries,
+        )?)
+    };
     let mut deleted = Vec::new();
     let mut missing = Vec::new();
     let mut parents: Vec<PathBuf> = Vec::new();
-    for file in &plan.files {
-        if file.action == "missing" {
-            missing.push(file.path.clone());
-            continue;
+    let delete_all =
+        |deleted: &mut Vec<String>, missing: &mut Vec<String>, parents: &mut Vec<PathBuf>| {
+            for file in &plan.files {
+                if file.action == "missing" {
+                    missing.push(file.path.clone());
+                    continue;
+                }
+                let dest = resolve_inside(&install_dir, &file.path)?;
+                fs::remove_file(&dest).map_err(|e| {
+                    ProjectError::new("IO_ERROR", format!("deleting {}: {e}", dest.display()))
+                })?;
+                if let Some(parent) = dest.parent() {
+                    parents.push(parent.to_path_buf());
+                }
+                deleted.push(file.path.clone());
+            }
+            let record_path = install_dir.join(INSTALL_RECORD_FILE);
+            if record_path.is_file() {
+                fs::remove_file(&record_path).map_err(|e| {
+                    ProjectError::new(
+                        "IO_ERROR",
+                        format!("deleting {}: {e}", record_path.display()),
+                    )
+                })?;
+            }
+            Ok::<(), ProjectError>(())
+        };
+    if let Err(error) = delete_all(&mut deleted, &mut missing, &mut parents) {
+        if let Some(tx) = &transaction {
+            let _ = tx.rollback();
         }
-        let dest = resolve_inside(&install_dir, &file.path)?;
-        fs::remove_file(&dest).map_err(|e| {
-            ProjectError::new("IO_ERROR", format!("deleting {}: {e}", dest.display()))
-        })?;
-        if let Some(parent) = dest.parent() {
-            parents.push(parent.to_path_buf());
-        }
-        deleted.push(file.path.clone());
-    }
-    let record_path = install_dir.join(INSTALL_RECORD_FILE);
-    if record_path.is_file() {
-        fs::remove_file(&record_path).map_err(|e| {
-            ProjectError::new(
-                "IO_ERROR",
-                format!("deleting {}: {e}", record_path.display()),
-            )
-        })?;
+        return Err(error);
     }
     // Remove now-empty directories bottom-up, stopping at the root.
     parents.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
@@ -1091,17 +1343,29 @@ pub fn apply_uninstall(
     let mut warnings = Vec::new();
     if fs::remove_dir(&install_dir).is_err() {
         warnings.push(
-            "install directory still contains files that were not installed by Studio; they were left untouched"
+            "install directory remains: it holds the uninstall backup (undo) and/or files not installed by Studio, left untouched"
                 .into(),
         );
     } else if let Some(id_dir) = install_dir.parent() {
         let _ = fs::remove_dir(id_dir);
     }
+    let (transaction_id, backup_dir) = match &transaction {
+        Some(tx) => {
+            tx.commit()?;
+            (
+                Some(tx.id.clone()),
+                Some(tx.backup_dir.display().to_string()),
+            )
+        }
+        None => (None, None),
+    };
     Ok(UninstallReport {
         install_dir: plan.install_dir.clone(),
         deleted,
         missing,
         warnings,
+        transaction_id,
+        backup_dir,
     })
 }
 
@@ -1189,6 +1453,48 @@ mod tests {
     }
 
     #[test]
+    fn export_sanitizes_personal_paths_commands_and_tokens() {
+        let tmp = TempDir::new("sanitize");
+        let project = tmp.path().join("project");
+        make_project(&project);
+        // Hand-edit the manifest the way a captured desktop theme
+        // might look before sanitization (Milestone I2).
+        let manifest_path = project.join(crate::storage::MANIFEST_FILE);
+        let mut manifest: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["project"]["description"] =
+            serde_json::json!("from /home/morena/themes, key ghp_1234567890abcdefghij");
+        manifest["extensions"] = serde_json::json!({
+            "autostart": "noctalia &",
+            "machineId": "deadbeef-machine",
+            "note": "keep me"
+        });
+        fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let archive = tmp.path().join("clean.tar.gz");
+        let report = export_project_package(&project, &archive, &[], false).unwrap();
+        assert!(!report.sanitization.findings.is_empty());
+        assert!(!report.sanitization.checklist.is_empty());
+
+        let data = read_package(&archive).unwrap();
+        let payload_text =
+            String::from_utf8(data.payload[crate::storage::MANIFEST_FILE].clone()).unwrap();
+        assert!(!payload_text.contains("/home/morena"), "{payload_text}");
+        assert!(!payload_text.contains("ghp_"), "{payload_text}");
+        assert!(!payload_text.contains("autostart"), "{payload_text}");
+        assert!(!payload_text.contains("deadbeef-machine"), "{payload_text}");
+        assert!(payload_text.contains("~/themes"), "{payload_text}");
+        assert!(payload_text.contains("keep me"), "{payload_text}");
+        // Catalog preview can read the sanitized theme back (I3).
+        let tokens = package_theme_tokens(&archive).unwrap().unwrap();
+        assert_eq!(tokens.colors["primary"], "#9B87FF");
+    }
+
+    #[test]
     fn install_and_uninstall_round_trip() {
         let tmp = TempDir::new("roundtrip");
         let archive = export_sample(&tmp);
@@ -1251,8 +1557,14 @@ mod tests {
             apply_uninstall(&uninstall, false).unwrap_err().code,
             "PACKAGE_UNINSTALL_MODIFIED_NOT_APPROVED"
         );
-        apply_uninstall(&uninstall, true).unwrap();
-        assert!(!install_dir.exists());
+        let report = apply_uninstall(&uninstall, true).unwrap();
+        // Milestone G: deleted files are backed up inside the install
+        // directory, so it remains until the backup is undone/removed.
+        assert!(report.transaction_id.is_some());
+        assert!(!install_dir.join("theme/tokens.json").exists());
+        let undo = crate::transaction::undo_last_transaction(&install_dir).unwrap();
+        assert_eq!(undo.restored.len(), 2);
+        assert!(install_dir.join("theme/tokens.json").is_file());
     }
 
     fn raw_archive(
@@ -1308,6 +1620,7 @@ mod tests {
                     size: bytes.len() as u64,
                 })
                 .collect(),
+            lockfile: None,
             signature: None,
         };
         serde_json::to_string_pretty(&manifest).unwrap()
@@ -1441,10 +1754,70 @@ mod tests {
             ],
         );
         let inspect = inspect_package(&archive).unwrap();
+        assert_eq!(inspect.signature_status.status, "unsupported-algorithm");
         assert!(inspect
             .warnings
             .iter()
-            .any(|w| w.contains("does not verify signatures")));
+            .any(|w| w.contains("treat the publisher as unverified")));
+    }
+
+    #[test]
+    fn export_with_lockfile_and_hmac_signature() {
+        // K2/K3: lockfile embedded in the manifest, HMAC signature
+        // verified on inspect when the key is in the environment.
+        let tmp = TempDir::new("signed");
+        let project = tmp.path().join("project");
+        make_project(&project);
+        let lockfile = crate::package_source::PackageLockfile {
+            format: crate::package_source::LOCKFILE_FORMAT.into(),
+            format_version: crate::package_source::LOCKFILE_VERSION.into(),
+            channel: "stable".into(),
+            components: vec![crate::package_source::LockComponent {
+                namespace_id: "alice.clock-widget".into(),
+                kind: "plugin".into(),
+                version: Some("1.2.0".into()),
+                license: Some("GPL-3.0-only".into()),
+                source_id: "noctalia-community-plugins".into(),
+                source_location: "https://github.com/noctalia-dev/community-plugins".into(),
+                commit: "0123456789abcdef0123456789abcdef01234567".into(),
+                path: Some("clock-widget".into()),
+                dependencies: vec!["curl".into()],
+            }],
+        };
+        std::env::set_var(
+            crate::package_trust::DEFAULT_SIGNING_KEY_ENV,
+            "a-long-random-shared-secret",
+        );
+        let archive = tmp.path().join("signed.tar.gz");
+        let options = PackageExportOptions {
+            lockfile: Some(lockfile),
+            sign_as: Some("example-author".into()),
+            signing_key_env: None,
+        };
+        let report =
+            export_project_package_with_options(&project, &archive, &[], false, &options).unwrap();
+        assert_eq!(
+            report.manifest.signature.as_ref().unwrap().algorithm,
+            "hmac-sha256"
+        );
+        assert_eq!(
+            report.manifest.lockfile.as_ref().unwrap().components.len(),
+            1
+        );
+        // The key itself is nowhere in the archive manifest.
+        let inspect = inspect_package(&archive).unwrap();
+        assert_eq!(inspect.signature_status.status, "verified");
+        assert!(inspect
+            .warnings
+            .iter()
+            .any(|w| w.contains("stable-channel lockfile")));
+        // Install planning accepts a verified package.
+        let root = tmp.path().join("packages");
+        assert!(plan_install(&archive, &root).is_ok());
+        std::env::remove_var(crate::package_trust::DEFAULT_SIGNING_KEY_ENV);
+        // Without the key the same package reports no-key, not verified.
+        let inspect = inspect_package(&archive).unwrap();
+        assert_eq!(inspect.signature_status.status, "no-key");
     }
 
     #[test]

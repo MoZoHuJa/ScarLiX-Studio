@@ -4,16 +4,31 @@
 //! implementation details. Adapters translate; the core owns the model.
 
 pub mod ai;
+pub mod ai_agent;
+pub mod capture;
+pub mod catalog;
+pub mod display;
+pub mod export_formats;
+pub mod import_dotfiles;
 pub mod migration;
+pub mod modes;
 pub mod package;
+pub mod package_source;
+pub mod package_trust;
+pub mod palette;
 pub mod permissions;
 pub mod plugin;
+pub mod profile;
 pub mod project;
+pub mod sanitize;
+pub mod shell;
 pub mod storage;
 pub mod theme;
 pub mod theme_engine;
+pub mod transaction;
 pub mod validate;
 pub mod widget;
+pub mod widget_layer;
 
 /// Crate version, reported by the desktop shell diagnostics.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -23,8 +38,18 @@ pub use ai::{
     AiRequestPreview, AiResponse, OpenAiCompatibleProvider, ThemeProposal,
 };
 pub use package::{
-    InstallPlan, InstallReport, PackageExportReport, PackageInspect, PackageManifest,
-    UninstallPlan, UninstallReport,
+    InstallPlan, InstallReport, PackageExportOptions, PackageExportReport, PackageInspect,
+    PackageManifest, UninstallPlan, UninstallReport,
+};
+pub use package_source::{
+    build_lockfile, check_lockfile, default_sources, namespace_id, plan_component_install,
+    read_source_catalog, refresh_source, validate_source, ComponentInstallPlan,
+    ComponentInstallReport, LockComponent, LockfileCheck, PackageLockfile, SourceCatalog,
+    SourceDefinition, SourcePlugin, SourceRefreshReport,
+};
+pub use package_trust::{
+    assess_trust, doctor_install_root, plan_pre_studio_rollback, InstallDoctorReport,
+    PreStudioRollbackPlan, PreStudioRollbackReport, SignatureStatus, TrustAssessment,
 };
 pub use permissions::PermissionInfo;
 pub use plugin::PluginManifest;
@@ -32,5 +57,61 @@ pub use project::{ProjectManifest, ProjectMeta, ProjectType};
 pub use storage::{ProjectData, ProjectError, ProjectSummary};
 pub use theme::ThemeTokens;
 pub use theme_engine::{ExportApplyReport, ExportPlan, TokenMetadata};
+pub use transaction::{doctor, undo_last_transaction, DoctorReport, UndoReport};
 pub use validate::ValidationError;
 pub use widget::WidgetDescriptor;
+
+pub use capture::{
+    diff_capture, snapshot_capture_to_project, validate_appearance_only, AppearanceVariant,
+    CaptureDiff, CapturedAppearance,
+};
+pub use catalog::{
+    catalog_entry_from_package, catalog_entry_from_project, filter_catalog, scan_catalog,
+    CatalogEntry, CatalogFilter, CatalogScan, TrustLevel,
+};
+pub use sanitize::{SanitizationReport, NOT_TRACKED_CHECKLIST};
+
+pub use export_formats::{
+    apply_format_export, base16_yaml, colors_json, export_formats, parse_base16_yaml,
+    parse_colors_json, parse_presets_json, plan_format_export, ExportFormatInfo, ImportedTheme,
+};
+pub use palette::{
+    contrast_ratio, extract_image_palette, generate_from_image_bytes, generate_from_image_file,
+    generate_from_offline, generate_from_seed_colors, generate_palette, offline_palettes,
+    palette_modes, specialize_tokens, tokens_variant, variant_pair, ContrastCheck,
+    GeneratedPalette, ImagePalette, OfflinePalette, PaletteMode, PaletteModeInfo, SeedColor,
+    ThemeVariant, VariantPair,
+};
+
+pub use profile::{
+    apply_appearance_change, compose_profile, merge_keybinds, plan_profile_export, resolve_bundle,
+    sample_profile, Aspect, Bundle, ComposedProfile, Keybind, KeybindMergeReport, KeybindOrigin,
+    ProfileDomain, ProfileLayer,
+};
+pub use shell::{
+    execute_switch, plan_shell_action, plan_switch, read_running_shell, shell_state_dir,
+    ReadinessProbe, ShellAction, ShellActionBinding, ShellDescriptor, ShellLockState,
+    ShellProcessControl, ShellRuntimeKind, StopStrategy, SwitchGuard, SwitchOutcome, SwitchPlan,
+    SwitchReport, SystemProcessControl,
+};
+
+pub use ai_agent::{
+    agent_info, apply_approved, validate_agent_request, verify_proposal, verify_tokens, AgentInfo,
+    ProposalApproval, VerifiedProposal,
+};
+pub use display::{
+    collisions, diff_profiles, needs_auto_revert, sample_display_profile, snap_position,
+    AutoRevert, AutoRevertDecision, DisplayChange, DisplayMode, DisplayProfile, OutputConfig,
+    Transform, VrrMode,
+};
+pub use import_dotfiles::{
+    plan_import_to_project, scan_import, ImportFile, ImportFormat, ImportReport,
+};
+pub use modes::{
+    builtin_modes, enter_mode, leave_mode, plan_mode_transition, read_active_mode, ActiveModeState,
+    ModeGuard, ModeKind, ModePlan, ModeProcessControl, ModeProfile, ModeReport, ProcessAction,
+    ProcessActionKind, SystemModeControl,
+};
+pub use widget_layer::{
+    evaluate_widget, perf_class, widget_templates, RenderModel, ThemeWatch, WidgetTemplate,
+};

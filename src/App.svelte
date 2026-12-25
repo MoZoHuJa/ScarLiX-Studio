@@ -10,6 +10,7 @@
     sudpValidateManifest,
     themeGetTokenMetadata,
     themeSampleTokens,
+    themeSpecializeVariant,
   } from "./lib/api";
   import type {
     CommandError,
@@ -20,9 +21,17 @@
     ValidationReport,
   } from "./lib/types";
   import ThemeStudio from "./lib/ThemeStudio.svelte";
+  import PaletteStudio from "./lib/PaletteStudio.svelte";
   import AdapterManager from "./lib/AdapterManager.svelte";
+  import ShellStudio from "./lib/ShellStudio.svelte";
+  import ModeStudio from "./lib/ModeStudio.svelte";
+  import DisplayDeck from "./lib/DisplayDeck.svelte";
+  import ImportStudio from "./lib/ImportStudio.svelte";
   import AiAssistant from "./lib/AiAssistant.svelte";
   import PackageLibrary from "./lib/PackageLibrary.svelte";
+  import CaptureStudio from "./lib/CaptureStudio.svelte";
+  import Catalog from "./lib/Catalog.svelte";
+  import type { CatalogEntry } from "./lib/types";
 
   type LoadState<T> =
     | { status: "loading" }
@@ -125,6 +134,57 @@
     rememberProject(view);
   }
 
+  // Catalog try/revert (Milestone I3): trying restyles Studio from
+  // the entry's tokens and writes nothing; revert restores the
+  // exact previous draft, keep leaves the tokens as an unsaved draft.
+  let trying = $state<{ name: string; previous: ThemeTokens | null } | null>(
+    null,
+  );
+  function tryCatalogEntry(entry: CatalogEntry) {
+    if (!entry.tokens) return;
+    if (!trying) {
+      trying = { name: entry.name, previous: tokenDraft };
+    } else {
+      trying = { ...trying, name: entry.name };
+    }
+    tokenDraft = JSON.parse(JSON.stringify(entry.tokens)) as ThemeTokens;
+  }
+  function revertTry() {
+    if (!trying) return;
+    tokenDraft = trying.previous;
+    trying = null;
+  }
+  function keepTry() {
+    trying = null;
+  }
+
+  // Dark/light quick switch (Milestone J3): atomic specialisation
+  // in the backend, Studio restyles from the draft immediately.
+  let variantBusy = $state(false);
+  const draftVariant = $derived.by((): "dark" | "light" => {
+    const hex = tokenDraft?.colors.background ?? "#10131c";
+    const match = /^#([0-9a-f]{6})$/i.exec(hex);
+    if (!match) return "dark";
+    const n = parseInt(match[1], 16);
+    const luminance =
+      (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+    return luminance > 0.55 ? "light" : "dark";
+  });
+  async function toggleVariant() {
+    if (!tokenDraft || variantBusy) return;
+    variantBusy = true;
+    try {
+      tokenDraft = await themeSpecializeVariant(
+        tokenDraft,
+        draftVariant === "dark" ? "light" : "dark",
+      );
+    } catch (e) {
+      projectError = errorMessage(e);
+    } finally {
+      variantBusy = false;
+    }
+  }
+
   async function runProjectAction(action: () => Promise<void>) {
     projectBusy = true;
     projectError = "";
@@ -170,6 +230,34 @@
     });
   }
 
+  // The Studio GUI themes itself from the active project tokens
+  // (Milestone H redesign): the same token model users edit drives
+  // the chrome, so the app demonstrates its own theming. Falls back
+  // to the Midnight sample, then to CSS defaults.
+  const studioStyle = $derived.by(() => {
+    const t = tokenDraft ?? (tokens.status === "ready" ? tokens.value : null);
+    if (!t) return "";
+    const c = t.colors;
+    return [
+      `--studio-background: ${c.background ?? "#10131c"}`,
+      `--studio-surface: ${c.surface ?? "#191e2b"}`,
+      `--studio-surface-elevated: ${c.surfaceElevated ?? "#242b3b"}`,
+      `--studio-primary: ${c.primary ?? "#9b87ff"}`,
+      `--studio-secondary: ${c.secondary ?? "#59d6d1"}`,
+      `--studio-accent: ${c.accent ?? "#f0b66a"}`,
+      `--studio-text: ${c.text ?? "#f1f1f8"}`,
+      `--studio-text-muted: ${c.textMuted ?? "#a7aec0"}`,
+      `--studio-border: ${c.border ?? "#343c50"}`,
+      `--studio-success: ${c.success ?? "#63c995"}`,
+      `--studio-warning: ${c.warning ?? "#e8b75a"}`,
+      `--studio-danger: ${c.danger ?? "#e47783"}`,
+      `--studio-radius: ${t.shape?.radiusLarge ?? 16}px`,
+      `--studio-radius-medium: ${t.shape?.radiusMedium ?? 10}px`,
+      `--studio-radius-small: ${t.shape?.radiusSmall ?? 6}px`,
+      `color-scheme: ${draftVariant}`,
+    ].join("; ");
+  });
+
   onMount(async () => {
     loadRecent();
     try {
@@ -199,12 +287,55 @@
   });
 </script>
 
-<main>
-  <h1>ScarLiX Studio</h1>
-  <p class="subtitle">
-    Desktop customization platform — universal SUDP projects, native output
-    via adapters.
-  </p>
+<div class="shell" style={studioStyle}>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>ScarLiX Studio</h1>
+        <p class="subtitle">
+          Desktop customization platform — universal SUDP projects, native
+          output via adapters.
+        </p>
+      </div>
+    </div>
+    <div class="topbar-chips" aria-label="Session summary">
+      {#if environment.status === "ready"}
+        <span class="chip">{environment.value.os} / {environment.value.arch}</span>
+        <span class="chip">{environment.value.sessionType ?? "session unknown"}</span>
+        <span class="chip">v{environment.value.appVersion}</span>
+      {/if}
+      {#if current}
+        <span class="chip chip-accent">{current.summary.name}</span>
+      {/if}
+      {#if tokenDraft}
+        <button
+          type="button"
+          class="chip chip-button"
+          disabled={!inDesktopShell || variantBusy}
+          aria-label="Switch theme variant"
+          onclick={() => void toggleVariant()}
+        >
+          {draftVariant === "dark" ? "Dark → Light" : "Light → Dark"}
+        </button>
+      {/if}
+      {#if dirty}<span class="chip chip-warning">● unsaved</span>{/if}
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="rail" aria-label="Studio sections">
+      <a href="#env-heading">Environment</a>
+      <a href="#project-heading">Project</a>
+      <a href="#theme-studio-heading">Theme Studio</a>
+      <a href="#palette-studio-heading">Palette &amp; Variants</a>
+      <a href="#adapter-heading">Adapters</a>
+      <a href="#capture-heading">Capture</a>
+      <a href="#catalog-heading">Catalog</a>
+      <a href="#studios-heading">Widget &amp; Plugin</a>
+      <a href="#palette-heading">Midnight</a>
+    </nav>
+    <main class="content">
 
   {#if !inDesktopShell}
     <p role="note">
@@ -366,8 +497,13 @@
         metadata={tokenMetadata.value}
         manifest={draftManifest}
         {inDesktopShell}
+        referenceTokens={tokens.status === "ready" ? tokens.value : null}
       />
     {/if}
+  {/if}
+
+  {#if current && tokenDraft && draftManifest}
+    <PaletteStudio bind:tokens={tokenDraft} manifest={draftManifest} {inDesktopShell} />
   {/if}
 
   <AdapterManager
@@ -376,12 +512,44 @@
     {inDesktopShell}
   />
 
+  <ShellStudio tokens={tokenDraft} {inDesktopShell} />
+
+  <ModeStudio {inDesktopShell} />
+
+  <DisplayDeck {inDesktopShell} />
+
+  <ImportStudio
+    {inDesktopShell}
+    onUseTokens={(tokens) => {
+      tokenDraft = tokens;
+    }}
+  />
+
   <AiAssistant
     tokens={tokenDraft}
     {inDesktopShell}
     onApplyTokens={(tokens) => {
       tokenDraft = tokens;
     }}
+  />
+
+  <CaptureStudio
+    profileTokens={tokenDraft}
+    {inDesktopShell}
+    onSnapshot={(view) => adoptProject(view, `Captured project “${view.summary.name}” opened.`)}
+    onUseCaptured={(tokens) => {
+      tokenDraft = tokens;
+    }}
+  />
+
+  <Catalog
+    {inDesktopShell}
+    currentTokens={tokenDraft ?? (tokens.status === "ready" ? tokens.value : null)}
+    defaultSources={recent.map((r) => r.path)}
+    tryingName={trying?.name ?? null}
+    onTry={tryCatalogEntry}
+    onRevert={revertTry}
+    onKeep={keepTry}
   />
 
   <PackageLibrary projectPath={current?.path ?? null} {inDesktopShell} />
@@ -424,7 +592,7 @@
     {#await import("./lib/WidgetStudio.svelte")}
       <p aria-live="polite">Loading Widget Studio…</p>
     {:then { default: WidgetStudio }}
-      <WidgetStudio {inDesktopShell} {pluginJson} />
+      <WidgetStudio {inDesktopShell} {pluginJson} tokens={tokenDraft} />
     {:catch e}
       <p class="status-error" role="alert">
         Widget Studio failed to load: {errorMessage(e)}
@@ -478,4 +646,6 @@
       </ul>
     {/if}
   </section>
-</main>
+    </main>
+  </div>
+</div>

@@ -12,7 +12,7 @@ use scarlix_adapter_sdk::manifest::{
 };
 use scarlix_adapter_sdk::{
     AdapterManifest, CapabilityReport, CompatibilityReport, DesktopAdapter, EnvironmentInfo,
-    ProjectInput,
+    OptionField, OptionKind, OptionSchema, ProjectInput,
 };
 use scarlix_core::theme_engine::{
     adapter_export_manifest_json, content_hash, plan_file, ExportPlan, EXPORT_MANIFEST_FILE,
@@ -67,8 +67,28 @@ impl DesktopAdapter for ExampleAdapter {
             installed: None,
             version: None,
             version_tested: false,
+            support_status: "unknown".into(),
+            warning: None,
             details: vec!["plain JSON has no runtime to detect".into()],
         }
+    }
+
+    fn option_schema(&self) -> Option<OptionSchema> {
+        // Milestone H2 example: one declared option is enough for
+        // Studio to render a validated form with search/diff.
+        Some(OptionSchema {
+            adapter_id: ADAPTER_ID.into(),
+            schema_version: "1.0.0".into(),
+            title: "Plain JSON options".into(),
+            fields: vec![OptionField::new(
+                "output.pretty",
+                "Output",
+                "Pretty-print JSON",
+                "Indent the exported theme.json for human review.",
+                OptionKind::Boolean,
+                serde_json::json!(true),
+            )],
+        })
     }
 
     fn capabilities(&self) -> CapabilityReport {

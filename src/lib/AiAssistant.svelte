@@ -1,16 +1,22 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import {
+    aiAgentInfo,
+    aiApplyApproved,
     aiGenerateProposal,
     aiPreviewRequest,
     aiValidateProvider,
+    aiVerifyTokens,
   } from "./api";
   import type {
     AiCapabilities,
     AiProviderConfig,
     AiRequestPreview,
     CommandError,
+    AgentInfo,
     ThemeProposal,
     ThemeTokens,
+    VerifiedProposal,
   } from "./types";
 
   interface Props {
@@ -121,13 +127,52 @@
     });
   }
 
-  function applyProposal() {
-    if (!proposal?.valid || !proposal.tokens) return;
-    onApplyTokens(JSON.parse(JSON.stringify(proposal.tokens)) as ThemeTokens);
-    notice =
-      "Proposal applied to the token draft. It is unsaved until you save the project.";
-    proposal = null;
-    preview = null;
+  // Verify -> diff -> approval -> apply (Milestone M3). Approval is
+  // bound to the exact proposal hash; the core refuses a mismatch.
+  let agentInfo = $state<AgentInfo | null>(null);
+  let verified = $state<VerifiedProposal | null>(null);
+  let approved = $state(false);
+  onMount(async () => {
+    if (!inDesktopShell) return;
+    try {
+      agentInfo = await aiAgentInfo();
+    } catch {
+      agentInfo = null;
+    }
+  });
+  $effect(() => {
+    const candidate = proposal?.valid ? proposal.tokens : null;
+    approved = false;
+    if (!candidate) {
+      verified = null;
+      return;
+    }
+    void aiVerifyTokens(candidate, tokens)
+      .then((v) => (verified = v))
+      .catch(() => (verified = null));
+  });
+
+  async function applyProposal() {
+    if (!verified?.valid || !approved) return;
+    busy = true;
+    error = "";
+    try {
+      const applied = await aiApplyApproved(verified, {
+        proposalHash: verified.proposalHash,
+        approved: true,
+      });
+      onApplyTokens(applied);
+      notice =
+        "Approved proposal applied to the token draft. It is unsaved until you save the project.";
+      proposal = null;
+      preview = null;
+      verified = null;
+      approved = false;
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      busy = false;
+    }
   }
 </script>
 
@@ -334,12 +379,29 @@
           {:else}
             <p class="muted">No token changes vs the current draft.</p>
           {/if}
+          {#if verified}
+            {#if verified.valid}
+              <p>
+                Verified (schema, roles, text contrast ≥ 4.5). Proposal hash
+                <code>{verified.proposalHash.slice(0, 16)}…</code>
+              </p>
+              <label>
+                <input type="checkbox" bind:checked={approved} />
+                I approve applying exactly this proposal
+              </label>
+            {:else}
+              <p class="status-error" role="alert">
+                Verification failed:
+                {verified.issues.map((i) => `${i.path}: ${i.message}`).join("; ")}
+              </p>
+            {/if}
+          {/if}
           <button
             type="button"
-            disabled={busy || !tokens}
+            disabled={busy || !tokens || !verified?.valid || !approved}
             onclick={applyProposal}
           >
-            Apply proposal to token draft
+            Apply approved proposal to token draft
           </button>
           {#if !tokens}
             <p class="muted">Open a project first to apply a proposal.</p>
@@ -352,4 +414,39 @@
       </div>
     {/if}
   </fieldset>
+
+  {#if agentInfo}
+    <details>
+      <summary>Agent interface (agent-info discovery)</summary>
+      <p class="muted">
+        {agentInfo.format} {agentInfo.formatVersion} · Studio {agentInfo.studioVersion}
+        · exports: {agentInfo.exportFormats.join(", ")}
+      </p>
+      <ul>
+        {#each agentInfo.operations as op (op.id)}
+          <li>
+            <code>{op.id}</code> — {op.description}
+            <span class="muted">
+              ({op.mutating ? "mutating" : "read-only"}{op.requiresApproval
+                ? ", approval required"
+                : ""}; bounds:
+              {op.parameters
+                .map(
+                  (param) =>
+                    `${param.name}${param.required ? "*" : ""}` +
+                    (param.min !== undefined || param.max !== undefined
+                      ? ` [${param.min ?? "−∞"}..${param.max ?? "∞"}]`
+                      : "") +
+                    (param.maxLength ? ` ≤${param.maxLength}B` : ""),
+                )
+                .join(", ")})
+            </span>
+          </li>
+        {/each}
+      </ul>
+      <ul class="muted">
+        {#each agentInfo.safetyRules as rule}<li>{rule}</li>{/each}
+      </ul>
+    </details>
+  {/if}
 </section>
