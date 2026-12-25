@@ -190,6 +190,12 @@
     void refreshChecks();
   }
 
+  function setAutostart(value: string) {
+    if (!draft) return;
+    draft.compositor.autostartApps = value.split(",").map((v) => v.trim()).filter(Boolean);
+    touch();
+  }
+
   function touch() {
     plan = null;
     void refreshChecks();
@@ -455,6 +461,9 @@
     target = id;
     if (draft && ["noctalia", "caelestia", "waybar", "quickshell", "dms"].includes(id)) {
       draft.shell.target = id;
+      touch();
+    } else if (draft && ["niri", "hyprland"].includes(id)) {
+      draft.compositor.target = id;
       touch();
     } else {
       plan = null;
@@ -765,6 +774,26 @@
               <input type="range" min="0.1" max="1" step="0.05" bind:value={draft.compositor.defaultColumnProportion} onchange={touch} />
             </label>
             <label class="check"><input type="checkbox" bind:checked={draft.compositor.blur} onchange={touch} /> {$t("rice.blurIntent")}</label>
+            <label>{$t("rice.compositorTarget")}
+              <select bind:value={draft.compositor.target} onchange={touch}>
+                <option value="niri">niri</option>
+                <option value="hyprland">Hyprland</option>
+              </select>
+            </label>
+            <label>{$t("rice.layout")}
+              <select bind:value={draft.compositor.layout} onchange={touch}>
+                <option value="dwindle">dwindle</option>
+                <option value="master">master</option>
+                <option value="scrolling">scrolling</option>
+                <option value="monocle">monocle</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" bind:checked={draft.compositor.animations} onchange={touch} /> {$t("rice.animations")}</label>
+            <label class="check"><input type="checkbox" bind:checked={draft.compositor.gaming} onchange={touch} /> {$t("rice.gamingPreset")}</label>
+            <label>{$t("rice.autostart")}
+              <input value={(draft.compositor.autostartApps ?? []).join(", ")}
+                onchange={(e) => setAutostart((e.target as HTMLInputElement).value)} />
+            </label>
           </div>
 
           <h3 class="lane-title">{$t("shell.keybinds")}</h3>
@@ -841,7 +870,7 @@
             <h3 class="lane-title">{$t("rice.capabilityMatrix")}</h3>
             <div class="cap-table" role="table" aria-label={$t("rice.capabilityMatrixLabel")}>
               <div class="cap-row cap-head" role="row">
-                <span>{$t("rice.feature")}</span><span>niri {compositorInfo.testedNiriVersion}</span><span>Hyprland</span><span>{$t("rice.other")}</span>
+                <span>{$t("rice.feature")}</span><span>niri {compositorInfo.testedNiriVersion}</span><span>Hyprland {compositorInfo.testedHyprlandVersion}</span><span>{$t("rice.other")}</span>
               </div>
               {#each compositorInfo.capabilities as cap (cap.feature)}
                 <div class="cap-row" role="row" title={cap.note}>
@@ -853,7 +882,7 @@
               {/each}
             </div>
             <p class="muted small">
-              {$t("rice.hyprlandUnknown")}
+              {$t("rice.hyprlandUnknown", { version: compositorInfo.testedHyprlandVersion })}
             </p>
             <p class="muted small">
               {$t("rice.installManual", {

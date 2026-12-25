@@ -785,6 +785,10 @@ impl CenterFocusedColumn {
     }
 }
 
+fn default_layout() -> String {
+    "dwindle".into()
+}
+
 fn default_focus_ring_width() -> f64 {
     4.0
 }
@@ -805,6 +809,23 @@ pub struct CompositorLayer {
     /// Default new-column width as a fraction of the output, if set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_column_proportion: Option<f64>,
+    /// Tiling layout intent: `dwindle`, `master`, `scrolling` or
+    /// `monocle` (Hyprland vocabulary; niri ignores it).
+    #[serde(default = "default_layout")]
+    pub layout: String,
+    /// Animation intent (Hyprland renders curves/leaves; niri
+    /// carries it only).
+    #[serde(default = "default_true")]
+    pub animations: bool,
+    /// Autostart application names only — never command lines,
+    /// arguments or paths. Adapters with a verified autostart
+    /// mechanism render them; others carry them in the model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub autostart_apps: Vec<String>,
+    /// Gaming preset intent (tearing/immediate rules where the
+    /// target verifies them; default off, tearing is experimental).
+    #[serde(default)]
+    pub gaming: bool,
     #[serde(default)]
     pub keybinds: Vec<RiceKeybind>,
     #[serde(default)]
@@ -1092,6 +1113,30 @@ impl RiceProject {
                 0.05,
                 1.0,
             );
+        }
+        if !["dwindle", "master", "scrolling", "monocle"].contains(&self.compositor.layout.as_str())
+        {
+            errors.push(ValidationError::new(
+                "compositor.layout",
+                format!(
+                    "must be dwindle, master, scrolling or monocle, got {:?}",
+                    self.compositor.layout
+                ),
+            ));
+        }
+        if self.compositor.autostart_apps.len() > 32 {
+            errors.push(ValidationError::new(
+                "compositor.autostart_apps",
+                "at most 32 autostart applications",
+            ));
+        }
+        for (i, app) in self.compositor.autostart_apps.iter().enumerate() {
+            if !is_plain_app_name(app) {
+                errors.push(ValidationError::new(
+                    format!("compositor.autostart_apps[{i}]"),
+                    "must be a plain application name, never a command line, flags or a path",
+                ));
+            }
         }
         validate_keybinds(&self.compositor.keybinds, &mut errors);
         validate_window_rules(&self.compositor.window_rules, &mut errors);
@@ -1506,6 +1551,10 @@ pub fn rice_from_template(
             focus_ring_width: 4.0,
             center_focused_column: CenterFocusedColumn::Never,
             default_column_proportion: Some(0.5),
+            layout: default_layout(),
+            animations: true,
+            autostart_apps: Vec::new(),
+            gaming: false,
             keybinds: default_keybinds(),
             window_rules: default_window_rules(),
         },

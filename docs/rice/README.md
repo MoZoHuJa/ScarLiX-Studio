@@ -78,12 +78,19 @@ config, `msg action --help`, official wiki, offline
 
 The capability matrix is honest per feature
 (supported/partial/unsupported/unknown): niri 26.04 supported for
-keybinds/window rules/layout, shell-command binds and autostart
-unsupported by design on every target, Hyprland and other
-compositors `unknown` (Hyprland is not installed on the tested
-machine and its conf-vs-Lua format transition is unverified
-there), so no Hyprland file is generated and the UI labels it
-unknown instead of offering it.
+keybinds/window rules/layout and stays the primary compositor.
+Hyprland 0.57.2 is the second session / gaming target (point 6):
+the adapter generates one Lua module
+(`hyprland/scarlix-studio.lua`, decoration/blur/animations,
+keybinds, window/workspace rules, dwindle/master/scrolling/
+monocle layouts, autostart application names, opt-in gaming
+preset) installed with one `pcall(require, "scarlix-studio")`
+line; legacy `.conf` is never generated. Verified offline with
+`Hyprland --verify-config` on the installed 0.57.2 — see
+`docs/adapters/hyprland-verification.md`. Shell-command binds
+are unsupported by design on every target; autostart carries
+declared application names only. Other compositors stay
+`unknown`.
 
 ## Safety
 

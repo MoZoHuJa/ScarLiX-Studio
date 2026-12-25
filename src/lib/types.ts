@@ -1195,6 +1195,10 @@ export interface RiceProject {
     focusRingWidth: number;
     centerFocusedColumn: "never" | "always" | "on-overflow";
     defaultColumnProportion?: number;
+    layout: string;
+    animations: boolean;
+    autostartApps?: string[];
+    gaming: boolean;
     keybinds: RiceKeybind[];
     windowRules: RiceWindowRule[];
   };
@@ -1244,6 +1248,9 @@ export interface CompositorCapability {
 
 export interface RiceCompositorInfo {
   testedNiriVersion: string;
+  testedHyprlandVersion: string;
+  hyprlandIncludeLine: string;
+  hyprlandLuaPath: string;
   includeLine: string;
   kdlPath: string;
   actions: RiceActionInfo[];

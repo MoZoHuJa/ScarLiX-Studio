@@ -1961,8 +1961,13 @@ pub fn rice_validate_blocking(rice: RiceProject) -> ValidationReport {
     // Compositor layer against the verified niri vocabulary
     // (Milestone P), so conflicts/unknown actions surface in the
     // editor before any export plan.
-    if rice.compositor.target == "niri" {
-        if let Err(e) = scarlix_adapter_niri::validate_rice_for_niri(&rice) {
+    let compositor_check = match rice.compositor.target.as_str() {
+        "niri" => scarlix_adapter_niri::validate_rice_for_niri(&rice),
+        "hyprland" => scarlix_adapter_hyprland::validate_rice_for_hyprland(&rice),
+        _ => Ok(()),
+    };
+    if true {
+        if let Err(e) = compositor_check {
             for issue in e.issues {
                 if !errors.contains(&issue) {
                     errors.push(issue);
@@ -1992,6 +1997,9 @@ pub fn rice_plan_export_blocking(
             &manifest, &rice, &dest,
         )?,
         "niri" => scarlix_adapter_niri::plan_niri_rice_export(&manifest, &rice, &dest)?,
+        "hyprland" => {
+            scarlix_adapter_hyprland::plan_hyprland_rice_export(&manifest, &rice, &dest)?
+        }
         "caelestia" => {
             scarlix_adapter_caelestia::rice_layout::plan_caelestia_rice_export(
                 &manifest, &rice, &dest,
@@ -2009,7 +2017,7 @@ pub fn rice_plan_export_blocking(
             return Err(CommandError::new(
                 "RICE_TARGET_UNKNOWN",
                 format!(
-                    "unknown rice export target {other:?} (expected noctalia, niri, caelestia, waybar, quickshell, dms or universal)"
+                    "unknown rice export target {other:?} (expected noctalia, niri, hyprland, caelestia, waybar, quickshell, dms or universal)"
                 ),
             ))
         }
@@ -2061,6 +2069,9 @@ pub struct RiceActionInfo {
 #[serde(rename_all = "camelCase")]
 pub struct RiceCompositorInfo {
     pub tested_niri_version: String,
+    pub tested_hyprland_version: String,
+    pub hyprland_include_line: String,
+    pub hyprland_lua_path: String,
     pub include_line: String,
     pub kdl_path: String,
     pub actions: Vec<RiceActionInfo>,
@@ -2068,8 +2079,8 @@ pub struct RiceCompositorInfo {
 }
 
 /// Verified compositor vocabulary + capability matrix for the
-/// Compositor chapter (Milestone P). The editor offers only these
-/// actions; Hyprland/other cells stay `unknown`.
+/// Compositor chapter (Milestone P + point 6). The editor offers
+/// only these actions; Hyprland cells are pinned to 0.57.2.
 pub fn rice_compositor_info_blocking() -> RiceCompositorInfo {
     let actions = scarlix_core::rice::UNIVERSAL_ACTIONS
         .iter()
@@ -2086,6 +2097,9 @@ pub fn rice_compositor_info_blocking() -> RiceCompositorInfo {
         .collect();
     RiceCompositorInfo {
         tested_niri_version: scarlix_adapter_niri::TESTED_NIRI_VERSION.into(),
+        tested_hyprland_version: scarlix_adapter_hyprland::TESTED_HYPRLAND_VERSION.into(),
+        hyprland_include_line: scarlix_adapter_hyprland::INCLUDE_LINE.into(),
+        hyprland_lua_path: scarlix_adapter_hyprland::RICE_LUA_PATH.into(),
         include_line: scarlix_adapter_niri::INCLUDE_LINE.into(),
         kdl_path: scarlix_adapter_niri::RICE_KDL_PATH.into(),
         actions,
@@ -2125,6 +2139,12 @@ pub fn rice_targets_info_blocking() -> Vec<RiceTargetInfo> {
             "niri 26.04 (compositor)",
             "supported",
             "Keybinds, window rules and layout as a KDL include, verified offline.",
+        ),
+        info(
+            "hyprland",
+            "Hyprland 0.57.2 (compositor)",
+            "partial",
+            "Lua module (decoration/blur/animations, keybinds, window/workspace rules, layouts, autostart allowlist, gaming preset), offline --verify-config verified; live session owner-verified only. niri stays primary.",
         ),
         info(
             "caelestia",
@@ -2280,12 +2300,28 @@ fn dotfiles_files(
     meta.is_dark = scarlix_core::catalog::is_dark_tokens(tokens);
     meta.dominant_color = scarlix_core::catalog::dominant_color(tokens);
     let noctalia_toml = scarlix_adapter_noctalia::rice_layout::render_noctalia_rice_toml(rice)?;
-    let niri_kdl = scarlix_adapter_niri::render_niri_rice_kdl(rice)?;
+    let (compositor_path, compositor_content, compositor_include) =
+        if rice.compositor.target == "hyprland" {
+            (
+                scarlix_adapter_hyprland::RICE_LUA_PATH.to_string(),
+                scarlix_adapter_hyprland::render_hyprland_rice_lua(rice)?,
+                (
+                    "Hyprland (~/.config/hypr/hyprland.lua, last line)".to_string(),
+                    scarlix_adapter_hyprland::INCLUDE_LINE.to_string(),
+                ),
+            )
+        } else {
+            (
+                scarlix_adapter_niri::RICE_KDL_PATH.to_string(),
+                scarlix_adapter_niri::render_niri_rice_kdl(rice)?,
+                (
+                    "niri (~/.config/niri/config.kdl, last line)".to_string(),
+                    scarlix_adapter_niri::INCLUDE_LINE.to_string(),
+                ),
+            )
+        };
     let includes = vec![
-        (
-            "niri (~/.config/niri/config.kdl, last line)".to_string(),
-            scarlix_adapter_niri::INCLUDE_LINE.to_string(),
-        ),
+        compositor_include,
         (
             "Noctalia (copy noctalia/scarlix-rice.toml into ~/.config/noctalia/)".to_string(),
             "no include needed; every *.toml there is loaded".to_string(),
@@ -2319,8 +2355,8 @@ fn dotfiles_files(
             content: noctalia_toml,
         },
         DotfileFile {
-            path: scarlix_adapter_niri::RICE_KDL_PATH.into(),
-            content: niri_kdl,
+            path: compositor_path,
+            content: compositor_content,
         },
     ])
 }
@@ -3978,7 +4014,11 @@ mod tests {
         assert_eq!(info.tested_niri_version, "26.04");
         assert!(info.actions.iter().any(|a| a.id == "launch-app"));
         assert!(!info.actions.iter().any(|a| a.id.contains("spawn")));
-        assert!(info.capabilities.iter().all(|c| c.hyprland == "unknown"));
+        assert_eq!(info.tested_hyprland_version, "0.57.2");
+        assert!(info
+            .capabilities
+            .iter()
+            .any(|c| c.feature == "hyprland-generation" && c.hyprland == "supported"));
         let rice = rice_create_from_template_blocking(
             "cozy-top".into(),
             "Midnight Cozy".into(),
@@ -4008,6 +4048,33 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.contains("include optional=true")));
+        let report = rice_apply_export_blocking(plan, false).unwrap();
+        assert_eq!(report.written.len(), 3);
+        assert!(report.transaction_id.is_some());
+        let _ = std::fs::remove_dir_all(&dest);
+
+        // Point 6: Hyprland Lua target (niri stays primary).
+        let mut hypr = rice_create_from_template_blocking(
+            "cozy-top".into(),
+            "Midnight Cozy".into(),
+            sample_tokens().unwrap(),
+        )
+        .unwrap();
+        hypr.compositor.target = "hyprland".into();
+        assert!(rice_validate_blocking(hypr.clone()).valid);
+        let manifest: ProjectManifest =
+            serde_json::from_str(&sudp_sample_manifest_blocking()).unwrap();
+        let dest = temp_project_path("rice-hyprland-export");
+        let plan =
+            rice_plan_export_blocking(manifest, hypr, dest.clone(), "hyprland".into()).unwrap();
+        let lua = plan
+            .files
+            .iter()
+            .find(|f| f.relative_path == "hyprland/scarlix-studio.lua")
+            .expect("lua file planned");
+        assert!(lua.content.contains("hl.config({"));
+        assert!(lua.content.contains("hl.bind(\"SUPER + Q\""));
+        assert!(plan.warnings.iter().any(|w| w.contains("pcall(require")));
         let report = rice_apply_export_blocking(plan, false).unwrap();
         assert_eq!(report.written.len(), 3);
         assert!(report.transaction_id.is_some());
@@ -4089,7 +4156,7 @@ mod tests {
     #[test]
     fn milestone_r_targets_and_import_commands() {
         let targets = rice_targets_info_blocking();
-        assert_eq!(targets.len(), 7);
+        assert_eq!(targets.len(), 8);
         assert_eq!(
             targets.iter().find(|t| t.id == "dms").unwrap().status,
             "unknown"

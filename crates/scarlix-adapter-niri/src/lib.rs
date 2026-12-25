@@ -51,11 +51,10 @@ pub fn niri_action_name(universal_id: &str) -> Option<&'static str> {
 
 /// Honest per-feature support for compositor targets. Statuses are
 /// `supported` / `partial` / `unsupported` / `unknown` and are
-/// claimed only where verified: niri 26.04 was tested on the target
-/// machine; Hyprland is not installed there and its config format is
-/// mid-transition (legacy `hyprland.conf` vs Lua `hyprland.lua`
-/// since 0.55, with conflicting precedence reports), so every
-/// Hyprland cell stays `unknown` and no Hyprland file is generated.
+/// claimed only where verified: niri 26.04 and Hyprland 0.57.2
+/// were both tested offline on the target machine (niri validate /
+/// Hyprland --verify-config). niri stays primary; Hyprland is the
+/// second session / gaming target (feature point 6).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompositorCapability {
@@ -67,12 +66,12 @@ pub struct CompositorCapability {
     pub note: String,
 }
 
-fn cap(feature: &str, label: &str, niri: &str, note: &str) -> CompositorCapability {
+fn cap(feature: &str, label: &str, niri: &str, hyprland: &str, note: &str) -> CompositorCapability {
     CompositorCapability {
         feature: feature.into(),
         label: label.into(),
         niri: niri.into(),
-        hyprland: "unknown".into(),
+        hyprland: hyprland.into(),
         other: "unknown".into(),
         note: note.into(),
     }
@@ -80,36 +79,36 @@ fn cap(feature: &str, label: &str, niri: &str, note: &str) -> CompositorCapabili
 
 pub fn compositor_capability_matrix() -> Vec<CompositorCapability> {
     vec![
-        cap("keybinds", "Keybinds (compositor actions)", "supported",
+        cap("keybinds", "Keybinds (compositor actions)", "supported", "partial",
             "Verified action list from niri 26.04 `msg action --help`; generated binds validated offline."),
-        cap("launch-app", "Launch-app binds (declared name)", "supported",
+        cap("launch-app", "Launch-app binds (declared name)", "supported", "supported",
             "Rendered as spawn with a single application name; no arguments, no shell."),
-        cap("spawn-sh", "Shell-command binds", "unsupported",
+        cap("spawn-sh", "Shell-command binds", "unsupported", "unsupported",
             "Not representable in a rice by design, on any target."),
-        cap("autostart", "Autostart commands", "unsupported",
-            "Not representable in a rice by design, on any target."),
-        cap("window-rules-floating", "Window rules: floating / maximized / fullscreen", "supported",
+        cap("autostart", "Autostart applications (declared names)", "unsupported", "supported",
+            "Declared application names only, never command lines. Hyprland renders hl.on(\"hyprland.start\"); niri generation is not verified, so it is carried in the model only."),
+        cap("window-rules-floating", "Window rules: floating / maximized / fullscreen", "supported", "supported",
             "open-floating / open-maximized / open-fullscreen verified in default config and wiki."),
-        cap("window-rules-workspace", "Window rules: open on workspace", "supported",
+        cap("window-rules-workspace", "Window rules: open on workspace", "supported", "supported",
             "open-on-workspace verified in the official window-rules docs and validate experiment."),
-        cap("window-rules-opacity", "Window rules: opacity", "supported",
+        cap("window-rules-opacity", "Window rules: opacity", "supported", "supported",
             "opacity property verified in the official window-rules docs and validate experiment."),
-        cap("window-rules-corner-radius", "Window rules: corner radius + clip", "supported",
+        cap("window-rules-corner-radius", "Window rules: corner radius + clip", "supported", "partial",
             "geometry-corner-radius / clip-to-geometry verified in default config and wiki."),
-        cap("layout-gaps", "Layout gaps", "supported",
+        cap("layout-gaps", "Layout gaps", "supported", "supported",
             "layout { gaps } verified in default config; logical pixels, rounded."),
-        cap("layout-border-focus-ring", "Border and focus ring", "supported",
+        cap("layout-border-focus-ring", "Border and focus ring", "supported", "partial",
             "layout border/focus-ring width and colors verified in default config; colors come from rice theme tokens."),
-        cap("layout-center-focused", "Center focused column", "supported",
+        cap("layout-center-focused", "Center focused column", "supported", "unsupported",
             "center-focused-column never/always/on-overflow verified in default config."),
-        cap("layout-default-column-width", "Default column width", "supported",
+        cap("layout-default-column-width", "Default column width", "supported", "partial",
             "default-column-width { proportion } verified in default config."),
-        cap("blur", "Blur intent", "unknown",
-            "Carried in the rice model only; no verified niri rendering is generated."),
-        cap("animations", "Animation tuning", "unknown",
-            "Not in the rice model yet; nothing is generated."),
-        cap("hyprland-generation", "Hyprland config generation", "unknown",
-            "Hyprland is not installed on the target machine and the conf-vs-Lua format transition is unverified there; Studio generates no Hyprland file."),
+        cap("blur", "Blur intent", "unknown", "supported",
+            "Hyprland decoration.blur verified; niri rendering is not verified, carried in the model only."),
+        cap("animations", "Animation tuning", "unknown", "supported",
+            "Hyprland curves/leaves verified; niri rendering is not verified, carried in the model only."),
+        cap("hyprland-generation", "Hyprland config generation", "unknown", "supported",
+            "Lua module for Hyprland 0.57.2, offline --verify-config verified. Legacy .conf is never generated."),
     ]
 }
 
@@ -518,7 +517,8 @@ binds {
         assert_eq!(find("keybinds").niri, "supported");
         assert_eq!(find("spawn-sh").niri, "unsupported");
         assert_eq!(find("blur").niri, "unknown");
-        assert!(matrix.iter().all(|c| c.hyprland == "unknown"));
+        assert_eq!(find("hyprland-generation").hyprland, "supported");
+        assert_eq!(find("spawn-sh").hyprland, "unsupported");
         assert!(matrix.iter().all(|c| c.other == "unknown"));
     }
 

@@ -376,8 +376,8 @@ editor. Only niri + Noctalia is verified for both.
 | Platform | App window | Customization target | Status |
 | --- | --- | --- | --- |
 | CachyOS, niri + Noctalia 5.8.0, x86_64 | Yes | Yes (Noctalia adapter, plugin scaffold) | **Verified** (hugox, 2026-12-22) |
-| Arch Linux, niri/Hyprland | Expected (same pacman stack as CachyOS [1][5]) | niri expected; Hyprland not a target yet | Unverified |
-| Hyprland (any distro) | Expected (GTK 3 Wayland client) | Not a target yet | Unverified |
+| Arch Linux, niri/Hyprland | Expected (same pacman stack as CachyOS [1][5]) | niri + Hyprland 0.57.2 Lua module (offline verified on CachyOS) | Partially verified |
+| Hyprland 0.57.2 (any distro) | Expected (GTK 3 Wayland client) | Yes — generated Lua module, `--verify-config` verified; live session owner-verified only | Partially verified |
 | COSMIC | Expected (GTK 3 Wayland client; a COSMIC account exists on the dev machine but the GUI was not verified there) | Not a target yet | Unverified |
 | KDE Plasma (Wayland) | Expected | Not a target yet | Unverified |
 | GNOME (Wayland) | Expected | Not a target yet | Unverified |

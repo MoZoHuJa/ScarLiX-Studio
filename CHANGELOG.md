@@ -6,6 +6,31 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Hyprland Lua generator (2026-12-25, point 6)
+
+- New `scarlix-adapter-hyprland` crate: the rice compositor layer
+  renders to one Studio-owned Lua module
+  (`hyprland/scarlix-studio.lua`) for Hyprland >= 0.57, installed
+  with a single `pcall(require, "scarlix-studio")` line. Legacy
+  hyprlang `.conf` is never generated. niri stays primary;
+  Hyprland is the second session / gaming target.
+- Generated: general/decoration/blur, animation curves/leaves,
+  dwindle/master/scrolling/monocle layout + parameters, window
+  and workspace rules, keybinds from an allowlisted dispatcher
+  table (unsupported actions omitted with a warning), autostart
+  application names only, opt-in gaming preset
+  (allow_tearing + game-content rule). Every string is escaped;
+  command lines are not representable in a rice.
+- Rice model gained `layout`, `animations`, `autostartApps` and
+  `gaming` compositor fields (schema + validation, backwards
+  compatible). Capability matrix now pins Hyprland 0.57.2 cells;
+  Targets chapter and dotfiles export cover the new target;
+  EN/SK UI texts added.
+- Verified offline on hugox against installed Hyprland 0.57.2:
+  `luac -p` and `Hyprland --verify-config` pass on the generated
+  module (negative control with a bogus key fails). Live session
+  behaviour remains owner-verified only.
+
 ### JPEG/WebP wallpaper decoding (2026-12-25, point 5)
 
 - Wallpaper palette extraction now decodes JPEG (`zune-jpeg`,
