@@ -17,12 +17,11 @@ and the project adheres to semantic versioning.
   never generated from scratch. Status: partial, no version
   tested on hugox.
 - New `scarlix-adapter-cosmic` crate: rice theme tokens render
-  to cosmic-config ThemeBuilder RON key files
-  (`CosmicTheme.Dark/Light.Builder/v1/*`: accent, bg_color,
-  tints, success/warning/destructive, corner_radii, gaps,
-  is_frosted), verified against COSMIC 1.12.0 shipped defaults
-  on hugox. Panel/shortcuts not generated; manual copy into
-  `~/.config/cosmic/`, live config never written.
+  to one importable ThemeBuilder `.ron` file (palette, tints,
+  accent, corner radii, gaps, frosted), verified from
+  libcosmic/cosmic-settings 1.12.0 sources. Panel/shortcuts
+  not generated; import via COSMIC Settings, live config
+  never written.
 - Targets chapter lists DMS and COSMIC as partial; capability
   matrices updated. Evidence:
   `docs/adapters/dms-verification.md`,

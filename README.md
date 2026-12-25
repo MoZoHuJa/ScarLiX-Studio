@@ -94,8 +94,8 @@ see `docs/i18n.md`.
 > (topbar quick switch; Studio restyles itself), declarative
 > export formats (colors.json read/write of all 29 tokens,
 > base16/Stylix scheme YAML, presets.json import; COSMIC theme
-> export is partial via the rice target — ThemeBuilder RON keys
-> verified against COSMIC 1.12.0 shipped defaults), and Noctalia dark/light/both palette variants through
+> export is partial via the rice target — ThemeBuilder .ron
+> verified from COSMIC 1.12.0 sources), and Noctalia dark/light/both palette variants through
 > the same transactional plan/apply pipeline; see
 > `docs/theme/README.md`. The new GUI sections still await owner
 > verification. Milestone K adds package-manager sources,
@@ -379,7 +379,7 @@ editor. Only niri + Noctalia is verified for both.
 | CachyOS, niri + Noctalia 5.8.0, x86_64 | Yes | Yes (Noctalia adapter, plugin scaffold) | **Verified** (hugox, 2026-12-22) |
 | Arch Linux, niri/Hyprland | Expected (same pacman stack as CachyOS [1][5]) | niri + Hyprland 0.57.2 Lua module (offline verified on CachyOS) | Partially verified |
 | Hyprland 0.57.2 (any distro) | Expected (GTK 3 Wayland client) | Yes — generated Lua module, `--verify-config` verified; live session owner-verified only | Partially verified |
-| COSMIC | Expected (GTK 3 Wayland client; a COSMIC account exists on the dev machine but the GUI was not verified there) | ThemeBuilder RON keys, partial (1.12.0) | Format verified offline, live unverified |
+| COSMIC | Expected (GTK 3 Wayland client; a COSMIC account exists on the dev machine but the GUI was not verified there) | ThemeBuilder .ron import, partial (1.12.0) | Format verified offline, live unverified |
 | KDE Plasma (Wayland) | Expected | Not a target yet | Unverified |
 | GNOME (Wayland) | Expected | Not a target yet | Unverified |
 | X11 session | Expected to open via GTK 3 X11 backend, but Studio is a Wayland customization editor — compositor/shell features will not apply | No | Unverified |

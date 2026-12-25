@@ -2176,7 +2176,7 @@ pub fn rice_targets_info_blocking() -> Vec<RiceTargetInfo> {
             "cosmic",
             "COSMIC 1.12.0 (theme)",
             "partial",
-            "ThemeBuilder RON key files verified against shipped defaults (config v1); panel/shortcuts not generated, live rendering owner-verified only.",
+            "Importable ThemeBuilder .ron verified from 1.12.0 sources; panel/shortcuts not generated, live import owner-verified only.",
         ),
         info(
             "universal",
@@ -4189,10 +4189,7 @@ mod tests {
             ("waybar", "waybar/config.jsonc"),
             ("quickshell", "quickshell/scarlix/shell.qml"),
             ("dms", "dms/themes/scarlix-theme.json"),
-            (
-                "cosmic",
-                "cosmic/com.system76.CosmicTheme.Dark.Builder/v1/accent",
-            ),
+            ("cosmic", "cosmic/scarlix-theme.ron"),
         ] {
             let dest = temp_project_path(&format!("rice-r-{target}"));
             let plan = rice_plan_export_blocking(

@@ -155,11 +155,11 @@ import validation. Import documents are capped at 2 MiB.
 ### COSMIC (partial, rice target)
 
 Verified 2026-12-25 against the installed COSMIC 1.12.0
-shipped defaults: cosmic-config ThemeBuilder RON key files
-under `com.system76.CosmicTheme.Dark/Light.Builder/v1/`. The
-rice export target `cosmic` generates accent, bg_color, tints,
-success/warning/destructive, corner_radii, gaps and is_frosted
-for manual copy into `~/.config/cosmic/`; panel/shortcuts are
+shipped defaults: a ThemeBuilder `.ron` import file (Theme/Builder config is
+v2 in 1.12; live key files are never written). The rice
+export target `cosmic` generates palette, tints, accent,
+corner radii, gaps and frosted for manual import via
+COSMIC Settings; panel/shortcuts are
 not generated and live rendering is owner-verified only. The
 theme-format list still reports COSMIC as `unknown` there
 because that pipeline is target-independent interchange, not

@@ -1,14 +1,12 @@
 //! COSMIC theme adapter (feature point 7, 2026-12-25).
 //!
-//! Renders the universal rice theme layer into cosmic-config
-//! ThemeBuilder key files (RON, one file per key) for the
-//! installed COSMIC 1.12.0: `com.system76.CosmicTheme.Dark.Builder/v1/*`
-//! or the Light equivalent, chosen from the token variant.
-//! Evidence: shipped defaults under `/usr/share/cosmic/` on the
-//! target machine (cosmic-settings 1.12.0) and the libcosmic
-//! `ThemeBuilder` API. Support is claimed for COSMIC 1.12.0 /
-//! config v1 only; upstream already uses v2 key directories in
-//! newer releases, so the capability matrix pins the version.
+//! Renders the universal rice theme layer into one importable
+//! ThemeBuilder `.ron` file for COSMIC 1.12.0 (Settings ->
+//! Appearance -> Import; import creates a bundle without
+//! activating it). Evidence: libcosmic/cosmic-settings 1.12.0
+//! sources and shipped defaults on the target machine.
+//! Theme/Builder config is v2 in 1.12; live key files are
+//! never written (partial writes and stale Builder risk).
 //!
 //! Safety: Studio exports the key files into a chosen directory
 //! and never writes into the live `~/.config/cosmic/`. Installing
@@ -39,14 +37,6 @@ pub const ADAPTER_ID: &str = "scarlix.cosmic";
 pub const ADAPTER_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const TESTED_COSMIC_VERSION: &str = "1.12.0";
 
-fn builder_id(dark: bool) -> &'static str {
-    if dark {
-        "com.system76.CosmicTheme.Dark.Builder"
-    } else {
-        "com.system76.CosmicTheme.Light.Builder"
-    }
-}
-
 fn rgb(hex: &str) -> Option<(f64, f64, f64)> {
     let hex = hex.strip_prefix('#')?;
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -71,29 +61,6 @@ fn num(v: f64) -> String {
     text
 }
 
-/// `Some((red: …, green: …, blue: …))` — the shipped Builder
-/// shape for accent (no alpha).
-fn ron_rgb(hex: &str) -> Option<String> {
-    let (r, g, b) = rgb(hex)?;
-    Some(format!(
-        "Some((\n    red: {},\n    green: {},\n    blue: {},\n))\n",
-        num(r),
-        num(g),
-        num(b)
-    ))
-}
-
-/// `Some((red: …, green: …, blue: …, alpha: 1.0))` — bg_color shape.
-fn ron_rgba(hex: &str) -> Option<String> {
-    let (r, g, b) = rgb(hex)?;
-    Some(format!(
-        "Some((\n    red: {},\n    green: {},\n    blue: {},\n    alpha: 1.0,\n))\n",
-        num(r),
-        num(g),
-        num(b)
-    ))
-}
-
 fn token<'a>(rice: &'a RiceProject, name: &str, fallback: &'a str) -> &'a str {
     rice.theme
         .tokens
@@ -104,34 +71,46 @@ fn token<'a>(rice: &'a RiceProject, name: &str, fallback: &'a str) -> &'a str {
         .unwrap_or(fallback)
 }
 
-/// Generated ThemeBuilder key files as (relative path, content).
-/// Only verified key shapes from the shipped 1.12.0 defaults.
-pub fn render_cosmic_builder(rice: &RiceProject) -> Vec<(String, String)> {
+fn hex_rgba(hex: &str) -> String {
+    match rgb(hex) {
+        Some((r, g, b)) => format!(
+            "#{:02X}{:02X}{:02X}FF",
+            (r * 255.0).round() as u8,
+            (g * 255.0).round() as u8,
+            (b * 255.0).round() as u8
+        ),
+        None => "#000000FF".into(),
+    }
+}
+
+fn mix(a: &str, b: &str, t: f64) -> String {
+    let (ar, ag, ab) = rgb(a).unwrap_or((0.0, 0.0, 0.0));
+    let (br, bg, bb) = rgb(b).unwrap_or((1.0, 1.0, 1.0));
+    let m = |x: f64, y: f64| ((x + (y - x) * t) * 255.0).round() as u8;
+    format!("#{:02X}{:02X}{:02X}FF", m(ar, br), m(ag, bg), m(ab, bb))
+}
+
+pub const THEME_RON_PATH: &str = "cosmic/scarlix-theme.ron";
+
+/// One importable ThemeBuilder `.ron` file (COSMIC Settings ->
+/// Appearance -> Import). Research 2026-12-25 (libcosmic master,
+/// cosmic-settings 1.12.0): Theme/Builder config is v2 in 1.12,
+/// writing live Builder key files is unsafe (partial writes,
+/// stale Builder, broken RON breaks loading), and the GUI import
+/// creates a bundle without activating it. Palette neutrals are
+/// interpolated background -> text; accents come from tokens.
+pub fn render_cosmic_theme_ron(rice: &RiceProject) -> String {
     let dark = tokens_variant(&rice.theme.tokens) == ThemeVariant::Dark;
-    let base = format!("cosmic/{}/v1", builder_id(dark));
-    let mut files = Vec::new();
-    let mut push = |key: &str, content: String| files.push((format!("{base}/{key}"), content));
-    if let Some(v) = ron_rgb(token(rice, "accent", "#7ee0c3")) {
-        push("accent", v);
-    }
-    if let Some(v) = ron_rgba(token(rice, "background", "#10131a")) {
-        push("bg_color", v);
-    }
-    if let Some(v) = ron_rgb(token(rice, "surface", "#171b24")) {
-        push("neutral_tint", v);
-    }
-    if let Some(v) = ron_rgb(token(rice, "text", "#e8ecf4")) {
-        push("text_tint", v);
-    }
-    if let Some(v) = ron_rgb(token(rice, "success", "#7ee0a3")) {
-        push("success", v);
-    }
-    if let Some(v) = ron_rgb(token(rice, "warning", "#ffd479")) {
-        push("warning", v);
-    }
-    if let Some(v) = ron_rgb(token(rice, "danger", "#ff8a8a")) {
-        push("destructive", v);
-    }
+    let variant = if dark { "Dark" } else { "Light" };
+    let bg = token(rice, "background", "#10131a");
+    let text = token(rice, "text", "#e8ecf4");
+    let neutral = |i: usize| mix(bg, text, i as f64 / 10.0);
+    let accent = hex_rgba(token(rice, "accent", "#7ee0c3"));
+    let primary = hex_rgba(token(rice, "primary", "#8ab4ff"));
+    let secondary = hex_rgba(token(rice, "secondary", "#c4a7e7"));
+    let success = hex_rgba(token(rice, "success", "#7ee0a3"));
+    let warning = hex_rgba(token(rice, "warning", "#ffd479"));
+    let danger = hex_rgba(token(rice, "danger", "#ff8a8a"));
     let radius = rice
         .theme
         .tokens
@@ -144,18 +123,7 @@ pub fn render_cosmic_builder(rice: &RiceProject) -> Vec<(String, String)> {
         let v = num((radius * scale).clamp(0.0, 160.0));
         format!("({v}, {v}, {v}, {v})")
     };
-    push(
-        "corner_radii",
-        format!(
-            "(\n    radius_0: (0.0, 0.0, 0.0, 0.0),\n    radius_xs: {},\n    radius_s: {},\n    radius_m: {},\n    radius_l: {},\n    radius_xl: (160.0, 160.0, 160.0, 160.0),\n)\n",
-            r(0.25),
-            r(0.5),
-            r(1.0),
-            r(2.0)
-        ),
-    );
     let gaps = rice.compositor.gaps.round().clamp(0.0, 64.0) as i64;
-    push("gaps", format!("(0, {gaps})\n"));
     let frosted = rice
         .theme
         .tokens
@@ -164,8 +132,33 @@ pub fn render_cosmic_builder(rice: &RiceProject) -> Vec<(String, String)> {
         .and_then(|e| e.blur_intent)
         .map(|b| b > 0.0)
         .unwrap_or(false);
-    push("is_frosted", format!("{frosted}\n"));
-    files
+    format!(
+        "(\n    palette: {variant}((\n        name: \"ScarLiX Studio\",\n        bright_red: \"{danger}\", bright_green: \"{success}\", bright_orange: \"{warning}\",\n        gray_1: \"{}\", gray_2: \"{}\",\n        neutral_0: \"{}\", neutral_1: \"{}\", neutral_2: \"{}\", neutral_3: \"{}\", neutral_4: \"{}\", neutral_5: \"{}\", neutral_6: \"{}\", neutral_7: \"{}\", neutral_8: \"{}\", neutral_9: \"{}\", neutral_10: \"{}\",\n        accent_blue: \"{primary}\", accent_indigo: \"{primary}\", accent_purple: \"{secondary}\", accent_pink: \"{secondary}\", accent_red: \"{danger}\", accent_orange: \"{warning}\", accent_yellow: \"{warning}\", accent_green: \"{success}\", accent_warm_grey: \"{}\",\n        ext_warm_grey: \"{}\", ext_orange: \"{warning}\", ext_yellow: \"{warning}\", ext_blue: \"{accent}\", ext_purple: \"{secondary}\", ext_pink: \"{danger}\", ext_indigo: \"{primary}\",\n    )),\n    spacing: (space_none: 0, space_xxxs: 4, space_xxs: 8, space_xs: 12, space_s: 16, space_m: 24, space_l: 32, space_xl: 48, space_xxl: 64, space_xxxl: 128),\n    corner_radii: (radius_0: (0.0, 0.0, 0.0, 0.0), radius_xs: {}, radius_s: {}, radius_m: {}, radius_l: {}, radius_xl: (160.0, 160.0, 160.0, 160.0)),\n    neutral_tint: Some(\"{}\"),\n    bg_color: Some(\"{}\"),\n    primary_container_bg: Some(\"{}\"),\n    secondary_container_bg: Some(\"{}\"),\n    text_tint: Some(\"{}\"),\n    accent: Some(\"{accent}\"),\n    success: Some(\"{success}\"),\n    warning: Some(\"{warning}\"),\n    destructive: Some(\"{danger}\"),\n    gaps: (0, {gaps}),\n    active_hint: 3,\n    window_hint: None,\n    frosted: {frosted},\n)\n",
+        neutral(1),
+        neutral(2),
+        neutral(0),
+        neutral(1),
+        neutral(2),
+        neutral(3),
+        neutral(4),
+        neutral(5),
+        neutral(6),
+        neutral(7),
+        neutral(8),
+        neutral(9),
+        neutral(10),
+        neutral(6),
+        neutral(5),
+        r(0.25),
+        r(0.5),
+        r(1.0),
+        r(2.0),
+        hex_rgba(token(rice, "surface", "#171b24")),
+        hex_rgba(bg),
+        hex_rgba(token(rice, "surfaceElevated", "#1f2531")),
+        hex_rgba(token(rice, "surface", "#171b24")),
+        hex_rgba(text),
+    )
 }
 
 pub fn plan_cosmic_rice_export(
@@ -184,7 +177,7 @@ pub fn plan_cosmic_rice_export(
             format!("{} exists and is not a directory", dest_dir.display()),
         ));
     }
-    let generated = render_cosmic_builder(rice);
+    let generated = vec![(THEME_RON_PATH.to_string(), render_cosmic_theme_ron(rice))];
     let rice_content = scarlix_core::rice::canonical_rice_json(rice);
     let provenance = Provenance::studio(ADAPTER_ID, ADAPTER_VERSION, &manifest.project.id);
     let mut manifest_files: Vec<(&str, String)> = generated
@@ -205,9 +198,9 @@ pub fn plan_cosmic_rice_export(
         None,
     );
     let dark = tokens_variant(&rice.theme.tokens) == ThemeVariant::Dark;
+    let _ = dark;
     let mut warnings = vec![format!(
-        "Install manually: copy cosmic/{}/ into ~/.config/cosmic/ (keep your previous directory to revert). Studio never writes into the live COSMIC configuration. Key shapes verified against COSMIC {TESTED_COSMIC_VERSION} shipped defaults (config v1); newer COSMIC uses v2 key directories. Live rendering is owner-verified only.",
-        builder_id(dark)
+        "Import manually: COSMIC Settings -> Desktop -> Appearance -> Import -> {THEME_RON_PATH}. Import creates a bundle without activating it; activation is your click. Studio never writes into the live COSMIC configuration. ThemeBuilder RON shape verified from libcosmic/cosmic-settings {TESTED_COSMIC_VERSION} sources; live import is owner-verified only. Interface keys (gaps/frosted/spacing) may be preserved from the live theme on GUI import."
     )];
     warnings.push(
         "Theme layer only (partial): panel/dock layout, shortcuts and window rules are not generated; they stay in rice/rice.json for other targets.".into(),
@@ -266,7 +259,7 @@ impl DesktopAdapter for CosmicAdapter {
             version: ADAPTER_VERSION.into(),
             sdk_compatibility: ">=1.0.0 <2.0.0".into(),
             description: format!(
-                "Exports cosmic-config ThemeBuilder RON key files from a universal rice (verified key shapes only). Tested format: COSMIC {TESTED_COSMIC_VERSION} config v1."
+                "Exports an importable COSMIC ThemeBuilder .ron theme from a universal rice. Tested format: COSMIC {TESTED_COSMIC_VERSION}."
             ),
             license: "MIT".into(),
             entrypoint: Entrypoint {
@@ -306,7 +299,7 @@ impl DesktopAdapter for CosmicAdapter {
             version_tested: false,
             support_status: if installed { "partial" } else { "not-installed" }.into(),
             warning: Some(format!(
-                "ThemeBuilder key shapes verified against COSMIC {TESTED_COSMIC_VERSION} shipped defaults; live rendering owner-verified only."
+                "ThemeBuilder .ron shape verified from COSMIC {TESTED_COSMIC_VERSION} sources; live import owner-verified only."
             )),
             details: vec![if installed {
                 "cosmic-settings binary found in PATH".into()
@@ -321,7 +314,7 @@ impl DesktopAdapter for CosmicAdapter {
         CapabilityReport {
             adapter_id: ADAPTER_ID.into(),
             capabilities: vec![
-                CapabilitySupport::new("theme.colors", Adapted, Some("Accent/background/tints/success/warning/destructive as ThemeBuilder RON keys.")),
+                CapabilitySupport::new("theme.colors", Adapted, Some("Palette, accent/background/tints/success/warning/destructive in the ThemeBuilder .ron.")),
                 CapabilitySupport::new("theme.variant", Adapted, Some("Dark/Light Builder chosen from token variant; mode switch itself is not written.")),
                 CapabilitySupport::new("theme.spacing", Adapted, Some("Gaps key from the compositor layer; spacing scale not generated.")),
                 CapabilitySupport::new("theme.blur", Adapted, Some("is_frosted from blur intent.")),
@@ -330,7 +323,7 @@ impl DesktopAdapter for CosmicAdapter {
                 CapabilitySupport::new("rice.desktop-widgets", Unsupported, Some("COSMIC has no desktop widget layer in this adapter.")),
                 CapabilitySupport::new("rice.compositor-keybinds", Unsupported, Some("COSMIC shortcuts are not generated yet.")),
                 CapabilitySupport::new("preview.live", Unsupported, Some("No live preview.")),
-                CapabilitySupport::new("install.user-scope", Adapted, Some("Manual copy into ~/.config/cosmic/; Studio never writes live config.")),
+                CapabilitySupport::new("install.user-scope", Adapted, Some("Manual import via COSMIC Settings; Studio never writes live config.")),
             ],
         }
     }
@@ -344,7 +337,7 @@ impl DesktopAdapter for CosmicAdapter {
                 "cosmic.theme.builder",
                 "theme",
                 CompatibilityStatus::Adapted,
-                "ThemeBuilder RON key files verified against COSMIC 1.12.0 shipped defaults (config v1); panel/shortcuts not generated.",
+                "ThemeBuilder .ron verified from COSMIC 1.12.0 sources; panel/shortcuts not generated.",
             )],
         }
     }
@@ -383,24 +376,14 @@ mod tests {
     }
 
     #[test]
-    fn builder_keys_match_shipped_shapes() {
+    fn theme_ron_matches_themebuilder_shape() {
         let rice = rice_from_template("cozy-top", "Test", tokens()).unwrap();
-        let files = render_cosmic_builder(&rice);
-        let get = |key: &str| {
-            files
-                .iter()
-                .find(|(p, _)| p.ends_with(&format!("/{key}")))
-                .map(|(_, c)| c.clone())
-                .unwrap_or_else(|| panic!("missing {key}"))
-        };
-        assert!(files[0]
-            .0
-            .starts_with("cosmic/com.system76.CosmicTheme.Dark.Builder/v1/"));
-        assert!(get("accent").starts_with("Some((\n    red:"));
-        assert!(get("bg_color").contains("alpha: 1.0"));
-        assert!(get("corner_radii").contains("radius_m:"));
-        assert!(get("gaps").starts_with("(0, "));
-        assert_eq!(get("is_frosted").trim(), "false");
+        let ron = render_cosmic_theme_ron(&rice);
+        assert!(ron.contains("palette: Dark(("));
+        assert!(ron.contains("neutral_10:"));
+        assert!(ron.contains("accent: Some(\"#7EE0C3FF\")"));
+        assert!(ron.contains("corner_radii:"));
+        assert!(ron.contains("gaps: (0, "));
     }
 
     #[test]
@@ -412,10 +395,7 @@ mod tests {
         let rice = rice_from_template("cozy-top", "Test", tokens()).unwrap();
         let dest = std::env::temp_dir().join(format!("scarlix-cosmic-{}", std::process::id()));
         let plan = plan_cosmic_rice_export(&manifest, &rice, &dest).unwrap();
-        assert!(plan
-            .files
-            .iter()
-            .any(|f| f.relative_path.ends_with("/accent")));
-        assert!(plan.warnings.iter().any(|w| w.contains("Install manually")));
+        assert!(plan.files.iter().any(|f| f.relative_path == THEME_RON_PATH));
+        assert!(plan.warnings.iter().any(|w| w.contains("Import manually")));
     }
 }

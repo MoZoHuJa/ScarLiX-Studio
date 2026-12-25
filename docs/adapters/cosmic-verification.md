@@ -1,49 +1,50 @@
 # COSMIC adapter — verification evidence
 
-Date: 2026-12-25 (feature point 7). Installed on hugox:
-COSMIC 1.12.0 (cosmic-settings 1.12.0-2.1, cosmic-comp
-1.12.0-2.1). Support is claimed for COSMIC 1.12.0 / config v1
-only.
+Date: 2026-12-25 (feature point 7). Sources: official
+`pop-os/libcosmic` (master `ea55b48`, MPL-2.0),
+`pop-os/cosmic-settings` 1.12.0 (GPL-3.0, format studied, no
+code copied), shipped defaults under `/usr/share/cosmic/` on
+hugox (COSMIC 1.12.0). Support is claimed for COSMIC 1.12.0.
 
-## Verified from the installed package
+## Verified format
 
-Shipped defaults under `/usr/share/cosmic/` (cosmic-settings):
-
-- Theme config is cosmic-config: one RON file per key under
-  `com.system76.CosmicTheme.Dark.Builder/v1/` and
-  `com.system76.CosmicTheme.Light.Builder/v1/` (ThemeBuilder),
-  plus the built `CosmicTheme.Dark/Light` key sets and
-  `CosmicTheme.Mode/v1/{auto_switch,is_dark}`.
-- Builder keys: `accent`, `active_hint`, `bg_color`,
-  `corner_radii`, `destructive`, `gaps`, `is_frosted`,
-  `neutral_tint`, `palette`, `primary_container_bg`,
-  `secondary_container_bg`, `spacing`, `success`, `text_tint`,
-  `warning`, `window_hint`.
-- Shapes read verbatim from the shipped files: `accent` is
-  `Some((red: f, green: f, blue: f))`, `bg_color` adds
-  `alpha: 1.0`, `corner_radii` is a struct of
-  `radius_0/xs/s/m/l/xl` 4-tuples, `gaps` is `(0, 8)`,
-  `is_frosted` is a bool, unset optional colors are `None`.
-- Theme bundles ship as
-  `com.system76.CosmicThemeBundle.<name>.{Builder,Theme,Background,Package}`.
+- cosmic-config: one RON file per key under
+  `~/.config/cosmic/<CONFIG_ID>/v<VERSION>/<key>`; Theme and
+  ThemeBuilder are **v2** in 1.12 (`CosmicTheme.Dark/Light`,
+  `.Dark.Builder/.Light.Builder`), Mode is v1. v2 colors are
+  hex strings `"#RRGGBBAA"`.
+- ThemeBuilder has 26 fields; required in a `.ron` import file:
+  `palette` (enum `Dark(…)`/`Light(…)` with 34 color fields),
+  `spacing`, `corner_radii`, `neutral_tint`, `bg_color`,
+  `primary_container_bg`, `secondary_container_bg`,
+  `text_tint`, `accent`, `success`, `warning`, `destructive`,
+  `gaps`, `active_hint`, `window_hint`. The rest have defaults.
+- GUI import (Settings → Desktop → Appearance → Import)
+  accepts `*.ron`/`*.zip`, creates a bundle, does **not**
+  activate it, and preserves the current appearance first.
+  Interface keys (`spacing`, `gaps`, `frosted*`, `alpha_map`,
+  `active_hint`) are preserved from the live theme on import.
+- Writing live Builder/Theme key files directly is unsafe:
+  partial writes, stale Builder, and a broken RON key breaks
+  loading instead of falling back. Studio never does it.
+- `cosmic-settings appearance import <file.ron>` applies live
+  immediately; it is not a validator. Bundle ZIPs can be
+  validated offline with `cosmic-bundle-validator` (GPL-3.0,
+  external tool only).
 
 ## What Studio generates (partial)
 
-ThemeBuilder key files for the Dark or Light builder (chosen
-from the token variant): `accent`, `bg_color`, `neutral_tint`,
-`text_tint`, `success`, `warning`, `destructive`,
-`corner_radii`, `gaps`, `is_frosted`. Export goes to a chosen
-directory; installing is a manual copy into `~/.config/cosmic/`.
-Studio never writes live COSMIC config.
+One importable `cosmic/scarlix-theme.ron` ThemeBuilder file:
+palette (neutrals interpolated background → text, accents from
+tokens), spacing defaults, corner radii from shape tokens,
+tints/accent/success/warning/destructive, gaps, frosted.
+Export goes to a chosen directory; import and activation are
+the user's clicks in COSMIC Settings.
 
 ## Not generated / unverified
 
-- `palette`, `spacing`, container backgrounds, `window_hint`,
-  `active_hint`: shapes are complex or semantics unverified, so
-  they are left at the user's existing values.
-- Panel/dock layout, shortcuts, window rules: not generated.
-- Live rendering in a COSMIC session: owner-verified only; no
-  session was launched for this work.
-- Newer COSMIC releases use `v2` key directories upstream; the
-  v1 shapes here are pinned to 1.12.0 and must be re-verified
-  before claiming newer versions.
+- Bundle ZIP, wallpaper/icon/cursor/font assets, panel/dock
+  layout, shortcuts, window rules.
+- Live import/activation on hardware: owner-verified only; no
+  COSMIC session was launched for this work.
+- Format stability after 1.12 (bundle format v1, Theme v2).
