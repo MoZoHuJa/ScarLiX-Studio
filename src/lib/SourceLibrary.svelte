@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     componentDiscard,
     componentInstallApply,
@@ -98,6 +99,18 @@
       .filter(([, on]) => on)
       .map(([id]) => id),
   );
+
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void cacheRoot;
+    untrack(() => {
+      if (componentPlan) {
+        componentPlan = null;
+        approveComponentOverwrite = false;
+      }
+    });
+  });
 
   function errorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;

@@ -15,8 +15,15 @@ impl AdapterRegistry {
         Self::default()
     }
 
-    pub fn register(&mut self, adapter: Box<dyn DesktopAdapter>) {
+    /// Register an adapter; a duplicate id is refused (returns
+    /// false) so `get` can never silently shadow (audit S7).
+    pub fn register(&mut self, adapter: Box<dyn DesktopAdapter>) -> bool {
+        let id = adapter.manifest().id;
+        if self.adapters.iter().any(|a| a.manifest().id == id) {
+            return false;
+        }
         self.adapters.push(adapter);
+        true
     }
 
     pub fn manifests(&self) -> Vec<AdapterManifest> {

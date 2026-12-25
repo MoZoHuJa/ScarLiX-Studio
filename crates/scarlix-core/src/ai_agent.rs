@@ -368,6 +368,27 @@ pub fn apply_approved(
             "explicit approval is required before applying an AI proposal",
         ));
     }
+    // Recompute the hash from the tokens and re-run verification
+    // (including the contrast floor): a fabricated VerifiedProposal
+    // with valid=true and a matching arbitrary hash must not apply
+    // (audit V3).
+    let tokens = verified
+        .tokens
+        .as_ref()
+        .ok_or_else(|| ValidationError::new("proposal", "verified proposal carries no tokens"))?;
+    let reverified = verify_tokens(tokens, None);
+    if !reverified.valid {
+        return Err(ValidationError::new(
+            "proposal",
+            "proposal no longer passes verification (schema/contrast)",
+        ));
+    }
+    if reverified.proposal_hash != verified.proposal_hash {
+        return Err(ValidationError::new(
+            "approval.proposalHash",
+            "proposal hash does not match its tokens; it was changed after verification",
+        ));
+    }
     if approval.proposal_hash != verified.proposal_hash {
         return Err(ValidationError::new(
             "approval.proposalHash",
@@ -375,10 +396,7 @@ pub fn apply_approved(
              different proposal was approved",
         ));
     }
-    verified
-        .tokens
-        .clone()
-        .ok_or_else(|| ValidationError::new("proposal", "verified proposal carries no tokens"))
+    Ok(tokens.clone())
 }
 
 #[cfg(test)]

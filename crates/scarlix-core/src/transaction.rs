@@ -38,8 +38,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::storage::{atomic_write_bytes, resolve_inside, ProjectError};
-use crate::validate::is_safe_relative_path;
+use crate::storage::{atomic_write_bytes, read_string_bounded, resolve_inside, ProjectError};
+use crate::validate::{is_reserved_bookkeeping_path, is_safe_relative_path};
 
 pub const BACKUP_DIR: &str = ".scarlix-backups";
 pub const MANAGED_MANIFEST_FILE: &str = ".scarlix-managed.json";
@@ -77,7 +77,16 @@ struct TransactionManifest {
     /// What produced the transaction, e.g. `export:scarlix.noctalia`,
     /// `package-install`, `package-uninstall`.
     kind: String,
+    /// `begun`, `committed` or `rolled-back` (audit V5). Manifests
+    /// written before this field existed deserialize as `committed`
+    /// for backward compatibility.
+    #[serde(default = "default_tx_state")]
+    state: String,
     entries: Vec<TransactionEntry>,
+}
+
+fn default_tx_state() -> String {
+    "committed".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,20 +157,57 @@ fn current_file_hash(path: &Path) -> Result<Option<String>, ProjectError> {
     }
 }
 
+fn tx_number(id: &str) -> Option<u64> {
+    id.strip_prefix("tx-").and_then(|n| n.parse::<u64>().ok())
+}
+
 fn list_transaction_ids(dest_dir: &Path) -> Vec<String> {
     let backup_root = dest_dir.join(BACKUP_DIR);
+    // A symlinked backup root is never followed (audit V7).
+    if fs::symlink_metadata(&backup_root)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Vec::new();
+    }
     let mut ids: Vec<String> = fs::read_dir(&backup_root)
         .map(|entries| {
             entries
                 .filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir())
+                .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
                 .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|name| name.starts_with("tx-"))
+                .filter(|name| tx_number(name).is_some())
                 .collect()
         })
         .unwrap_or_default();
-    ids.sort();
+    // Numeric order: tx-10000 is newer than tx-9999 (audit V5).
+    ids.sort_by_key(|id| tx_number(id).unwrap_or(0));
     ids
+}
+
+/// Refuse if any existing component of `path` below `base` is a
+/// symlink, so pre-planted symlink structure cannot redirect backup
+/// writes outside the destination (audit V7).
+fn refuse_symlink_components(base: &Path, path: &Path) -> Result<(), ProjectError> {
+    let mut current = base.to_path_buf();
+    if let Ok(relative) = path.strip_prefix(base) {
+        for component in relative.components() {
+            current.push(component);
+            if fs::symlink_metadata(&current)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                return Err(ProjectError::new(
+                    "TX_DEST_INVALID",
+                    format!(
+                        "{} is a symlink; refusing to write through it",
+                        current.display()
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn next_transaction_id(dest_dir: &Path) -> String {
@@ -197,11 +243,18 @@ impl Transaction {
     ) -> Result<Self, ProjectError> {
         fs::create_dir_all(dest_dir)
             .map_err(|e| io(&format!("creating {}", dest_dir.display()), &e))?;
+        let mut seen = std::collections::BTreeSet::new();
         for entry in &entries {
-            if !is_safe_relative_path(&entry.path) {
+            if !is_safe_relative_path(&entry.path) || is_reserved_bookkeeping_path(&entry.path) {
                 return Err(ProjectError::new(
                     "TX_PLAN_INVALID",
-                    format!("unsafe transaction path {:?}", entry.path),
+                    format!("unsafe or reserved transaction path {:?}", entry.path),
+                ));
+            }
+            if !seen.insert(entry.path.clone()) {
+                return Err(ProjectError::new(
+                    "TX_PLAN_INVALID",
+                    format!("duplicate transaction path {:?}", entry.path),
                 ));
             }
             let current = current_file_hash(&dest_dir.join(&entry.path))?;
@@ -215,9 +268,45 @@ impl Transaction {
         let id = next_transaction_id(dest_dir);
         let backup_dir = dest_dir.join(BACKUP_DIR).join(&id);
         let files_dir = backup_dir.join("files");
+        refuse_symlink_components(dest_dir, &files_dir)?;
         fs::create_dir_all(&files_dir)
             .map_err(|e| io(&format!("creating {}", files_dir.display()), &e))?;
-        for entry in &entries {
+        refuse_symlink_components(dest_dir, &files_dir)?;
+        // From here on, any failure removes the incomplete backup dir
+        // so it can never block undo of an earlier transaction (V5).
+        if let Err(e) = Self::backup_entries(dest_dir, &files_dir, &entries) {
+            let _ = fs::remove_dir_all(&backup_dir);
+            return Err(e);
+        }
+        let manifest = TransactionManifest {
+            format: TRANSACTION_FORMAT.into(),
+            format_version: FORMAT_VERSION.into(),
+            id: id.clone(),
+            kind: kind.to_string(),
+            state: "begun".into(),
+            entries,
+        };
+        let mut text = serde_json::to_string_pretty(&manifest)
+            .map_err(|e| ProjectError::new("TX_INVALID", format!("transaction manifest: {e}")))?;
+        text.push('\n');
+        if let Err(e) = atomic_write_bytes(&backup_dir.join(TRANSACTION_FILE), text.as_bytes()) {
+            let _ = fs::remove_dir_all(&backup_dir);
+            return Err(e);
+        }
+        Ok(Self {
+            dest_dir: dest_dir.to_path_buf(),
+            id,
+            backup_dir,
+            manifest,
+        })
+    }
+
+    fn backup_entries(
+        dest_dir: &Path,
+        files_dir: &Path,
+        entries: &[TransactionEntry],
+    ) -> Result<(), ProjectError> {
+        for entry in entries {
             if entry.existed_before {
                 let source = resolve_inside(dest_dir, &entry.path)?;
                 let bytes = fs::read(&source)
@@ -229,6 +318,7 @@ impl Transaction {
                     ));
                 }
                 let backup_path = files_dir.join(&entry.path);
+                refuse_symlink_components(dest_dir, &backup_path)?;
                 if let Some(parent) = backup_path.parent() {
                     fs::create_dir_all(parent)
                         .map_err(|e| io(&format!("creating {}", parent.display()), &e))?;
@@ -236,27 +326,20 @@ impl Transaction {
                 atomic_write_bytes(&backup_path, &bytes)?;
             }
         }
-        let manifest = TransactionManifest {
-            format: TRANSACTION_FORMAT.into(),
-            format_version: FORMAT_VERSION.into(),
-            id: id.clone(),
-            kind: kind.to_string(),
-            entries,
-        };
-        let mut text = serde_json::to_string_pretty(&manifest)
-            .map_err(|e| ProjectError::new("TX_INVALID", format!("transaction manifest: {e}")))?;
-        text.push('\n');
-        atomic_write_bytes(&backup_dir.join(TRANSACTION_FILE), text.as_bytes())?;
-        Ok(Self {
-            dest_dir: dest_dir.to_path_buf(),
-            id,
-            backup_dir,
-            manifest,
-        })
+        Ok(())
     }
 
     /// Mark the transaction committed: update the managed-path
     /// manifest so doctor knows what Studio owns and at which hash.
+    fn write_manifest_state(&self, state: &str) -> Result<(), ProjectError> {
+        let mut manifest = self.manifest.clone();
+        manifest.state = state.into();
+        let mut text = serde_json::to_string_pretty(&manifest)
+            .map_err(|e| ProjectError::new("TX_INVALID", format!("transaction manifest: {e}")))?;
+        text.push('\n');
+        atomic_write_bytes(&self.backup_dir.join(TRANSACTION_FILE), text.as_bytes())
+    }
+
     pub fn commit(&self) -> Result<(), ProjectError> {
         let mut managed = read_managed_manifest(&self.dest_dir).unwrap_or(ManagedManifest {
             format: MANAGED_FORMAT.into(),
@@ -275,14 +358,18 @@ impl Transaction {
             }
         }
         managed.last_transaction_id = Some(self.id.clone());
-        write_managed_manifest(&self.dest_dir, &managed)
+        write_managed_manifest(&self.dest_dir, &managed)?;
+        self.write_manifest_state("committed")
     }
 
     /// Restore the pre-transaction state after a failed apply.
     /// Best-effort per file; the first error is reported but the
     /// remaining files are still restored.
     pub fn rollback(&self) -> Result<(), ProjectError> {
-        restore_entries(&self.dest_dir, &self.backup_dir, &self.manifest.entries).map(|_| ())
+        restore_entries(&self.dest_dir, &self.backup_dir, &self.manifest.entries)?;
+        // Mark rolled-back so undo skips it and targets the previous
+        // committed transaction instead (audit V5).
+        self.write_manifest_state("rolled-back")
     }
 }
 
@@ -300,6 +387,12 @@ fn restore_entries(
     for entry in entries {
         let result = (|| -> Result<bool, ProjectError> {
             let dest = resolve_inside(dest_dir, &entry.path)?;
+            // Idempotent: already-restored files are success, so a
+            // retry after a partial restore can finish (audit V6).
+            if current_file_hash(&dest).ok().flatten() == entry.before_hash && entry.existed_before
+            {
+                return Ok(true);
+            }
             if entry.existed_before {
                 let backup_path = backup_dir.join("files").join(&entry.path);
                 let bytes = fs::read(&backup_path).map_err(|e| {
@@ -316,6 +409,12 @@ fn restore_entries(
                 atomic_write_bytes(&dest, &bytes)?;
                 Ok(true)
             } else {
+                if dest.symlink_metadata().is_ok() && !dest.is_file() {
+                    return Err(ProjectError::new(
+                        "TX_DEST_INVALID",
+                        format!("{} exists and is not a regular file", dest.display()),
+                    ));
+                }
                 if dest.is_file() {
                     fs::remove_file(&dest)
                         .map_err(|e| io(&format!("removing {}", dest.display()), &e))?;
@@ -341,7 +440,7 @@ fn restore_entries(
 
 fn read_transaction(dest_dir: &Path, id: &str) -> Result<TransactionManifest, ProjectError> {
     let path = dest_dir.join(BACKUP_DIR).join(id).join(TRANSACTION_FILE);
-    let text = fs::read_to_string(&path).map_err(|_| {
+    let text = read_string_bounded(&path, 4 * 1024 * 1024).map_err(|_| {
         ProjectError::new(
             "TX_NOT_FOUND",
             format!("no transaction {id} in {}", dest_dir.display()),
@@ -360,16 +459,39 @@ fn read_transaction(dest_dir: &Path, id: &str) -> Result<TransactionManifest, Pr
 /// after-hash, so a newer user edit is never silently discarded.
 pub fn undo_last_transaction(dest_dir: &Path) -> Result<UndoReport, ProjectError> {
     let ids = list_transaction_ids(dest_dir);
-    let id = ids.last().ok_or_else(|| {
+    // Latest *committed* transaction; incomplete (no manifest),
+    // begun and rolled-back directories are skipped, never blocking
+    // undo of an earlier committed transaction (audit V5).
+    let mut chosen: Option<(String, TransactionManifest)> = None;
+    for id in ids.iter().rev() {
+        if let Ok(manifest) = read_transaction(dest_dir, id) {
+            if manifest.state == "committed" {
+                chosen = Some((id.clone(), manifest));
+                break;
+            }
+        }
+    }
+    let (id, manifest) = chosen.ok_or_else(|| {
         ProjectError::new(
             "TX_NOTHING_TO_UNDO",
-            format!("no apply transaction recorded in {}", dest_dir.display()),
+            format!(
+                "no committed apply transaction recorded in {}",
+                dest_dir.display()
+            ),
         )
     })?;
-    let manifest = read_transaction(dest_dir, id)?;
     for entry in &manifest.entries {
+        if !is_safe_relative_path(&entry.path) || is_reserved_bookkeeping_path(&entry.path) {
+            return Err(ProjectError::new(
+                "TX_PLAN_INVALID",
+                format!("unsafe or reserved transaction path {:?}", entry.path),
+            ));
+        }
         let current = current_file_hash(&dest_dir.join(&entry.path))?;
-        if current != entry.after_hash {
+        // Accept the after-state (normal) or the before-state (a
+        // previous undo attempt restored files but bookkeeping
+        // failed; retrying must be able to finish, audit V6).
+        if current != entry.after_hash && current != entry.before_hash {
             return Err(ProjectError::new(
                 "TX_UNDO_CONFLICT",
                 format!(
@@ -379,9 +501,11 @@ pub fn undo_last_transaction(dest_dir: &Path) -> Result<UndoReport, ProjectError
             ));
         }
     }
-    let backup_dir = dest_dir.join(BACKUP_DIR).join(id);
+    let backup_dir = dest_dir.join(BACKUP_DIR).join(&id);
+    refuse_symlink_components(dest_dir, &backup_dir)?;
     let (restored, removed) = restore_entries(dest_dir, &backup_dir, &manifest.entries)?;
-    // Reflect the undo in the managed manifest.
+    // Bookkeeping failures are reported, not hidden behind success
+    // (audit V6); the idempotent checks above make retry safe.
     if let Some(mut managed) = read_managed_manifest(dest_dir) {
         for entry in &manifest.entries {
             match &entry.before_hash {
@@ -393,12 +517,16 @@ pub fn undo_last_transaction(dest_dir: &Path) -> Result<UndoReport, ProjectError
                 }
             }
         }
-        managed.last_transaction_id = ids.iter().rev().nth(1).cloned();
-        let _ = write_managed_manifest(dest_dir, &managed);
+        managed.last_transaction_id = ids
+            .iter()
+            .rev()
+            .skip_while(|candidate| *candidate != &id)
+            .nth(1)
+            .cloned();
+        write_managed_manifest(dest_dir, &managed)?;
     }
-    // The backup has served its purpose; remove it so the next undo
-    // targets the previous transaction.
-    let _ = fs::remove_dir_all(&backup_dir);
+    fs::remove_dir_all(&backup_dir)
+        .map_err(|e| io(&format!("removing backup {}", backup_dir.display()), &e))?;
     Ok(UndoReport {
         dest_dir: dest_dir.display().to_string(),
         transaction_id: id.clone(),
@@ -408,7 +536,7 @@ pub fn undo_last_transaction(dest_dir: &Path) -> Result<UndoReport, ProjectError
 }
 
 fn read_managed_manifest(dest_dir: &Path) -> Option<ManagedManifest> {
-    let text = fs::read_to_string(dest_dir.join(MANAGED_MANIFEST_FILE)).ok()?;
+    let text = read_string_bounded(&dest_dir.join(MANAGED_MANIFEST_FILE), 4 * 1024 * 1024).ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -420,12 +548,28 @@ fn write_managed_manifest(dest_dir: &Path, managed: &ManagedManifest) -> Result<
 }
 
 fn collect_files(dir: &Path, base: &Path, out: &mut Vec<String>) {
+    collect_files_depth(dir, base, out, 0);
+}
+
+fn collect_files_depth(dir: &Path, base: &Path, out: &mut Vec<String>, depth: usize) {
+    if depth > 32 || out.len() > 100_000 {
+        return;
+    }
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.filter_map(|e| e.ok()) {
             let path = entry.path();
-            if path.is_dir() {
-                collect_files(&path, base, out);
-            } else if path.is_file() {
+            // Never follow symlinked directories (audit V7): doctor
+            // must not list/hash outside the destination or loop.
+            let file_type = match entry.file_type() {
+                Ok(t) => t,
+                Err(_) => continue,
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                collect_files_depth(&path, base, out, depth + 1);
+            } else if file_type.is_file() {
                 if let Ok(relative) = path.strip_prefix(base) {
                     out.push(relative.display().to_string());
                 }
@@ -449,6 +593,14 @@ pub fn doctor(dest_dir: &Path) -> DoctorReport {
         }),
         Some(managed) => {
             for (path, recorded_hash) in &managed.files {
+                if !is_safe_relative_path(path) || is_reserved_bookkeeping_path(path) {
+                    findings.push(DoctorFinding {
+                        path: path.clone(),
+                        status: "modified".into(),
+                        detail: "Managed path in the manifest is unsafe or reserved; refusing to follow it.".into(),
+                    });
+                    continue;
+                }
                 match current_file_hash(&dest_dir.join(path)) {
                     Ok(None) => findings.push(DoctorFinding {
                         path: path.clone(),
@@ -661,6 +813,69 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "TX_PLAN_STALE");
+    }
+
+    #[test]
+    fn undo_skips_rolled_back_and_incomplete_transactions() {
+        let dir = TempDir::new("skip-rolled-back");
+        // tx1 committed.
+        let tx1 =
+            Transaction::begin(&dir.0, "test", vec![entry("a.txt", None, Some("one"))]).unwrap();
+        fs::write(dir.0.join("a.txt"), "one").unwrap();
+        tx1.commit().unwrap();
+        // tx2 begun then rolled back.
+        let tx2 = Transaction::begin(
+            &dir.0,
+            "test",
+            vec![entry("a.txt", Some("one"), Some("two"))],
+        )
+        .unwrap();
+        fs::write(dir.0.join("a.txt"), "two").unwrap();
+        tx2.rollback().unwrap();
+        assert_eq!(fs::read_to_string(dir.0.join("a.txt")).unwrap(), "one");
+        // Incomplete tx dir without manifest (crashed begin).
+        fs::create_dir_all(dir.0.join(BACKUP_DIR).join("tx-9999")).unwrap();
+        // Undo must target tx1, not tx2/tx-9999.
+        let undo = undo_last_transaction(&dir.0).unwrap();
+        assert_eq!(undo.transaction_id, "tx-0001");
+        assert!(!dir.0.join("a.txt").exists());
+    }
+
+    #[test]
+    fn reserved_and_duplicate_paths_refused_and_symlink_backup_refused() {
+        let dir = TempDir::new("reserved");
+        assert_eq!(
+            Transaction::begin(
+                &dir.0,
+                "test",
+                vec![entry(".scarlix-managed.json", None, Some("x"))],
+            )
+            .unwrap_err()
+            .code,
+            "TX_PLAN_INVALID"
+        );
+        assert_eq!(
+            Transaction::begin(
+                &dir.0,
+                "test",
+                vec![
+                    entry("a.txt", None, Some("x")),
+                    entry("a.txt", None, Some("y")),
+                ],
+            )
+            .unwrap_err()
+            .code,
+            "TX_PLAN_INVALID"
+        );
+        #[cfg(unix)]
+        {
+            let outside = TempDir::new("outside");
+            std::os::unix::fs::symlink(&outside.0, dir.0.join(BACKUP_DIR)).unwrap();
+            assert!(
+                Transaction::begin(&dir.0, "test", vec![entry("a.txt", None, Some("x"))],).is_err()
+            );
+            assert!(!outside.0.join("tx-0001").exists());
+        }
     }
 
     #[test]

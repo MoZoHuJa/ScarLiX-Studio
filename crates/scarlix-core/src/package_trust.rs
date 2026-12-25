@@ -84,14 +84,20 @@ fn mac_eq(a: &str, b: &str) -> bool {
 }
 
 /// Canonical bytes that get signed: the manifest JSON with sorted
-/// keys (serde_json `Value` maps are BTreeMap-backed without the
-/// `preserve_order` feature) and the signature field removed, so
-/// signing and verification agree regardless of field order on disk.
+/// keys and only the signature *value* blanked. Signer label and
+/// algorithm are authenticated too, as are unknown manifest fields
+/// (preserved via `extra`) — changing the signer after signing
+/// fails verification (audit V11). Note: signatures produced before
+/// this change no longer verify and must be re-signed.
 pub fn canonical_manifest_bytes(manifest: &PackageManifest) -> Result<Vec<u8>, ProjectError> {
     let mut value = serde_json::to_value(manifest)
         .map_err(|e| ProjectError::new("PACKAGE_INVALID", format!("manifest: {e}")))?;
-    if let Some(object) = value.as_object_mut() {
-        object.remove("signature");
+    if let Some(signature) = value
+        .as_object_mut()
+        .and_then(|object| object.get_mut("signature"))
+        .and_then(|s| s.as_object_mut())
+    {
+        signature.insert("value".into(), serde_json::Value::String(String::new()));
     }
     serde_json::to_vec(&value)
         .map_err(|e| ProjectError::new("PACKAGE_INVALID", format!("manifest: {e}")))
@@ -116,14 +122,16 @@ pub fn sign_manifest(
             "signing key is too short (at least 16 bytes); use a long random secret in the environment variable",
         ));
     }
-    manifest.signature = None;
-    let canonical = canonical_manifest_bytes(manifest)?;
-    let value = hmac_sha256_hex(key, &canonical);
     manifest.signature = Some(SignatureMetadata {
         algorithm: HMAC_ALGORITHM.into(),
         signer: signer.trim().to_string(),
-        value,
+        value: String::new(),
     });
+    let canonical = canonical_manifest_bytes(manifest)?;
+    let value = hmac_sha256_hex(key, &canonical);
+    if let Some(signature) = &mut manifest.signature {
+        signature.value = value;
+    }
     Ok(())
 }
 
@@ -132,14 +140,10 @@ pub fn sign_manifest(
 /// here, used, and dropped.
 pub fn signing_key_from_env(env_name: &str) -> Result<Vec<u8>, ProjectError> {
     let name = env_name.trim();
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-    {
+    if !crate::ai::is_secret_env_name(name) {
         return Err(ProjectError::new(
             "PACKAGE_SIGN_INVALID",
-            format!("invalid environment variable name {name:?}"),
+            format!("signing key env {name:?} must be an uppercase name containing a KEY, TOKEN or SECRET segment"),
         ));
     }
     match std::env::var(name) {
@@ -231,24 +235,48 @@ pub fn verify_manifest_signature(
 // Trust levels
 // ---------------------------------------------------------------------------
 
-/// File extensions that mean "this component contains code". A
-/// component with any of these can never be `sandboxed` by Studio.
-const CODE_EXTENSIONS: &[&str] = &[
-    "luau", "lua", "sh", "bash", "zsh", "py", "js", "mjs", "ts", "rb", "pl", "php", "go", "rs",
-    "so", "dll", "dylib", "exe", "bin",
+/// Data/appearance extensions that are honestly code-free. Anything
+/// else — known code (Luau, QML, shell, `.desktop` Exec=, systemd
+/// units, justfile/PKGBUILD), config formats that can carry command
+/// hooks (KDL spawn, conf), extensionless files other than plain
+/// docs, and unknown extensions — counts as code, so `sandboxed`
+/// is never claimed for it (audit V11).
+const DATA_EXTENSIONS: &[&str] = &[
+    "json", "toml", "yaml", "yml", "md", "txt", "png", "jpg", "jpeg", "webp", "gif", "svg", "css",
+    "xml", "csv", "ico", "bmp", "ppm", "license", "lock",
+];
+const DATA_FILENAMES: &[&str] = &[
+    "license",
+    "licence",
+    "copying",
+    "notice",
+    "readme",
+    "authors",
+    "changelog",
+    "news",
 ];
 
 pub fn component_has_code(paths: &[String]) -> bool {
     paths.iter().any(|path| {
         let lower = path.to_ascii_lowercase();
-        lower
-            .rsplit('.')
-            .next()
-            .map(|ext| CODE_EXTENSIONS.contains(&ext))
-            .unwrap_or(false)
-            || lower.ends_with("/makefile")
-            || lower == "makefile"
+        let filename = lower.rsplit('/').next().unwrap_or(&lower);
+        if DATA_FILENAMES.contains(&filename) {
+            return false;
+        }
+        match filename.rsplit_once('.') {
+            Some((_, ext)) => !DATA_EXTENSIONS.contains(&ext),
+            None => true,
+        }
     })
+}
+
+/// Content-aware variant: shebang scripts and ELF binaries count as
+/// code whatever their name.
+pub fn component_content_has_code(paths: &[String], contents: &[&[u8]]) -> bool {
+    component_has_code(paths)
+        || contents
+            .iter()
+            .any(|bytes| bytes.starts_with(b"#!") || bytes.starts_with(b"\x7fELF"))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -368,21 +396,31 @@ struct RecordOnDisk {
 }
 
 fn parse_record(dir: &Path, record_file: &'static str) -> Option<RecordOnDisk> {
-    let text = fs::read_to_string(dir.join(record_file)).ok()?;
+    let text = crate::storage::read_string_bounded(&dir.join(record_file), 4 * 1024 * 1024).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let files = value
-        .get("files")?
-        .as_array()?
-        .iter()
-        .filter_map(|f| {
-            Some((
-                f.get("path")?.as_str()?.to_string(),
-                f.get("sha256")?.as_str()?.to_string(),
-            ))
-        })
-        .collect::<Vec<_>>();
-    if files.iter().any(|(p, _)| !is_safe_relative_path(p)) {
-        return None;
+    // Malformed entries are not silently dropped (audit V11): the
+    // record surfaces with a synthetic modified finding so doctor
+    // reports it unhealthy instead of invisible.
+    let mut malformed = false;
+    let mut files = Vec::new();
+    match value.get("files").and_then(|f| f.as_array()) {
+        Some(entries) => {
+            for f in entries {
+                match (
+                    f.get("path").and_then(|v| v.as_str()),
+                    f.get("sha256").and_then(|v| v.as_str()),
+                ) {
+                    (Some(path), Some(hash)) if is_safe_relative_path(path) => {
+                        files.push((path.to_string(), hash.to_string()));
+                    }
+                    _ => malformed = true,
+                }
+            }
+        }
+        None => malformed = true,
+    }
+    if malformed {
+        files.push(("__malformed_record_entry__".into(), "0".repeat(64)));
     }
     let kind = if record_file == INSTALL_RECORD_FILE {
         "package"
@@ -624,7 +662,7 @@ pub fn apply_pre_studio_rollback(
             "installed state changed since the rollback plan was made; plan again",
         ));
     }
-    if plan.needs_modified_approval && !approve_modified {
+    if fresh.needs_modified_approval && !approve_modified {
         return Err(ProjectError::new(
             "PACKAGE_UNINSTALL_MODIFIED_NOT_APPROVED",
             "modified installed files would be deleted; explicit approval is required",
@@ -640,10 +678,11 @@ pub fn apply_pre_studio_rollback(
             .iter()
             .filter(|(path, _)| record.dir.join(path).is_file())
             .collect();
-        let transaction = if present.is_empty() {
+        let record_present = record.dir.join(record.record_file).is_file();
+        let transaction = if present.is_empty() && !record_present {
             None
         } else {
-            let entries = present
+            let mut entries: Vec<TransactionEntry> = present
                 .iter()
                 .map(|(path, _)| {
                     let current = fs::read(record.dir.join(path)).map(|b| sha256_hex(&b)).ok();
@@ -655,6 +694,16 @@ pub fn apply_pre_studio_rollback(
                     }
                 })
                 .collect();
+            if record_present {
+                entries.push(TransactionEntry {
+                    path: record.record_file.into(),
+                    existed_before: true,
+                    before_hash: fs::read(record.dir.join(record.record_file))
+                        .map(|b| sha256_hex(&b))
+                        .ok(),
+                    after_hash: None,
+                });
+            }
             Some(Transaction::begin(
                 &record.dir,
                 "pre-studio-rollback",
@@ -684,12 +733,36 @@ pub fn apply_pre_studio_rollback(
         };
         if let Err(error) = delete_all(&mut deleted_files) {
             if let Some(tx) = &transaction {
-                let _ = tx.rollback();
+                if let Err(rollback_error) = tx.rollback() {
+                    return Err(ProjectError::new(
+                        "PACKAGE_ROLLBACK_FAILED",
+                        format!(
+                            "rollback failed ({error}) and restoring also failed ({rollback_error}); backup is in {}",
+                            tx.backup_dir.display()
+                        ),
+                    ));
+                }
             }
             return Err(error);
         }
         if let Some(tx) = &transaction {
-            tx.commit()?;
+            if let Err(commit_error) = tx.commit() {
+                return Err(match tx.rollback() {
+                    Ok(()) => ProjectError::new(
+                        "PACKAGE_COMMIT_FAILED",
+                        format!(
+                            "rollback bookkeeping failed ({commit_error}); deleted files were restored"
+                        ),
+                    ),
+                    Err(rollback_error) => ProjectError::new(
+                        "PACKAGE_ROLLBACK_FAILED",
+                        format!(
+                            "rollback bookkeeping failed ({commit_error}) and restoring also failed ({rollback_error}); backup is in {}",
+                            tx.backup_dir.display()
+                        ),
+                    ),
+                });
+            }
         }
         // Remove now-empty payload directories bottom-up; the install
         // dir itself remains while it holds the rollback backup.
@@ -779,6 +852,7 @@ mod tests {
             }],
             lockfile: None,
             signature: None,
+            extra: Default::default(),
         }
     }
 
@@ -812,6 +886,13 @@ mod tests {
         assert_eq!(verify_manifest_signature(&m, None).status, "no-key");
         assert_eq!(
             verify_manifest_signature(&m, Some(b"wrong-key-wrong-key")).status,
+            "failed"
+        );
+        // Tampering with the signer label breaks verification (V11).
+        let mut m_signer = m.clone();
+        m_signer.signature.as_mut().unwrap().signer = "mallory".into();
+        assert_eq!(
+            verify_manifest_signature(&m_signer, Some(key)).status,
             "failed"
         );
         // Tampering with any signed field breaks verification.
@@ -870,6 +951,21 @@ mod tests {
             validate_trust_level("yolo", &data).unwrap_err().code,
             "TRUST_LEVEL_INVALID"
         );
+        for code_path in [
+            "shell.qml",
+            "app.desktop",
+            "unit.service",
+            "justfile",
+            "PKGBUILD",
+            "run-me",
+            "config.kdl",
+        ] {
+            assert!(component_has_code(&[code_path.to_string()]), "{code_path}");
+        }
+        assert!(component_content_has_code(
+            &["data.json".to_string()],
+            &[b"#!/bin/sh\nevil".as_slice()]
+        ));
     }
 
     fn write_install(root: &Path, rel: &str, record_file: &str, id_key: &str, id: &str) {

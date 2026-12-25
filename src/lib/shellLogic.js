@@ -44,7 +44,8 @@ export function supportLabel(status) {
 /** CSS variables theming the picker preview from the target tokens. */
 export function targetPreviewVars(tokens) {
   const colors = tokens?.colors ?? {};
-  const pick = (name, fallback) => colors[name] ?? fallback;
+  const pick = (name, fallback) =>
+    /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(colors[name] ?? "") ? colors[name] : fallback;
   return {
     "--shell-preview-background": pick("background", "#10131c"),
     "--shell-preview-surface": pick("surface", "#191e2b"),

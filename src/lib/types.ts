@@ -405,6 +405,8 @@ export interface AiRequestPreview {
   prompt: string;
   sendsProjectData: boolean;
   requiresConsent: boolean;
+  /** Hash binding consent to exactly this previewed request. */
+  requestHash: string;
 }
 
 export interface ThemeProposal {

@@ -22,9 +22,14 @@
 
   let host: HTMLDivElement | undefined = $state();
   let loadError = $state("");
-  let editor: { dispose(): void; getValue(): string; setValue(v: string): void } | null =
-    null;
+  let editor: {
+    dispose(): void;
+    getValue(): string;
+    setValue(v: string): void;
+    getModel(): { dispose(): void } | null;
+  } | null = null;
   let applyingExternal = false;
+  let destroyed = false;
 
   onMount(async () => {
     try {
@@ -38,7 +43,7 @@
       };
       // JSON language support (syntax highlighting + basic diagnostics).
       await import("monaco-editor/esm/vs/language/json/monaco.contribution");
-      if (!host) return;
+      if (!host || destroyed) return;
       const created = monaco.editor.create(host, {
         value,
         language,
@@ -70,6 +75,8 @@
   });
 
   onDestroy(() => {
+    destroyed = true;
+    editor?.getModel()?.dispose();
     editor?.dispose();
     editor = null;
   });

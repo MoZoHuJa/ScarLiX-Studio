@@ -492,7 +492,19 @@ pub fn teardown_steps(mode: &ModeProfile) -> Vec<ModeStep> {
 pub struct ActiveModeState {
     pub mode_id: String,
     pub frozen_pids: Vec<u32>,
+    /// Identity (start time + executable) per frozen pid, so thaw
+    /// never signals a recycled PID (audit V9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frozen_processes: Vec<FrozenProcess>,
     pub overlay_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrozenProcess {
+    pub pid: u32,
+    pub process_start_time: Option<String>,
+    pub executable: Option<String>,
 }
 
 pub fn mode_state_path(state_dir: &Path) -> PathBuf {
@@ -500,8 +512,31 @@ pub fn mode_state_path(state_dir: &Path) -> PathBuf {
 }
 
 pub fn read_active_mode(state_dir: &Path) -> Option<ActiveModeState> {
-    let text = std::fs::read_to_string(mode_state_path(state_dir)).ok()?;
-    serde_json::from_str(&text).ok()
+    read_active_mode_result(state_dir).ok().flatten()
+}
+
+/// Corrupt state is an error, not "no active mode" (audit V9):
+/// frozen processes must not be forgotten because JSON broke.
+pub fn read_active_mode_result(state_dir: &Path) -> Result<Option<ActiveModeState>, ProjectError> {
+    let path = mode_state_path(state_dir);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = crate::storage::read_string_bounded(&path, 64 * 1024).map_err(|e| {
+        ProjectError::new(
+            "MODE_STATE_CORRUPT",
+            format!("active-mode state is unreadable: {}", e.message),
+        )
+    })?;
+    serde_json::from_str(&text).map(Some).map_err(|e| {
+        ProjectError::new(
+            "MODE_STATE_CORRUPT",
+            format!(
+                "active-mode state is corrupt ({e}); frozen processes may still be recorded in {}",
+                path.display()
+            ),
+        )
+    })
 }
 
 fn write_active_mode(state_dir: &Path, state: &ActiveModeState) -> Result<(), ProjectError> {
@@ -509,8 +544,7 @@ fn write_active_mode(state_dir: &Path, state: &ActiveModeState) -> Result<(), Pr
         .map_err(|e| ProjectError::new("MODE_STATE", format!("creating state dir: {e}")))?;
     let text = serde_json::to_string_pretty(state)
         .map_err(|e| ProjectError::new("MODE_STATE", e.to_string()))?;
-    std::fs::write(mode_state_path(state_dir), text + "\n")
-        .map_err(|e| ProjectError::new("MODE_STATE", format!("writing mode state: {e}")))
+    crate::storage::atomic_write(&mode_state_path(state_dir), &(text + "\n"))
 }
 
 fn clear_active_mode(state_dir: &Path) {
@@ -523,6 +557,10 @@ pub trait ModeProcessControl {
     fn thaw(&mut self, pid: u32) -> Result<(), ProjectError>;
     fn stop(&mut self, pid: u32) -> Result<(), ProjectError>;
     fn is_alive(&mut self, pid: u32) -> bool;
+    /// (start-time, executable) identity; mocks may fake it.
+    fn identity(&mut self, pid: u32) -> Option<(String, String)> {
+        crate::shell::process_identity(pid)
+    }
 }
 
 /// Real control via `kill -STOP/-CONT/-TERM <exact pid>`, mirroring
@@ -565,13 +603,7 @@ impl ModeProcessControl for SystemModeControl {
         self.signal("-TERM", pid)
     }
     fn is_alive(&mut self, pid: u32) -> bool {
-        Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
+        pid > 1 && crate::shell::process_identity(pid).is_some()
     }
 }
 
@@ -597,7 +629,7 @@ pub fn enter_mode(
     overlay: Option<(&Path, &str)>,
     guard: &ModeGuard,
 ) -> Result<ModeReport, ProjectError> {
-    let from_state = read_active_mode(state_dir);
+    let from_state = read_active_mode_result(state_dir)?;
     let from_profile = from_state
         .as_ref()
         .and_then(|s| builtin_modes().into_iter().find(|m| m.id == s.mode_id));
@@ -642,29 +674,106 @@ pub fn enter_mode(
     }
 
     // Clean teardown of the previous mode first (thaw + overlay).
+    // Re-entering the same mode keeps previously frozen pids in the
+    // recorded set (union), never overwriting them away (audit V9).
+    let mut carried_frozen: Vec<FrozenProcess> = Vec::new();
     if let Some(state) = &from_state {
         if state.mode_id != to.id {
             let td = teardown(control, state_dir, state);
             report.executed.extend(td.executed);
             report.failures.extend(td.failures);
+        } else {
+            carried_frozen = state.frozen_processes.clone();
+            for pid in &state.frozen_pids {
+                if !carried_frozen.iter().any(|f| f.pid == *pid) {
+                    carried_frozen.push(FrozenProcess {
+                        pid: *pid,
+                        process_start_time: None,
+                        executable: None,
+                    });
+                }
+            }
         }
     }
 
+    // Record state BEFORE any irreversible step (overlay write,
+    // freeze, stop), with identities captured now. If a later step
+    // fails, teardown can still find and thaw everything.
+    let mut intended_frozen = carried_frozen.clone();
+    for action in &to.process_actions {
+        if action.action == ProcessActionKind::Freeze
+            && !intended_frozen.iter().any(|f| f.pid == action.pid)
+        {
+            let identity = control.identity(action.pid);
+            intended_frozen.push(FrozenProcess {
+                pid: action.pid,
+                process_start_time: identity.as_ref().map(|(s, _)| s.clone()),
+                executable: identity.map(|(_, e)| e),
+            });
+        }
+    }
+    write_active_mode(
+        state_dir,
+        &ActiveModeState {
+            mode_id: to.id.clone(),
+            frozen_pids: intended_frozen.iter().map(|f| f.pid).collect(),
+            frozen_processes: intended_frozen.clone(),
+            overlay_path: overlay
+                .map(|(p, _)| p.display().to_string())
+                .or_else(|| from_state.as_ref().and_then(|s| s.overlay_path.clone())),
+        },
+    )?;
+    report.executed.push("record-state".into());
+
     if let Some((path, text)) = overlay {
-        write_overlay(path, text)?;
-        report.executed.push("write-overlay".into());
+        match write_overlay(path, text) {
+            Ok(()) => report.executed.push("write-overlay".into()),
+            Err(e) => {
+                // State (incl. carried frozen pids) is already
+                // recorded; report the failure instead of losing
+                // the report through `?` (audit V9).
+                report.failures.push(format!(
+                    "writing overlay failed: {}; mode state was recorded so teardown can clean up",
+                    e.message
+                ));
+                report.active_mode_id = Some(to.id.clone());
+                return Ok(report);
+            }
+        }
     }
     for step in &plan.steps {
         if step.binding == "unknown" {
             report.skipped_unknown.push(step.id.clone());
         }
     }
-    let mut frozen = Vec::new();
+    let mut frozen: Vec<FrozenProcess> = carried_frozen;
     for action in &to.process_actions {
+        // Identity must still match what was recorded moments ago;
+        // a pid that vanished/recycled in between is not signalled.
+        if let Some(recorded) = intended_frozen.iter().find(|f| f.pid == action.pid) {
+            if let (Some(start), Some(exe)) = (&recorded.process_start_time, &recorded.executable) {
+                match control.identity(action.pid) {
+                    Some((current_start, current_exe))
+                        if current_start == *start && current_exe == *exe => {}
+                    _ => {
+                        report.failures.push(format!(
+                            "pid {} identity changed or process vanished; not signalling it",
+                            action.pid
+                        ));
+                        continue;
+                    }
+                }
+            }
+        }
         match action.action {
             ProcessActionKind::Freeze => match control.freeze(action.pid) {
                 Ok(()) => {
-                    frozen.push(action.pid);
+                    if !frozen.iter().any(|f| f.pid == action.pid) {
+                        if let Some(recorded) = intended_frozen.iter().find(|f| f.pid == action.pid)
+                        {
+                            frozen.push(recorded.clone());
+                        }
+                    }
                     report.executed.push(format!("freeze-{}", action.pid));
                 }
                 Err(e) => report.failures.push(e.message),
@@ -675,15 +784,18 @@ pub fn enter_mode(
             },
         }
     }
+    // Final state: only pids actually frozen (plus carried ones).
     write_active_mode(
         state_dir,
         &ActiveModeState {
             mode_id: to.id.clone(),
-            frozen_pids: frozen,
-            overlay_path: overlay.map(|(p, _)| p.display().to_string()),
+            frozen_pids: frozen.iter().map(|f| f.pid).collect(),
+            frozen_processes: frozen,
+            overlay_path: overlay
+                .map(|(p, _)| p.display().to_string())
+                .or_else(|| from_state.as_ref().and_then(|s| s.overlay_path.clone())),
         },
     )?;
-    report.executed.push("record-state".into());
     report.active_mode_id = Some(to.id.clone());
     Ok(report)
 }
@@ -694,7 +806,7 @@ pub fn leave_mode(
     control: &mut dyn ModeProcessControl,
     state_dir: &Path,
 ) -> Result<ModeReport, ProjectError> {
-    let Some(state) = read_active_mode(state_dir) else {
+    let Some(state) = read_active_mode_result(state_dir)? else {
         return Ok(ModeReport {
             mode_id: String::new(),
             dry_run: false,
@@ -721,6 +833,20 @@ fn teardown(
         active_mode_id: None,
     };
     for pid in state.frozen_pids.iter().rev() {
+        if let Some(recorded) = state.frozen_processes.iter().find(|f| f.pid == *pid) {
+            if let (Some(start), Some(exe)) = (&recorded.process_start_time, &recorded.executable) {
+                match control.identity(*pid) {
+                    Some((current_start, current_exe))
+                        if current_start == *start && current_exe == *exe => {}
+                    _ => {
+                        report.failures.push(format!(
+                            "frozen pid {pid} identity no longer matches (recycled or gone); not signalling it"
+                        ));
+                        continue;
+                    }
+                }
+            }
+        }
         if !control.is_alive(*pid) {
             report.failures.push(format!(
                 "frozen pid {pid} no longer exists; nothing to thaw"
@@ -804,6 +930,13 @@ mod tests {
         }
         fn is_alive(&mut self, pid: u32) -> bool {
             self.alive.contains(&pid)
+        }
+        fn identity(&mut self, pid: u32) -> Option<(String, String)> {
+            if self.alive.contains(&pid) {
+                Some((format!("start-{pid}"), "/bin/mock".into()))
+            } else {
+                None
+            }
         }
     }
 
@@ -990,6 +1123,7 @@ mod tests {
             &ActiveModeState {
                 mode_id: "gaming".into(),
                 frozen_pids: vec![1111, 2222],
+                frozen_processes: Vec::new(),
                 overlay_path: None,
             },
         )

@@ -725,6 +725,7 @@ pub fn export_preset_package(
         files,
         lockfile: None,
         signature: None,
+        extra: Default::default(),
     };
     if let Some(signer) = sign_as {
         let key = signing_key_from_env(DEFAULT_SIGNING_KEY_ENV)?;

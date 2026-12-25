@@ -59,16 +59,16 @@ fn finding(path: &str, status: &str, message: impl Into<String>) -> RiceImportFi
 /// Read a file inside the import root. Symlinks, oversized files and
 /// unreadable files yield `None` (reported by the caller).
 fn read_inside(root: &Path, relative: &str) -> Option<String> {
-    let path = root.join(relative);
-    let meta = std::fs::symlink_metadata(&path).ok()?;
-    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_FILE_BYTES {
-        return None;
-    }
-    std::fs::read_to_string(&path).ok()
+    // resolve_inside refuses symlinked parent components too, not
+    // just a symlinked final file (audit V14).
+    let path = crate::storage::resolve_inside(root, relative).ok()?;
+    crate::storage::read_string_bounded(&path, MAX_FILE_BYTES).ok()
 }
 
 fn exists_inside(root: &Path, relative: &str) -> bool {
-    root.join(relative).exists()
+    crate::storage::resolve_inside(root, relative)
+        .map(|p| p.exists())
+        .unwrap_or(false)
 }
 
 /// Waybar module name -> universal bar kind (verified module names

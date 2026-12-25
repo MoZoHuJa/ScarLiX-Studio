@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     dotfilesApply,
     dotfilesPlan,
@@ -77,6 +78,29 @@
       validOnly,
     }),
   );
+
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void installRoot;
+    untrack(() => {
+      if (installPlan) {
+        installPlan = null;
+        approveInstallOverwrite = false;
+      }
+    });
+  });
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void dotfilesDest;
+    untrack(() => {
+      if (dotPlan) {
+        dotPlan = null;
+        approveDotfilesOverwrite = false;
+      }
+    });
+  });
 
   function clone<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
@@ -273,17 +297,17 @@
         <div
           class="card-plate"
           style={wallpaperUrl
-            ? `background-image:url(${wallpaperUrl});background-size:cover;background-position:center`
-            : `background:linear-gradient(135deg, ${card.palette[0] ?? "#111"}, ${card.palette[3] ?? "#555"})`}
+            ? `background-image:url("${wallpaperUrl.startsWith("blob:") ? wallpaperUrl : ""}");background-size:cover;background-position:center`
+            : `background:linear-gradient(135deg, ${safeColor(card.palette[0], "#111111")}, ${safeColor(card.palette[3], "#555555")})`}
         >
           <div
             class="card-bar pos-{card.barPosition}"
-            style="background:{card.palette[1] ?? '#222'};color:{card.palette[6] ?? '#eee'};border-color:{card.palette[3] ?? '#888'}"
+            style="background:{safeColor(card.palette[1], '#222222')};color:{safeColor(card.palette[6], '#eeeeee')};border-color:{safeColor(card.palette[3], '#888888')}"
           >
             <span>●</span><span>{card.meta.name}</span><span>{card.barForm}</span>
           </div>
           <div class="swatches">
-            {#each card.palette as color}<i style="background:{color}"></i>{/each}
+            {#each card.palette as color}<i style="background:{safeColor(color)}"></i>{/each}
           </div>
         </div>
         <h4>{card.meta.name} <small>{card.meta.version}</small></h4>

@@ -240,6 +240,10 @@ pub fn resolve_bundle(
     aspects: &[Aspect],
     layers: &[ProfileLayer],
 ) -> Result<Vec<ProfileLayer>, ProjectError> {
+    let layer_errors = validate_layers(layers);
+    if !layer_errors.is_empty() {
+        return Err(ProjectError::invalid(layer_errors));
+    }
     let mut ids: Vec<String> = Vec::new();
     for aspect_id in &bundle.aspect_ids {
         let aspect = aspects.iter().find(|a| &a.id == aspect_id).ok_or_else(|| {

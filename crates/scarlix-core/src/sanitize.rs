@@ -127,9 +127,14 @@ fn key_kind(key: &str) -> Option<RedactionKind> {
     match normalized_key(key).as_str() {
         "apikey" | "accesstoken" | "authtoken" | "refreshtoken" | "idtoken" | "password"
         | "passwd" | "secret" | "clientsecret" | "privatekey" | "credential" | "credentials"
-        | "authorization" | "cookie" | "sessionid" | "sessiontoken" => Some(RedactionKind::Secret),
+        | "authorization" | "cookie" | "sessionid" | "sessiontoken" | "token" | "auth"
+        | "bearer" | "sshkey" | "gpgkey" | "session" => Some(RedactionKind::Secret),
+        // Note: plain "shell"/"run" are legitimate model keys
+        // (rice shell.target) and are not dropped; command-shaped
+        // variants below are.
         "command" | "exec" | "script" | "autostart" | "shellcommand" | "startupcommand"
-        | "runcommand" | "onstartup" | "logincommand" => Some(RedactionKind::AutostartCommand),
+        | "runcommand" | "onstartup" | "logincommand" | "onclick" | "argv" | "spawn" | "hook"
+        | "hooks" | "executable" => Some(RedactionKind::AutostartCommand),
         "machineid" | "hostid" | "macaddress" | "serialnumber" | "hardwareid" | "deviceid" => {
             Some(RedactionKind::MachineId)
         }
@@ -198,36 +203,62 @@ fn redact_prefixed(text: &str, prefixes: &[&str], kinds: &mut Vec<RedactionKind>
     out
 }
 
-/// Redact `Bearer <token>` and `token=…`/`api_key=…` style parameters.
+/// Redact secret assignments case-insensitively: `Bearer <token>`,
+/// `Basic <base64>`, `API_KEY=…`, `token: …`, `password: "…"`, URL
+/// userinfo and serial-number assignments (audit V4).
 fn redact_assignments(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
-    let mut out = text.to_string();
-    for marker in [
-        "Bearer ",
+    const MARKERS: &[&str] = &[
         "bearer ",
+        "basic ",
         "token=",
+        "token:",
         "api_key=",
+        "api_key:",
         "apikey=",
+        "apikey:",
+        "api-key=",
         "access_token=",
+        "auth_token=",
         "secret=",
+        "secret:",
         "password=",
-    ] {
+        "password:",
+        "authorization:",
+        "auth:",
+        "serial:",
+        "serial=",
+        "serial number:",
+    ];
+    let mut out = text.to_string();
+    for marker in MARKERS {
         let mut rebuilt = String::with_capacity(out.len());
         let mut rest = out.as_str();
-        while let Some(pos) = rest.find(marker) {
-            let (head, tail) = rest.split_at(pos + marker.len());
-            let run: usize = tail
+        loop {
+            let lower = rest.to_ascii_lowercase();
+            let Some(pos) = lower.find(marker) else { break };
+            let value_start = pos + marker.len();
+            let tail = &rest[value_start..];
+            // Skip spaces and an opening quote before the value.
+            let skip = tail
                 .char_indices()
-                .take_while(|(_, c)| is_token_char(*c))
+                .take_while(|(_, c)| *c == ' ' || *c == '"' || *c == '\'')
+                .map(|(i, c)| i + c.len_utf8())
+                .last()
+                .unwrap_or(0);
+            let value = &tail[skip..];
+            let run: usize = value
+                .char_indices()
+                .take_while(|(_, c)| is_token_char(*c) || *c == '+' || *c == '/' || *c == '=')
                 .map(|(i, c)| i + c.len_utf8())
                 .last()
                 .unwrap_or(0);
             if run >= 4 {
-                rebuilt.push_str(head);
+                rebuilt.push_str(&rest[..value_start + skip]);
                 rebuilt.push_str("[redacted]");
                 kinds.push(RedactionKind::Token);
-                rest = &tail[run..];
+                rest = &value[run..];
             } else {
-                rebuilt.push_str(head);
+                rebuilt.push_str(&rest[..value_start]);
                 rest = tail;
             }
         }
@@ -237,10 +268,98 @@ fn redact_assignments(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
     out
 }
 
+/// `https://user:pass@host` -> `https://[redacted]@host`.
+fn redact_url_userinfo(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find("://") {
+        let after = &rest[pos + 3..];
+        let authority_end = after
+            .find(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'')
+            .unwrap_or(after.len());
+        let authority = &after[..authority_end];
+        if let Some(at) = authority.rfind('@') {
+            if at > 0 {
+                out.push_str(&rest[..pos + 3]);
+                out.push_str("[redacted]@");
+                kinds.push(RedactionKind::Token);
+                rest = &authority[at + 1..];
+                // rest now starts at host; continue scanning after it
+                // by re-attaching the remainder beyond the authority.
+                let remainder = &after[authority_end..];
+                out.push_str(rest);
+                rest = remainder;
+                continue;
+            }
+        }
+        out.push_str(&rest[..pos + 3]);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whole PEM blocks (`-----BEGIN … PRIVATE KEY-----` … `-----END …-----`).
+fn redact_pem_blocks(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("-----BEGIN") {
+        let after = &rest[start..];
+        if let Some(end_rel) = after.find("-----END") {
+            if let Some(close_rel) = after[end_rel..].find("-----") {
+                let block_end = end_rel + close_rel + 5;
+                out.push_str(&rest[..start]);
+                out.push_str("[redacted]");
+                kinds.push(RedactionKind::Secret);
+                rest = &after[block_end..];
+                continue;
+            }
+        }
+        break;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// MAC addresses (`aa:bb:cc:dd:ee:ff`) in free text.
+fn redact_mac_addresses(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let is_mac = i + 17 <= bytes.len()
+            && (0..6).all(|g| {
+                let s = i + g * 3;
+                bytes[s].is_ascii_hexdigit()
+                    && bytes[s + 1].is_ascii_hexdigit()
+                    && (g == 5 || bytes[s + 2] == b':')
+            })
+            && (i == 0 || !bytes[i - 1].is_ascii_hexdigit())
+            && (i + 17 == bytes.len() || !bytes[i + 17].is_ascii_hexdigit());
+        if is_mac {
+            out.push_str("[redacted]");
+            kinds.push(RedactionKind::MachineId);
+            i += 17;
+        } else {
+            let ch_len = text[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+            out.push_str(&text[i..i + ch_len]);
+            i += ch_len;
+        }
+    }
+    out
+}
+
 /// `/home/<user>/rest` → `~/rest`; also `/Users/…`, `C:\Users\…`.
 fn redact_home_paths(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
     let mut out = text.to_string();
-    for (marker, sep) in [("/home/", '/'), ("/Users/", '/'), ("\\Users\\", '\\')] {
+    for (marker, sep) in [
+        ("/var/home/", '/'),
+        ("/home/", '/'),
+        ("/Users/", '/'),
+        ("C:/Users/", '/'),
+        ("c:/Users/", '/'),
+        ("\\Users\\", '\\'),
+    ] {
         let mut rebuilt = String::with_capacity(out.len());
         let mut rest = out.as_str();
         while let Some(pos) = rest.find(marker) {
@@ -252,7 +371,11 @@ fn redact_home_paths(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
                 .last()
                 .unwrap_or(0);
             if user_len == 0 {
-                break;
+                // Not a home path (e.g. "/home/ /home/morena/x"):
+                // skip this occurrence, keep scanning (audit V4).
+                rebuilt.push_str(&rest[..pos + marker.len()]);
+                rest = after;
+                continue;
             }
             rebuilt.push_str(&rest[..pos]);
             rebuilt.push('~');
@@ -330,8 +453,11 @@ fn redact_emails(text: &str, kinds: &mut Vec<RedactionKind>) -> String {
 /// Sanitize one string; returns the cleaned text and what was hit.
 pub fn sanitize_string(text: &str) -> (String, Vec<RedactionKind>) {
     let mut kinds = Vec::new();
-    let step = redact_home_paths(text, &mut kinds);
+    let step = redact_pem_blocks(text, &mut kinds);
+    let step = redact_home_paths(&step, &mut kinds);
+    let step = redact_url_userinfo(&step, &mut kinds);
     let step = redact_assignments(&step, &mut kinds);
+    let step = redact_mac_addresses(&step, &mut kinds);
     let step = redact_prefixed(&step, TOKEN_PREFIXES, &mut kinds);
     let step = redact_jwts(&step, &mut kinds);
     let step = redact_emails(&step, &mut kinds);
@@ -469,6 +595,33 @@ mod tests {
         let (clean, kinds) = sanitize_string("write to morena@example.com or @scarlix");
         assert_eq!(clean, "write to [redacted] or @scarlix");
         assert_eq!(kinds, vec![RedactionKind::Email]);
+    }
+
+    #[test]
+    fn audit_v4_shapes_redacted() {
+        for (input, gone) in [
+            ("API_KEY=supersecretvalue", "supersecretvalue"),
+            ("token: abcdef123456", "abcdef123456"),
+            ("https://user:hunter2pass@example.com/x", "hunter2pass"),
+            ("mac aa:bb:cc:dd:ee:ff here", "aa:bb"),
+            ("/home/ /home/morena/secret.txt", "morena"),
+            ("/var/home/morena/x and C:/Users/morena/y", "morena"),
+            ("Authorization: Bearer abcdef123456", "abcdef123456"),
+        ] {
+            let (clean, _) = sanitize_string(input);
+            assert!(!clean.contains(gone), "{input} -> {clean}");
+        }
+        let pem = "-----BEGIN PRIVATE KEY-----\nMIIBsecret\n-----END PRIVATE KEY-----";
+        let (clean, _) = sanitize_string(pem);
+        assert!(!clean.contains("MIIBsecret"), "{clean}");
+        let value =
+            json!({"token": "x", "auth": "y", "onClick": "evil", "shell": {"target": "noctalia"}});
+        let (clean, _) = sanitize_value(&value, "doc");
+        let text = clean.to_string();
+        assert!(
+            !text.contains("evil") && text.contains("noctalia"),
+            "{text}"
+        );
     }
 
     #[test]

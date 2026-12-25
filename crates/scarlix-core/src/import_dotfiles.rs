@@ -33,7 +33,7 @@ use crate::capture::validate_appearance_only;
 use crate::export_formats::parse_presets_json;
 use crate::storage::ProjectError;
 use crate::theme::ThemeTokens;
-use crate::theme_engine::{plan_file, ExportPlan};
+use crate::theme_engine::{apply_export_plan, plan_file, ExportApplyReport, ExportPlan};
 
 /// One file handed to the scanner. `content` is `None` for binary or
 /// oversized files (listed, not parsed).
@@ -251,7 +251,13 @@ fn highlights(files: &[ImportFile]) -> Vec<ImportHighlight> {
         };
         for line in content.lines().take(2000) {
             let trimmed = line.trim();
-            let excerpt: String = trimmed.chars().take(120).collect();
+            // Highlights are written into import-report.json, so the
+            // excerpt is sanitized first (audit V14).
+            let excerpt: String = crate::sanitize::sanitize_string(trimmed)
+                .0
+                .chars()
+                .take(120)
+                .collect();
             if trimmed.contains("/home/") {
                 out.push(ImportHighlight {
                     file: file.path.clone(),
@@ -473,10 +479,37 @@ pub fn scan_import(files: &[ImportFile], fallback: &ThemeTokens) -> ImportReport
 /// `theme/tokens.json` + `import-report.json`. Planning writes
 /// nothing; applying uses the transactional pipeline and its
 /// approval. Live configuration is never a destination here.
+/// True when `dest` is a live configuration directory itself or
+/// inside one (`~/.config`, `$XDG_CONFIG_HOME`). Import plans into
+/// a project, never into live config (audit V14).
+fn is_live_config_dest(dest: &Path, home: Option<&Path>, xdg_config: Option<&Path>) -> bool {
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(home) = home {
+        roots.push(home.join(".config"));
+    }
+    if let Some(xdg) = xdg_config {
+        if xdg.is_absolute() {
+            roots.push(xdg.to_path_buf());
+        }
+    }
+    roots
+        .iter()
+        .any(|root| dest == root || dest.starts_with(root))
+}
+
 pub fn plan_import_to_project(
     report: &ImportReport,
     dest_dir: &Path,
 ) -> Result<ExportPlan, ProjectError> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from);
+    if is_live_config_dest(dest_dir, home.as_deref(), xdg.as_deref()) {
+        return Err(ProjectError::new(
+            "IMPORT_LIVE_CONFIG_DEST",
+            "import plans into a project directory, never into live configuration; \
+             use the export plan/apply flow with its own approval for live config",
+        ));
+    }
     let tokens = report.tokens.as_ref().ok_or_else(|| {
         ProjectError::new(
             "IMPORT_NO_TOKENS",
@@ -531,6 +564,50 @@ pub fn plan_import_to_project(
     })
 }
 
+/// Apply an import plan after revalidating its shape: only the
+/// two import files, tokens must validate, and the report must not
+/// carry unsanitized secrets (audit V14/V2).
+pub fn apply_import_plan(
+    plan: &ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, ProjectError> {
+    if plan.adapter_id != "scarlix.import" {
+        return Err(ProjectError::new(
+            "IMPORT_PLAN_INVALID",
+            "plan adapter is not scarlix.import",
+        ));
+    }
+    let mut paths: Vec<&str> = plan
+        .files
+        .iter()
+        .map(|f| f.relative_path.as_str())
+        .collect();
+    paths.sort_unstable();
+    if paths != ["import-report.json", "theme/tokens.json"] {
+        return Err(ProjectError::new(
+            "IMPORT_PLAN_INVALID",
+            "import plan must contain exactly theme/tokens.json and import-report.json",
+        ));
+    }
+    for file in &plan.files {
+        if file.relative_path == "theme/tokens.json" {
+            let tokens = ThemeTokens::from_json(&file.content).map_err(|e| {
+                ProjectError::new("IMPORT_PLAN_INVALID", format!("tokens do not parse: {e}"))
+            })?;
+            let issues = tokens.validate();
+            if !issues.is_empty() {
+                return Err(ProjectError::invalid(issues));
+            }
+        } else if crate::sanitize::sanitize_string(&file.content).0 != file.content {
+            return Err(ProjectError::new(
+                "IMPORT_PLAN_INVALID",
+                "import report contains unsanitized secret or machine-specific text",
+            ));
+        }
+    }
+    apply_export_plan(plan, approve_overwrite, &|_| Ok(()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,6 +624,28 @@ mod tests {
             path: path.into(),
             content: Some(content.into()),
         }
+    }
+
+    #[test]
+    fn audit_v14_highlights_sanitized_and_live_config_refused() {
+        let files = vec![file(
+            "app/theme.toml",
+            "background = \"#10131C\" # /home/morena token=supersecretvalue\n",
+        )];
+        let report = scan_import(&files, &fallback());
+        assert!(report.highlights.iter().all(|h| {
+            !h.excerpt.contains("supersecretvalue") && !h.excerpt.contains("/home/morena")
+        }));
+        assert!(is_live_config_dest(
+            std::path::Path::new("/home/morena/.config/waybar"),
+            Some(std::path::Path::new("/home/morena")),
+            None,
+        ));
+        assert!(!is_live_config_dest(
+            std::path::Path::new("/home/morena/projects/preset"),
+            Some(std::path::Path::new("/home/morena")),
+            None,
+        ));
     }
 
     #[test]

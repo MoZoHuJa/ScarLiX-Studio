@@ -121,7 +121,60 @@ pub(crate) fn atomic_write_bytes(path: &Path, contents: &[u8]) -> Result<(), Pro
             &e,
         ));
     }
+    // fsync the parent directory so the rename itself is durable
+    // (audit N3). Best-effort: some filesystems reject dir fsync.
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
     Ok(())
+}
+
+/// Read at most `max_bytes` from a regular file, refusing symlinks.
+/// Used for manifests/records so a planted huge or symlinked file
+/// cannot exhaust memory or escape the project (audit S2).
+pub(crate) fn read_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>, ProjectError> {
+    use std::io::Read as _;
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| ProjectError::io(&format!("reading {}", path.display()), &e))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(ProjectError::new(
+            "PATH_INVALID",
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    if meta.len() > max_bytes {
+        return Err(ProjectError::new(
+            "FILE_TOO_LARGE",
+            format!(
+                "{} is {} bytes, over the {max_bytes} byte limit",
+                path.display(),
+                meta.len()
+            ),
+        ));
+    }
+    let mut buf = Vec::new();
+    fs::File::open(path)
+        .map_err(|e| ProjectError::io(&format!("reading {}", path.display()), &e))?
+        .take(max_bytes + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| ProjectError::io(&format!("reading {}", path.display()), &e))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(ProjectError::new(
+            "FILE_TOO_LARGE",
+            format!("{} exceeds the {max_bytes} byte limit", path.display()),
+        ));
+    }
+    Ok(buf)
+}
+
+pub(crate) fn read_string_bounded(path: &Path, max_bytes: u64) -> Result<String, ProjectError> {
+    let bytes = read_bounded(path, max_bytes)?;
+    String::from_utf8(bytes).map_err(|_| {
+        ProjectError::new(
+            "FILE_INVALID",
+            format!("{} is not valid UTF-8", path.display()),
+        )
+    })
 }
 
 /// Resolve `relative` inside `dir`, refusing traversal and symlink
@@ -265,8 +318,9 @@ pub fn open_project(dir: &Path) -> Result<ProjectData, ProjectError> {
             format!("no {MANIFEST_FILE} in {}", dir.display()),
         ));
     }
-    let text = fs::read_to_string(&manifest_path)
-        .map_err(|e| ProjectError::io(&format!("reading {}", manifest_path.display()), &e))?;
+    // Bounded, symlink-refusing read (audit S2): a planted huge or
+    // symlinked manifest must not exhaust memory or escape the project.
+    let text = read_string_bounded(&manifest_path, 4 * 1024 * 1024)?;
     let raw: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
         ProjectError::new(
             "MANIFEST_INVALID_JSON",
@@ -290,8 +344,7 @@ pub fn open_project(dir: &Path) -> Result<ProjectData, ProjectError> {
                     format!("theme file {theme_rel:?} referenced by the manifest is missing"),
                 ));
             }
-            let text = fs::read_to_string(&theme_path)
-                .map_err(|e| ProjectError::io(&format!("reading {}", theme_path.display()), &e))?;
+            let text = read_string_bounded(&theme_path, 1024 * 1024)?;
             Some(
                 ThemeTokens::from_json(&text)
                     .map_err(|e| ProjectError::new("TOKENS_INVALID_JSON", e.to_string()))?,

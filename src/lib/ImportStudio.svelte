@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { importApply, importPlan, importScan } from "./api";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import type {
     CommandError,
     ExportPlan,
@@ -25,6 +27,29 @@
   let busy = $state(false);
   let error = $state("");
   let notice = $state("");
+
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void destPath;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void sourcePath;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
 
   function errorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;
@@ -124,7 +149,7 @@
             {#each report.extractedRoles as role}
               <span
                 class="swatch"
-                style={`background:${report.tokens.colors[role]}`}
+                style={`background:${safeColor(report.tokens.colors[role])}`}
                 title={`${role} ${report.tokens.colors[role]}`}
               ></span>
             {/each}

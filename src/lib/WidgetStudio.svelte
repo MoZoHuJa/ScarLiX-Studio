@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     noctaliaPluginApi,
     permissionsList,
@@ -55,6 +56,29 @@
     "weather.condition": "Clear",
     "custom.text": "Ship Milestone M",
   };
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void destPath;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void exportTarget;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
+
   async function loadGallery() {
     if (!inDesktopShell) return;
     try {
@@ -359,7 +383,7 @@
       <h3>Render model (core logic, sample values)</h3>
       <div class="widget-preview" aria-label="Evaluated widget preview">
         {#each renderModel.components as component, i (i)}
-          <div style={component.color ? `color:${component.color}` : ""}>
+          <div style={component.color ? `color:${safeColor(component.color)}` : ""}>
             <span>{component.label ?? component.type}</span>
             <strong>{component.text}</strong>
             {#if component.colorRole}

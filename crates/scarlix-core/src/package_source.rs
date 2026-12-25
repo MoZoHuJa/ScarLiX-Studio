@@ -143,6 +143,20 @@ pub fn validate_source(source: &SourceDefinition) -> Vec<ValidationError> {
                         .into(),
                 );
             } else {
+                // Strict shape (audit V10): no userinfo, query,
+                // fragment, percent-encoding or control characters;
+                // host is a DNS name or a public IP literal —
+                // loopback/private targets are refused so a source
+                // definition cannot aim refresh at the local network.
+                if url.chars().any(|c| c.is_control() || c.is_whitespace())
+                    || url.contains(['?', '#', '%', '\\'])
+                {
+                    err(
+                        "location",
+                        "git URL must not contain whitespace, query, fragment or percent-encoding"
+                            .into(),
+                    );
+                }
                 let rest = &url["https://".len()..];
                 let authority = rest.split('/').next().unwrap_or("");
                 if authority.contains('@') {
@@ -151,11 +165,42 @@ pub fn validate_source(source: &SourceDefinition) -> Vec<ValidationError> {
                         "git URL must not embed credentials; remove the userinfo part".into(),
                     );
                 }
-                if authority.is_empty() || !authority.contains('.') {
+                let (host, port) = match authority.rsplit_once(':') {
+                    Some((h, p)) if !authority.starts_with('[') => (h, Some(p)),
+                    _ => (authority, None),
+                };
+                if let Some(port) = port {
+                    if port.parse::<u16>().is_err() {
+                        err("location", format!("git URL port is invalid: {url:?}"));
+                    }
+                }
+                let host_bare = host.trim_start_matches('[').trim_end_matches(']');
+                if host_bare.eq_ignore_ascii_case("localhost") {
+                    err("location", "git URL host must not be localhost".into());
+                } else if let Ok(ip) = host_bare.parse::<std::net::IpAddr>() {
+                    if ip.is_loopback()
+                        || ip.is_unspecified()
+                        || ip.is_multicast()
+                        || matches!(ip, std::net::IpAddr::V4(v4) if v4.is_private() || v4.is_link_local())
+                    {
+                        err(
+                            "location",
+                            "git URL host must not be a loopback/private/link-local address".into(),
+                        );
+                    }
+                } else if host.is_empty()
+                    || !host.contains('.')
+                    || !host
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+                    || host.starts_with(['-', '.'])
+                    || host.ends_with(['-', '.'])
+                    || host.contains("..")
+                {
                     err("location", format!("git URL host looks invalid: {url:?}"));
                 }
-                if url.chars().any(|c| c.is_whitespace() || c == '\n') {
-                    err("location", "git URL must not contain whitespace".into());
+                if rest.split('/').nth(1).map(|s| s.is_empty()).unwrap_or(true) {
+                    err("location", "git URL must name a repository path".into());
                 }
             }
         }
@@ -232,14 +277,27 @@ fn parse_toml_value(raw: &str) -> Option<TomlValue> {
     let raw = raw.trim();
     // Strip a trailing comment outside quotes (simple, sufficient
     // for manifest scalars).
-    if let Some(inner) = raw
-        .strip_prefix('"')
-        .and_then(|v| v.rsplit('"').nth(1).map(|_| v))
-    {
-        // inner is everything after the first quote; take up to the
-        // closing quote.
-        if let Some(end) = inner.find('"') {
-            return Some(TomlValue::Str(unescape_basic(&inner[..end])));
+    if let Some(inner) = raw.strip_prefix('"') {
+        // Scan for the closing quote honouring backslash escapes, so
+        // an escaped quote does not end the value early (audit V10).
+        let mut escaped = false;
+        for (i, c) in inner.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match c {
+                '\\' => escaped = true,
+                '"' => {
+                    // Only a trailing comment may follow.
+                    let tail = inner[i + 1..].trim();
+                    if tail.is_empty() || tail.starts_with('#') {
+                        return Some(TomlValue::Str(unescape_basic(&inner[..i])));
+                    }
+                    return None;
+                }
+                _ => {}
+            }
         }
         return None;
     }
@@ -392,17 +450,19 @@ fn parse_toml(
         let Some(value) = parse_toml_value(&line[eq + 1..]) else {
             continue;
         };
+        // Duplicate keys: first value wins (never silently
+        // overwritten by a later line, audit V10).
         match &current {
             Current::Root => {
-                root.insert(key, value);
+                root.entry(key).or_insert(value);
             }
             Current::Table(name) => {
                 if let Some(table) = tables.get_mut(name) {
-                    table.insert(key, value);
+                    table.entry(key).or_insert(value);
                 }
             }
             Current::Array(index) => {
-                arrays[*index].1.insert(key, value);
+                arrays[*index].1.entry(key).or_insert(value);
             }
         }
     }
@@ -553,6 +613,25 @@ pub fn read_source_catalog(
     }
     let mut warnings = Vec::new();
     let mut by_namespace: BTreeMap<String, SourcePlugin> = BTreeMap::new();
+    // Namespace collision guard (audit V10): a different plugin id
+    // slugifying to an already-seen namespace must not shadow it.
+    fn insert_plugin(
+        by_namespace: &mut BTreeMap<String, SourcePlugin>,
+        warnings: &mut Vec<String>,
+        plugin: SourcePlugin,
+    ) -> bool {
+        if let Some(existing) = by_namespace.get(&plugin.namespace_id) {
+            if existing.id != plugin.id {
+                warnings.push(format!(
+                    "namespace collision: {:?} and {:?} both map to {:?}; keeping the first and ignoring the second",
+                    existing.id, plugin.id, plugin.namespace_id
+                ));
+                return false;
+            }
+        }
+        by_namespace.insert(plugin.namespace_id.clone(), plugin);
+        true
+    }
     let mut read_from: Vec<&str> = Vec::new();
 
     // 1) catalog.toml index, when present. Entry tables are read
@@ -582,8 +661,9 @@ pub fn read_source_catalog(
                     })
                     .unwrap_or_default();
                 if let Some(plugin) = plugin_from_table(table, &path) {
-                    by_namespace.insert(plugin.namespace_id.clone(), plugin);
-                    entries += 1;
+                    if insert_plugin(&mut by_namespace, &mut warnings, plugin) {
+                        entries += 1;
+                    }
                 }
             }
         }
@@ -598,8 +678,9 @@ pub fn read_source_catalog(
                     .or_insert_with(|| TomlValue::Str(id.trim_matches('"').to_string()));
                 let path = toml_str(&table, "path").unwrap_or_default();
                 if let Some(plugin) = plugin_from_table(&table, &path) {
-                    by_namespace.insert(plugin.namespace_id.clone(), plugin);
-                    entries += 1;
+                    if insert_plugin(&mut by_namespace, &mut warnings, plugin) {
+                        entries += 1;
+                    }
                 }
             }
         }
@@ -633,6 +714,12 @@ pub fn read_source_catalog(
             }
             let (table, _tables, _arrays) = parse_toml(&text);
             if let Some(mut plugin) = plugin_from_table(&table, relative) {
+                if let Some(existing) = by_namespace.get(&plugin.namespace_id) {
+                    if existing.id != plugin.id {
+                        // Collision: do not shadow the first plugin.
+                        return;
+                    }
+                }
                 found_dirs += 1;
                 if let Some(existing) = by_namespace.get(&plugin.namespace_id) {
                     // Keep catalog-only extras (tags) the manifest lacks.
@@ -720,52 +807,55 @@ pub fn read_source_catalog(
 /// offline. Falls back to parsing `.git/HEAD` when the git binary
 /// is unavailable.
 fn git_head(root: &Path) -> (Option<String>, Option<String>) {
-    if !root.join(".git").exists() {
+    // Pure file parsing, no git execution (audit K2): catalog
+    // reading is offline and must not run commands in a checkout
+    // that may be crafted. A symlinked or file-form `.git` (worktree
+    // pointer) is not followed.
+    let git_dir = root.join(".git");
+    match fs::symlink_metadata(&git_dir) {
+        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
+        _ => return (None, None),
+    }
+    let head = match crate::storage::read_string_bounded(&git_dir.join("HEAD"), 4096) {
+        Ok(text) => text,
+        Err(_) => return (None, None),
+    };
+    let text = head.trim();
+    if is_commit_hash(text) {
+        return (Some(text.to_string()), None);
+    }
+    let Some(reference) = text.strip_prefix("ref:") else {
+        return (None, None);
+    };
+    let reference = reference.trim();
+    // The ref must stay inside .git/refs (crafted HEAD must not make
+    // Studio read arbitrary files).
+    if !reference.starts_with("refs/")
+        || !is_safe_relative_path(reference)
+        || reference.contains("\\")
+    {
         return (None, None);
     }
-    let run = |args: &[&str]| -> Option<String> {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null())
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
-    };
-    let commit = run(&["rev-parse", "HEAD"]).filter(|c| is_commit_hash(c));
-    let branch = run(&["symbolic-ref", "--short", "-q", "HEAD"]);
-    if commit.is_some() {
-        return (commit, branch);
-    }
-    // Fallback: parse .git/HEAD + loose ref (no packed-refs).
-    let git_dir = root.join(".git");
-    let head = fs::read_to_string(git_dir.join("HEAD")).ok();
-    match head.as_deref().map(str::trim) {
-        Some(text) if is_commit_hash(text) => (Some(text.to_string()), None),
-        Some(text) => {
-            if let Some(reference) = text.strip_prefix("ref: ") {
-                let branch = reference.strip_prefix("refs/heads/").map(str::to_string);
-                let commit = fs::read_to_string(git_dir.join(reference))
-                    .ok()
-                    .map(|s| s.trim().to_string())
-                    .filter(|c| is_commit_hash(c));
-                (commit, branch)
-            } else {
-                (None, None)
-            }
-        }
-        None => (None, None),
-    }
+    let branch = reference.strip_prefix("refs/heads/").map(str::to_string);
+    let commit = crate::storage::read_string_bounded(&git_dir.join(reference), 4096)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|c| is_commit_hash(c))
+        .or_else(|| {
+            // packed-refs fallback.
+            let packed =
+                crate::storage::read_string_bounded(&git_dir.join("packed-refs"), 8 * 1024 * 1024)
+                    .ok()?;
+            packed.lines().find_map(|line| {
+                let (hash, name) = line.split_once(' ')?;
+                if name.trim() == reference && is_commit_hash(hash.trim()) {
+                    Some(hash.trim().to_string())
+                } else {
+                    None
+                }
+            })
+        });
+    (commit, branch)
 }
 
 // ---------------------------------------------------------------------------
@@ -784,42 +874,85 @@ pub struct SourceRefreshReport {
     pub warnings: Vec<String>,
 }
 
-fn run_git(args: &[&std::ffi::OsStr], what: &str) -> Result<(), ProjectError> {
-    let mut child = Command::new("git")
-        .args(args)
+fn git_command() -> Command {
+    let mut command = Command::new("git");
+    // Isolated config (audit K2): global/system git config must not
+    // redirect the fetch (url.insteadOf), inject credential helpers
+    // or filter drivers. Only HTTPS transport is allowed.
+    command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_ALLOW_PROTOCOL", "https")
+        .args([
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ]);
+    command
+}
+
+fn run_git(args: &[&std::ffi::OsStr], what: &str) -> Result<(), ProjectError> {
+    run_git_output(args, what).map(|_| ())
+}
+
+fn run_git_output(args: &[&std::ffi::OsStr], what: &str) -> Result<String, ProjectError> {
+    let mut command = git_command();
+    command
+        .args(args)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            ProjectError::new(
-                "SOURCE_GIT_UNAVAILABLE",
-                format!("cannot run git for {what}: {e}"),
-            )
-        })?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if status.success() {
-                    return Ok(());
-                }
-                let mut stderr = String::new();
-                if let Some(mut pipe) = child.stderr.take() {
-                    use std::io::Read;
-                    let _ = pipe.read_to_string(&mut stderr);
-                }
-                let detail: String = stderr.trim().chars().take(400).collect();
-                return Err(ProjectError::new(
-                    "SOURCE_REFRESH_FAILED",
-                    format!("git {what} failed ({status}): {detail}"),
-                ));
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|e| {
+        ProjectError::new(
+            "SOURCE_GIT_UNAVAILABLE",
+            format!("cannot run git for {what}: {e}"),
+        )
+    })?;
+    // Drain stdout/stderr concurrently (bounded) so a chatty git
+    // cannot deadlock on a full pipe (audit N10).
+    fn drain<R: std::io::Read + Send + 'static>(
+        pipe: Option<R>,
+    ) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(pipe) = pipe {
+                let _ = pipe.take(64 * 1024).read_to_string(&mut text);
             }
+            text
+        })
+    }
+    use std::io::Read as _;
+    let stdout_thread = drain(child.stdout.take());
+    let stderr_thread = drain(child.stderr.take());
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
             Ok(None) => {
                 if started.elapsed() > GIT_TIMEOUT {
+                    // Kill the whole process group, not just git.
+                    #[cfg(unix)]
+                    {
+                        let _ = Command::new("kill")
+                            .args(["-TERM", &format!("-{}", child.id())])
+                            .status();
+                    }
                     let _ = child.kill();
+                    let _ = child.wait();
                     return Err(ProjectError::new(
                         "SOURCE_REFRESH_TIMEOUT",
                         format!(
@@ -828,7 +961,7 @@ fn run_git(args: &[&std::ffi::OsStr], what: &str) -> Result<(), ProjectError> {
                         ),
                     ));
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                std::thread::sleep(Duration::from_millis(50));
             }
             Err(e) => {
                 return Err(ProjectError::new(
@@ -837,7 +970,25 @@ fn run_git(args: &[&std::ffi::OsStr], what: &str) -> Result<(), ProjectError> {
                 ))
             }
         }
+    };
+    let stdout = stdout_thread.join().unwrap_or_default();
+    let stderr = stderr_thread.join().unwrap_or_default();
+    if status.success() {
+        Ok(stdout)
+    } else {
+        let detail: String = stderr.trim().chars().take(400).collect();
+        Err(ProjectError::new(
+            "SOURCE_REFRESH_FAILED",
+            format!("git {what} failed ({status}): {detail}"),
+        ))
     }
+}
+
+fn normalize_git_url(url: &str) -> String {
+    url.trim()
+        .trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_ascii_lowercase()
 }
 
 /// Refresh a source into `cache_root/<source-id>`. This is the only
@@ -879,6 +1030,29 @@ pub fn refresh_source(
     let root = cache_root.join(&source.id);
     let network_used = true;
     if root.join(".git").exists() {
+        // The existing checkout's origin must be exactly the
+        // approved source URL (audit K2): a planted checkout must
+        // not redirect the fetch to another remote/transport.
+        let origin = run_git_output(
+            &[
+                "-C".as_ref(),
+                root.as_os_str(),
+                "remote".as_ref(),
+                "get-url".as_ref(),
+                "origin".as_ref(),
+            ],
+            "remote get-url",
+        )?;
+        if normalize_git_url(&origin) != normalize_git_url(&source.location) {
+            return Err(ProjectError::new(
+                "SOURCE_ORIGIN_MISMATCH",
+                format!(
+                    "existing checkout origin {:?} does not match the approved source {:?}; refusing to fetch. Remove the cache directory to re-clone.",
+                    origin.trim(),
+                    source.location
+                ),
+            ));
+        }
         // Update in place: fetch + fast-forward only. A diverged or
         // dirty checkout is reported by git, never force-reset.
         run_git(
@@ -1121,7 +1295,7 @@ pub fn check_lockfile(lockfile: &PackageLockfile, catalog: &SourceCatalog) -> Lo
                 status: "missing-from-catalog".into(),
                 detail: format!(
                     "pinned at {} but no longer present in source {}",
-                    &component.commit[..12.min(component.commit.len())],
+                    component.commit.chars().take(12).collect::<String>(),
                     catalog.source_id
                 ),
             },
@@ -1142,7 +1316,7 @@ pub fn check_lockfile(lockfile: &PackageLockfile, catalog: &SourceCatalog) -> Lo
                         status: "pinned".into(),
                         detail: format!(
                             "catalog is at the locked commit {}",
-                            &component.commit[..12.min(component.commit.len())]
+                            component.commit.chars().take(12).collect::<String>()
                         ),
                     }
                 } else {
@@ -1152,13 +1326,13 @@ pub fn check_lockfile(lockfile: &PackageLockfile, catalog: &SourceCatalog) -> Lo
                         detail: format!(
                             "locked {:?} at {}, catalog has {:?} at {} (channel: {}; updating is an explicit install, never automatic)",
                             component.version,
-                            &component.commit[..12.min(component.commit.len())],
+                            component.commit.chars().take(12).collect::<String>(),
                             plugin.version,
                             catalog
                                 .commit
                                 .as_deref()
-                                .map(|c| &c[..12.min(c.len())])
-                                .unwrap_or("unknown"),
+                                .map(|c| c.chars().take(12).collect::<String>())
+                                .unwrap_or_else(|| "unknown".to_string()),
                             lockfile.channel
                         ),
                     }
@@ -1240,10 +1414,15 @@ fn collect_component_files(plugin_dir: &Path) -> Result<BTreeMap<String, Vec<u8>
             .collect();
         entries.sort();
         for path in entries {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
+            let name = match path.file_name().and_then(|n| n.to_str()) {
+                Some(name) => name.to_string(),
+                None => {
+                    return Err(ProjectError::new(
+                        "COMPONENT_PATH_UNSAFE",
+                        "component file name is not valid UTF-8",
+                    ))
+                }
+            };
             if name == ".git" {
                 continue;
             }
@@ -1475,7 +1654,81 @@ pub fn apply_component_install(
     approve_overwrite: bool,
     acknowledge_unsandboxed: bool,
 ) -> Result<ComponentInstallReport, ProjectError> {
-    if plan.trust_level == "native" && plan.trust.has_code && !acknowledge_unsandboxed {
+    // Recompute every safety fact from the payload and plan inputs
+    // (audit V2): trust level validity, has-code, install dir,
+    // state and the overwrite flag are never trusted from the plan.
+    let source_root_check = PathBuf::from(&plan.source_root);
+    if plan.plugin.path.is_empty() || !is_safe_relative_path(&plan.plugin.path) {
+        return Err(ProjectError::new(
+            "COMPONENT_PATH_UNSAFE",
+            "plan plugin path is unsafe",
+        ));
+    }
+    let plugin_dir_check = resolve_inside(&source_root_check, &plan.plugin.path)?;
+    let payload_check = collect_component_files(&plugin_dir_check)?;
+    let paths: Vec<String> = payload_check.keys().cloned().collect();
+    let contents: Vec<&[u8]> = payload_check.values().map(|b| b.as_slice()).collect();
+    let recomputed_trust =
+        crate::package_trust::assess_trust(&paths, plan.plugin.license.as_deref());
+    let has_code = recomputed_trust.has_code
+        || crate::package_trust::component_content_has_code(&paths, &contents);
+    let validated_level = validate_trust_level(&plan.trust_level, &paths)?;
+    if validated_level != plan.trust_level {
+        return Err(ProjectError::new(
+            "COMPONENT_PLAN_STALE",
+            "plan trust level does not match a fresh assessment; plan again",
+        ));
+    }
+    if plan.trust_level == "sandboxed" && has_code {
+        return Err(ProjectError::new(
+            "TRUST_SANDBOX_UNAVAILABLE",
+            "sandboxed install is not available for components containing code",
+        ));
+    }
+    let expected_state = if plan.trust_level == "try-then-promote" {
+        "try"
+    } else {
+        "installed"
+    };
+    if plan.state != expected_state {
+        return Err(ProjectError::new(
+            "COMPONENT_PLAN_STALE",
+            "plan state does not match its trust level; plan again",
+        ));
+    }
+    let version = plan
+        .plugin
+        .version
+        .clone()
+        .unwrap_or_else(|| "0.0.0".into());
+    if !is_namespace_id(&plan.plugin.namespace_id) || !is_semver(&version) {
+        return Err(ProjectError::new(
+            "COMPONENT_INVALID",
+            "plan namespace id/version are invalid",
+        ));
+    }
+    let expected_dir = install_dir_for(
+        Path::new(&plan.install_root),
+        &plan.plugin.namespace_id,
+        &version,
+        &plan.state,
+    );
+    if expected_dir != plan.install_dir {
+        return Err(ProjectError::new(
+            "COMPONENT_PLAN_STALE",
+            "plan install directory does not match namespace/version/state; plan again",
+        ));
+    }
+    let derived_needs_overwrite = plan.files.iter().any(|f| {
+        f.existing_sha256.is_some() && f.existing_sha256.as_deref() != Some(f.sha256.as_str())
+    });
+    if derived_needs_overwrite != plan.needs_overwrite_approval {
+        return Err(ProjectError::new(
+            "COMPONENT_PLAN_STALE",
+            "plan overwrite flag does not match its files; plan again",
+        ));
+    }
+    if plan.trust_level == "native" && has_code && !acknowledge_unsandboxed {
         return Err(ProjectError::new(
             "TRUST_ACKNOWLEDGEMENT_REQUIRED",
             "native install of code requires explicitly acknowledging that the plugin is trusted, unsandboxed code once enabled in Noctalia",
@@ -1546,35 +1799,8 @@ fn write_component(
             written.push(path.clone());
         }
     }
-    let transaction = if entries.is_empty() {
-        None
-    } else {
-        Some(Transaction::begin(
-            install_dir,
-            "component-install",
-            entries,
-        )?)
-    };
-    let write_all = |written: &[String]| -> Result<(), ProjectError> {
-        for path in written {
-            let bytes = &payload[path];
-            let dest = resolve_inside(install_dir, path)?;
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(|e| {
-                    ProjectError::new("IO_ERROR", format!("creating {}: {e}", parent.display()))
-                })?;
-            }
-            let dest = resolve_inside(install_dir, path)?;
-            atomic_write_bytes(&dest, bytes)?;
-        }
-        Ok(())
-    };
-    if let Err(error) = write_all(&written) {
-        if let Some(tx) = &transaction {
-            let _ = tx.rollback();
-        }
-        return Err(error);
-    }
+    // Record content is computed before the transaction so the
+    // record file itself is a transaction entry (audit V6).
     let version = plan
         .plugin
         .version
@@ -1604,10 +1830,76 @@ fn write_component(
         .map_err(|e| ProjectError::new("COMPONENT_INVALID", format!("record: {e}")))?;
     record_json.push('\n');
     let record_path = install_dir.join(COMPONENT_RECORD_FILE);
-    atomic_write_bytes(&record_path, record_json.as_bytes())?;
+    let record_existing = current_hash(&record_path)?;
+    let record_hash = sha256_hex(record_json.as_bytes());
+    let record_changed = record_existing.as_deref() != Some(record_hash.as_str());
+    if record_changed {
+        entries.push(TransactionEntry {
+            path: COMPONENT_RECORD_FILE.into(),
+            existed_before: record_existing.is_some(),
+            before_hash: record_existing,
+            after_hash: Some(record_hash),
+        });
+    }
+    let transaction = if entries.is_empty() {
+        None
+    } else {
+        Some(Transaction::begin(
+            install_dir,
+            "component-install",
+            entries,
+        )?)
+    };
+    let write_all = |written: &[String]| -> Result<(), ProjectError> {
+        for path in written {
+            let bytes = &payload[path];
+            let dest = resolve_inside(install_dir, path)?;
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    ProjectError::new("IO_ERROR", format!("creating {}: {e}", parent.display()))
+                })?;
+            }
+            let dest = resolve_inside(install_dir, path)?;
+            atomic_write_bytes(&dest, bytes)?;
+        }
+        if record_changed {
+            atomic_write_bytes(&record_path, record_json.as_bytes())?;
+        }
+        Ok(())
+    };
+    if let Err(error) = write_all(&written) {
+        if let Some(tx) = &transaction {
+            if let Err(rollback_error) = tx.rollback() {
+                return Err(ProjectError::new(
+                    "COMPONENT_ROLLBACK_FAILED",
+                    format!(
+                        "install failed ({error}) and rollback also failed ({rollback_error}); backup is in {}",
+                        tx.backup_dir.display()
+                    ),
+                ));
+            }
+        }
+        return Err(error);
+    }
     let (transaction_id, backup_dir) = match &transaction {
         Some(tx) => {
-            tx.commit()?;
+            if let Err(commit_error) = tx.commit() {
+                return Err(match tx.rollback() {
+                    Ok(()) => ProjectError::new(
+                        "COMPONENT_COMMIT_FAILED",
+                        format!(
+                            "install bookkeeping failed ({commit_error}); written files were rolled back"
+                        ),
+                    ),
+                    Err(rollback_error) => ProjectError::new(
+                        "COMPONENT_ROLLBACK_FAILED",
+                        format!(
+                            "install bookkeeping failed ({commit_error}) and rollback also failed ({rollback_error}); backup is in {}",
+                            tx.backup_dir.display()
+                        ),
+                    ),
+                });
+            }
             (
                 Some(tx.id.clone()),
                 Some(tx.backup_dir.display().to_string()),
@@ -1640,7 +1932,11 @@ fn write_component(
 }
 
 fn read_component_record(install_dir: &Path) -> Result<ComponentRecord, ProjectError> {
-    let text = fs::read_to_string(install_dir.join(COMPONENT_RECORD_FILE)).map_err(|_| {
+    let text = crate::storage::read_string_bounded(
+        &install_dir.join(COMPONENT_RECORD_FILE),
+        4 * 1024 * 1024,
+    )
+    .map_err(|_| {
         ProjectError::new(
             "COMPONENT_NOT_INSTALLED",
             format!(
@@ -2067,6 +2363,56 @@ mod tests {
         apply_component_install(&plan, false, false).unwrap();
         let deleted = discard_component(&library, "alice.clock-widget", "1.2.0", false).unwrap();
         assert_eq!(deleted.len(), 3);
+    }
+
+    #[test]
+    fn audit_k2_v10_source_hardening() {
+        // Private/loopback/query URLs refused.
+        for location in [
+            "https://127.0.0.1/repo.git",
+            "https://192.168.1.5/repo.git",
+            "https://localhost/repo.git",
+            "https://example.com/repo.git?token=x",
+            "https://example.com/repo%2egit",
+        ] {
+            let mut source = default_sources().remove(0);
+            source.location = location.into();
+            assert!(!validate_source(&source).is_empty(), "{location}");
+        }
+        // TOML duplicate keys: first wins; escaped quote parsed.
+        let (table, _, _) = parse_toml(
+            "license = \"MIT\"\nlicense = \"GPL\"\ndescription = \"say \\\"hi\\\" ok\"\n",
+        );
+        assert_eq!(toml_str(&table, "license").as_deref(), Some("MIT"));
+        assert_eq!(
+            toml_str(&table, "description").as_deref(),
+            Some("say \"hi\" ok")
+        );
+        // Crafted .git/HEAD ref outside .git is never read.
+        let tmp = TempDir::new("crafted-head");
+        fs::create_dir_all(tmp.path().join(".git")).unwrap();
+        fs::write(tmp.path().join(".git/HEAD"), "ref: ../../etc/passwd\n").unwrap();
+        assert_eq!(git_head(tmp.path()), (None, None));
+        // Origin mismatch refused before any fetch.
+        let cache = tmp.path().join("cache");
+        let checkout = cache.join(COMMUNITY_SOURCE_ID);
+        fs::create_dir_all(&checkout).unwrap();
+        let git_ok = Command::new("git")
+            .args(["init", "-q"])
+            .arg(&checkout)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if git_ok {
+            let _ = Command::new("git")
+                .arg("-C")
+                .arg(&checkout)
+                .args(["remote", "add", "origin", "/tmp/somewhere-else"])
+                .status();
+            let source = default_sources().remove(0);
+            let err = refresh_source(&source, &cache, true).unwrap_err();
+            assert_eq!(err.code, "SOURCE_ORIGIN_MISMATCH");
+        }
     }
 
     #[test]

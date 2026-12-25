@@ -125,9 +125,9 @@ impl AiProviderConfig {
             ));
         }
         if let Some(env) = &self.api_key_env {
-            if !is_env_var_name(env) {
+            if !is_secret_env_name(env) {
                 return Err(AiError::config(format!(
-                    "apiKeyEnv {env:?} is not a valid environment variable name"
+                    "apiKeyEnv {env:?} must be an uppercase environment variable name containing a KEY, TOKEN or SECRET segment"
                 )));
             }
         }
@@ -174,7 +174,26 @@ fn is_env_var_name(name: &str) -> bool {
 }
 
 fn is_loopback_host(host: &str) -> bool {
-    matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]") || host.starts_with("127.")
+    // Parse as an IP address: a hostname like `127.evil.example` is
+    // NOT loopback even though it starts with "127." (audit K3).
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if bare.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    bare.parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
+
+/// Secret-bearing environment variable names only: the name must
+/// contain a KEY, TOKEN or SECRET segment, so a mistaken config
+/// cannot send an unrelated environment value as a Bearer token
+/// (audit V3).
+pub(crate) fn is_secret_env_name(name: &str) -> bool {
+    is_env_var_name(name)
+        && name
+            .split('_')
+            .any(|segment| matches!(segment, "KEY" | "TOKEN" | "SECRET"))
 }
 
 /// Minimal endpoint parsing: scheme + host, rejecting userinfo and
@@ -490,67 +509,10 @@ impl AiProvider for OpenAiCompatibleProvider {
 /// dependency: `sk-…` keys, bearer tokens, `key=value` secrets and
 /// home-directory prefixes.
 pub fn redact(text: &str) -> String {
-    let mut out = text.to_string();
-    // Home directory prefixes: /home/<user>/ -> ~/ and /Users/<user>/ -> ~/
-    for marker in ["/home/", "/Users/"] {
-        while let Some(start) = out.find(marker) {
-            let rest = &out[start + marker.len()..];
-            let user_len = rest
-                .find(|c: char| c == '/' || c.is_whitespace())
-                .unwrap_or(rest.len());
-            if user_len == 0 {
-                break;
-            }
-            out.replace_range(start..start + marker.len() + user_len, "~");
-        }
-    }
-    // Token-like runs: sk-..., and values after secret-ish keys.
-    let mut result = String::with_capacity(out.len());
-    let chars = out.chars();
-    let mut word = String::new();
-    let flush = |word: &mut String, result: &mut String| {
-        if is_secret_like(word) {
-            result.push_str("[redacted]");
-        } else {
-            result.push_str(word);
-        }
-        word.clear();
-    };
-    for c in chars {
-        if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '=' | ':' | '/') {
-            word.push(c);
-        } else {
-            flush(&mut word, &mut result);
-            result.push(c);
-        }
-    }
-    flush(&mut word, &mut result);
-    result
-}
-
-fn is_secret_like(word: &str) -> bool {
-    let lower = word.to_lowercase();
-    if lower.starts_with("sk-") && word.len() >= 12 {
-        return true;
-    }
-    for key in [
-        "api_key=",
-        "apikey=",
-        "api-key=",
-        "password=",
-        "secret=",
-        "token=",
-        "authorization:",
-        "bearer",
-    ] {
-        if lower == key.trim_end_matches(['=', ':']) {
-            return false; // the label itself is not secret
-        }
-        if lower.starts_with(key) && word.len() > key.len() + 3 {
-            return true;
-        }
-    }
-    false
+    // One shared redaction implementation with export sanitization
+    // (audit V3/V4): Bearer/Basic, assignments, URL userinfo, PEM,
+    // MAC, home paths, token prefixes, JWTs and e-mails.
+    crate::sanitize::sanitize_string(text).0
 }
 
 // --- Theme proposal workflow (guide section 13.2) ---
@@ -568,6 +530,20 @@ pub struct AiRequestPreview {
     pub prompt: String,
     pub sends_project_data: bool,
     pub requires_consent: bool,
+    /// Hash of the exact (redacted) system+prompt+endpoint+model.
+    /// Consent is bound to this hash (audit V3).
+    pub request_hash: String,
+}
+
+pub fn request_hash(config: &AiProviderConfig, request: &AiRequest) -> String {
+    crate::theme_engine::content_hash(&format!(
+        "{}\n{}\n{}\n{}\n{}",
+        config.endpoint,
+        config.model,
+        redact(&request.system),
+        redact(&request.prompt),
+        request.max_tokens.unwrap_or(0)
+    ))
 }
 
 pub fn build_theme_request(
@@ -601,15 +577,18 @@ pub fn build_theme_request(
         \"effects\":{\"panelOpacity\":0.94,\"blurIntent\":18}}. \
         All twelve colors are required, hex sRGB, text must contrast with background."
         .to_string();
-    let mut prompt = format!("Theme brief: {}", redact(brief));
+    let mut prompt = format!("Theme brief: {}", brief);
     if let Some(tokens) = current_tokens {
         prompt.push_str(
             "\n\nCurrent theme tokens to revise (keep what fits, change what the brief asks):\n",
         );
         prompt.push_str(&canonical_tokens_json(tokens));
     }
+    // Redact the whole prompt (brief + current tokens) here so the
+    // preview is byte-identical to what generate sends (audit V3).
+    let prompt = redact(&prompt);
     let request = AiRequest {
-        system,
+        system: redact(&system),
         prompt,
         max_tokens: Some(1200),
         temperature: Some(0.7),
@@ -625,6 +604,7 @@ pub fn preview_theme_request(
 ) -> Result<AiRequestPreview, AiError> {
     config.validate()?;
     let request = build_theme_request(brief, current_tokens)?;
+    let hash = request_hash(config, &request);
     Ok(AiRequestPreview {
         provider_id: config.id.clone(),
         kind: config.kind,
@@ -634,6 +614,7 @@ pub fn preview_theme_request(
         prompt: request.prompt,
         sends_project_data: current_tokens.is_some(),
         requires_consent: true,
+        request_hash: hash,
     })
 }
 
@@ -713,6 +694,20 @@ pub fn generate_theme_proposal(
     current_tokens: Option<&ThemeTokens>,
     consent: bool,
 ) -> Result<ThemeProposal, AiError> {
+    generate_theme_proposal_consented(provider, None, brief, current_tokens, consent, None)
+}
+
+/// Consent bound to the preview hash: if brief, tokens, endpoint or
+/// model changed after the preview, the hash differs and nothing is
+/// sent (audit V3). The desktop shell always passes the hash.
+pub fn generate_theme_proposal_consented(
+    provider: &dyn AiProvider,
+    config: Option<&AiProviderConfig>,
+    brief: &str,
+    current_tokens: Option<&ThemeTokens>,
+    consent: bool,
+    consent_hash: Option<&str>,
+) -> Result<ThemeProposal, AiError> {
     if !consent {
         return Err(AiError::new(
             "AI_CONSENT_REQUIRED",
@@ -720,6 +715,20 @@ pub fn generate_theme_proposal(
         ));
     }
     let request = build_theme_request(brief, current_tokens)?;
+    if let Some(expected) = consent_hash {
+        let config = config.ok_or_else(|| {
+            AiError::new(
+                "AI_CONSENT_REQUIRED",
+                "consent hash given without provider config to verify it against",
+            )
+        })?;
+        if request_hash(config, &request) != expected {
+            return Err(AiError::new(
+                "AI_CONSENT_STALE",
+                "the request changed after the preview; preview again and re-consent",
+            ));
+        }
+    }
     let response = provider.generate(&request)?;
     Ok(proposal_from_response(&response, current_tokens))
 }
@@ -998,6 +1007,46 @@ mod tests {
             })
             .unwrap_err();
         assert_eq!(err.code, "AI_RESPONSE_TOO_LARGE");
+    }
+
+    #[test]
+    fn loopback_check_rejects_127_hostname() {
+        let mut cfg = config("http://127.evil.example/v1");
+        cfg.api_key_env = Some("MY_API_KEY".into());
+        assert_eq!(cfg.validate().unwrap_err().code, "AI_INSECURE_ENDPOINT");
+        for ok in [
+            "http://127.0.0.2:1234/v1",
+            "http://[::1]:1234/v1",
+            "http://localhost:1234/v1",
+        ] {
+            let mut cfg = config(ok);
+            cfg.api_key_env = Some("MY_API_KEY".into());
+            assert!(cfg.validate().is_ok(), "{ok}");
+        }
+        // Env name must look like a secret name.
+        let mut cfg = config("https://api.example.com/v1");
+        cfg.api_key_env = Some("HOME".into());
+        assert!(cfg.validate().is_err());
+        assert!(!redact("Authorization: Bearer abcdef123456").contains("abcdef123456"));
+    }
+
+    #[test]
+    fn consent_hash_binds_preview_content() {
+        let cfg = config("http://127.0.0.1:1234/v1");
+        let preview = preview_theme_request(&cfg, "calm blue", None).unwrap();
+        let provider = MockProvider {
+            content: "{}".into(),
+        };
+        let err = generate_theme_proposal_consented(
+            &provider,
+            Some(&cfg),
+            "different brief",
+            None,
+            true,
+            Some(&preview.request_hash),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "AI_CONSENT_STALE");
     }
 
     #[test]

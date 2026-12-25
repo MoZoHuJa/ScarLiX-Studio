@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     packageExport,
     packageInspect,
@@ -61,6 +62,29 @@
   const uninstallKey = $derived(
     JSON.stringify({ installRoot, uninstallId, uninstallVersion }),
   );
+
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void installRoot;
+    untrack(() => {
+      if (installPlan) {
+        installPlan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void archivePath;
+    untrack(() => {
+      if (installPlan) {
+        installPlan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
 
   function errorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;

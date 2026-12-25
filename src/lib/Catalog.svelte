@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     catalogScan,
     packageInstallApply,
@@ -86,6 +87,18 @@
       return true;
     }),
   );
+
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void installRoot;
+    untrack(() => {
+      if (installPlan) {
+        installPlan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
 
   function errorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;
@@ -262,7 +275,7 @@
             aria-label="{entry.name} palette preview unavailable"
           >
             {#each entry.palette as color (color)}
-              <span style="background: {color}"></span>
+              <span style="background: {safeColor(color)}"></span>
             {/each}
           </div>
         {/if}
@@ -274,7 +287,7 @@
             {#if entry.dominantColor}
               <span
                 class="dominant-dot"
-                style="background: {entry.dominantColor}"
+                style="background: {safeColor(entry.dominantColor)}"
                 title="Dominant color {entry.dominantColor}"
                 aria-label="Dominant color {entry.dominantColor}"
               ></span>

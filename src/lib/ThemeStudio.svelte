@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     adapterApplyExport,
     adapterList,
@@ -86,6 +88,29 @@
       JSON.stringify({ manifest, tokens, destPath, exportTarget, optionValues }),
   );
 
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void destPath;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void exportTarget;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
+
   function errorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;
     const err = e as Partial<CommandError>;
@@ -158,25 +183,25 @@
 
   function previewStyleFor(t: ThemeTokens): string {
     return [
-      `--preview-background: ${t.colors.background ?? "#10131c"}`, 
-      `--preview-surface: ${t.colors.surface ?? "#191e2b"}`,
-      `--preview-surface-elevated: ${t.colors.surfaceElevated ?? "#242b3b"}`,
-      `--preview-primary: ${t.colors.primary ?? "#9b87ff"}`,
-      `--preview-secondary: ${t.colors.secondary ?? "#59d6d1"}`,
-      `--preview-accent: ${t.colors.accent ?? "#f0b66a"}`,
-      `--preview-text: ${t.colors.text ?? "#f1f1f8"}`,
-      `--preview-text-muted: ${t.colors.textMuted ?? "#a7aec0"}`,
-      `--preview-border: ${t.colors.border ?? "#343c50"}`,
-      `--preview-success: ${t.colors.success ?? "#63c995"}`,
-      `--preview-warning: ${t.colors.warning ?? "#e8b75a"}`,
-      `--preview-danger: ${t.colors.danger ?? "#e47783"}`,
-      `--preview-radius: ${t.shape?.radiusMedium ?? 10}px`,
-      `--preview-radius-small: ${t.shape?.radiusSmall ?? 6}px`,
-      `--preview-border-width: ${t.shape?.borderWidth ?? 1}px`,
-      `--preview-spacing: ${t.spacing?.md ?? 12}px`,
-      `--preview-font-size: ${t.typography?.sizeBase ?? 14}px`,
-      `--preview-font-family: ${t.typography?.family ?? "sans-serif"}`,
-      `--preview-panel-opacity: ${t.effects?.panelOpacity ?? 1}`,
+      `--preview-background: ${safeColor(t.colors.background, "#10131c")}`, 
+      `--preview-surface: ${safeColor(t.colors.surface, "#191e2b")}`,
+      `--preview-surface-elevated: ${safeColor(t.colors.surfaceElevated, "#242b3b")}`,
+      `--preview-primary: ${safeColor(t.colors.primary, "#9b87ff")}`,
+      `--preview-secondary: ${safeColor(t.colors.secondary, "#59d6d1")}`,
+      `--preview-accent: ${safeColor(t.colors.accent, "#f0b66a")}`,
+      `--preview-text: ${safeColor(t.colors.text, "#f1f1f8")}`,
+      `--preview-text-muted: ${safeColor(t.colors.textMuted, "#a7aec0")}`,
+      `--preview-border: ${safeColor(t.colors.border, "#343c50")}`,
+      `--preview-success: ${safeColor(t.colors.success, "#63c995")}`,
+      `--preview-warning: ${safeColor(t.colors.warning, "#e8b75a")}`,
+      `--preview-danger: ${safeColor(t.colors.danger, "#e47783")}`,
+      `--preview-radius: ${safeNumber(t.shape?.radiusMedium, 0, 128, 10)}px`,
+      `--preview-radius-small: ${safeNumber(t.shape?.radiusSmall, 0, 128, 6)}px`,
+      `--preview-border-width: ${safeNumber(t.shape?.borderWidth, 0, 32, 1)}px`,
+      `--preview-spacing: ${safeNumber(t.spacing?.md, 0, 256, 12)}px`,
+      `--preview-font-size: ${safeNumber(t.typography?.sizeBase, 8, 32, 14)}px`,
+      `--preview-font-family: ${safeFontFamily(t.typography?.family)}`,
+      `--preview-panel-opacity: ${safeNumber(t.effects?.panelOpacity, 0, 1, 1)}`,
     ].join("; ");
   }
   const previewStyle = $derived(previewStyleFor(tokens));

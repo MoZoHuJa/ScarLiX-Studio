@@ -250,7 +250,7 @@ impl ShellDescriptor {
                 ));
             }
             seen.push(binding.action);
-            if binding.verified && binding.argv.as_ref().map_or(true, |a| a.is_empty()) {
+            if binding.verified && binding.argv.as_ref().is_none_or(|a| a.is_empty()) {
                 errors.push(ValidationError::new(
                     "shell.actions",
                     format!("verified binding {} has no argv", binding.action.id()),
@@ -347,6 +347,17 @@ pub fn plan_switch(from: Option<&ShellDescriptor>, to: &ShellDescriptor) -> Swit
             "{} has no verified start command; Studio will not guess one",
             to.name
         ));
+    }
+    // Rollback must be able to stop the target before restarting
+    // the previous shell, or two shells could end up running
+    // (audit V8).
+    if from.is_some() {
+        if let StopStrategy::Unsupported { reason } = &to.stop {
+            blockers.push(format!(
+                "rollback could not stop {} ({reason}); refusing to switch away from a running shell",
+                to.name
+            ));
+        }
     }
     if let ReadinessProbe::Unknown { reason } = &to.readiness {
         warnings.push(format!(
@@ -460,9 +471,59 @@ pub fn plan_switch(from: Option<&ShellDescriptor>, to: &ShellDescriptor) -> Swit
 pub struct ShellLockState {
     pub shell_id: String,
     pub pid: u32,
+    /// Process start time (`/proc/<pid>/stat` field 22) and
+    /// executable recorded when Studio started the shell. Before
+    /// signalling, both must still match — a recycled PID belonging
+    /// to another process is never signalled (audit K1). Legacy
+    /// state without identity is treated as unverified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_start_time: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executable: Option<String>,
     /// Opaque token of the switch that wrote this state; release only
     /// ever removes state carrying our own token.
     pub token: String,
+}
+
+/// (start-time, executable) identity of a live process from /proc.
+/// `None` for pid <= 1, dead processes and zombies.
+pub fn process_identity(pid: u32) -> Option<(String, String)> {
+    if pid <= 1 {
+        return None;
+    }
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // comm may contain spaces/parens: fields after the last ')'.
+    let after = stat.rsplit_once(')')?.1;
+    let fields: Vec<&str> = after.split_whitespace().collect();
+    // fields[0] is state (field 3 overall); starttime is field 22,
+    // i.e. fields[19] here.
+    if fields.first().map(|s| *s == "Z").unwrap_or(true) {
+        return None;
+    }
+    let start_time = fields.get(19)?.to_string();
+    let executable = std::fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()?
+        .display()
+        .to_string();
+    Some((start_time, executable))
+}
+
+/// True only when the recorded state still describes the same live
+/// process (identity recorded and matching).
+pub fn recorded_process_matches(state: &ShellLockState) -> bool {
+    if state.pid <= 1 {
+        return false;
+    }
+    match (
+        &state.process_start_time,
+        &state.executable,
+        process_identity(state.pid),
+    ) {
+        (Some(start), Some(exe), Some((current_start, current_exe))) => {
+            *start == current_start && *exe == current_exe
+        }
+        _ => false,
+    }
 }
 
 pub const SHELL_LOCK_FILE: &str = "shell-switch.lock.json";
@@ -492,6 +553,8 @@ pub fn acquire_switch_lock(
     let state = ShellLockState {
         shell_id: String::new(),
         pid: owner_pid,
+        process_start_time: None,
+        executable: None,
         token: token.to_string(),
     };
     let text = serde_json::to_string_pretty(&state).expect("lock state serializes");
@@ -508,19 +571,42 @@ pub fn acquire_switch_lock(
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             let existing = read_lock_state(&lock_path);
             match existing {
-                Some(prev) if prev.token != token && is_alive(prev.pid) => Err(
-                    ProjectError::new(
-                        "SHELL_LOCK_HELD",
-                        format!(
-                            "another shell switch is in progress (pid {}); refusing to run two switches at once",
-                            prev.pid
-                        ),
+                Some(prev) if prev.pid > 1 && is_alive(prev.pid) => Err(ProjectError::new(
+                    "SHELL_LOCK_HELD",
+                    format!(
+                        "another shell switch is in progress (pid {}); refusing to run two switches at once",
+                        prev.pid
                     ),
-                ),
+                )),
                 _ => {
-                    // Stale or unreadable lock: replace it, say so.
-                    write_json_atomic(&lock_path, &text)?;
-                    Ok(true)
+                    // Stale/unreadable lock: move it aside atomically
+                    // (only one racer wins the rename), then create
+                    // ours with create_new so two concurrent stale
+                    // replacements cannot both succeed (audit V8).
+                    let trash = state_dir.join(format!(
+                        "{SHELL_LOCK_FILE}.stale-{}-{}",
+                        std::process::id(),
+                        token.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect::<String>()
+                    ));
+                    if std::fs::rename(&lock_path, &trash).is_err() {
+                        return Err(ProjectError::new(
+                            "SHELL_LOCK_HELD",
+                            "another shell switch replaced the stale lock first; refusing to run two switches at once",
+                        ));
+                    }
+                    let _ = std::fs::remove_file(&trash);
+                    match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+                        Ok(mut file) => {
+                            file.write_all(text.as_bytes()).map_err(|e| {
+                                ProjectError::new("SHELL_IO", format!("writing lock: {e}"))
+                            })?;
+                            Ok(true)
+                        }
+                        Err(_) => Err(ProjectError::new(
+                            "SHELL_LOCK_HELD",
+                            "another shell switch acquired the lock first; refusing to run two switches at once",
+                        )),
+                    }
                 }
             }
         }
@@ -532,7 +618,7 @@ pub fn acquire_switch_lock(
 }
 
 pub fn read_lock_state(path: &Path) -> Option<ShellLockState> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = crate::storage::read_string_bounded(path, 64 * 1024).ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -556,9 +642,18 @@ pub fn record_running_shell(
     std::fs::create_dir_all(state_dir).map_err(|e| {
         ProjectError::new("SHELL_IO", format!("creating {}: {e}", state_dir.display()))
     })?;
+    if pid <= 1 {
+        return Err(ProjectError::new(
+            "SHELL_PID_INVALID",
+            format!("refusing to record pid {pid} as a running shell"),
+        ));
+    }
+    let identity = process_identity(pid);
     let state = ShellLockState {
         shell_id: shell_id.to_string(),
         pid,
+        process_start_time: identity.as_ref().map(|(start, _)| start.clone()),
+        executable: identity.map(|(_, exe)| exe),
         token: token.to_string(),
     };
     let text = serde_json::to_string_pretty(&state).expect("state serializes");
@@ -585,7 +680,23 @@ pub trait ShellProcessControl {
 /// Real process control. `spawn` never uses a shell; `terminate_exact`
 /// signals one PID via `kill -TERM <pid>` (no name/pattern matching
 /// exists in this API).
-pub struct SystemProcessControl;
+pub struct SystemProcessControl {
+    children: std::collections::BTreeMap<u32, std::process::Child>,
+}
+
+impl Default for SystemProcessControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SystemProcessControl {
+    pub fn new() -> Self {
+        Self {
+            children: Default::default(),
+        }
+    }
+}
 
 impl ShellProcessControl for SystemProcessControl {
     fn spawn(&mut self, argv: &[String]) -> Result<u32, ProjectError> {
@@ -599,21 +710,40 @@ impl ShellProcessControl for SystemProcessControl {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| ProjectError::new("SHELL_SPAWN", format!("starting {program}: {e}")))?;
-        Ok(child.id())
+        let pid = child.id();
+        // Keep the Child handle so exited shells are reaped instead
+        // of lingering as zombies that look alive (audit V8).
+        self.children.insert(pid, child);
+        Ok(pid)
     }
 
     fn is_alive(&mut self, pid: u32) -> bool {
-        // `kill -0 <pid>` checks existence of exactly this PID.
-        Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
+        if pid <= 1 {
+            return false;
+        }
+        if let Some(child) = self.children.get_mut(&pid) {
+            match child.try_wait() {
+                Ok(Some(_)) => {
+                    self.children.remove(&pid);
+                    return false;
+                }
+                Ok(None) => return process_identity(pid).is_some(),
+                Err(_) => return false,
+            }
+        }
+        process_identity(pid).is_some()
     }
 
     fn terminate_exact(&mut self, pid: u32) -> Result<(), ProjectError> {
+        if pid <= 1 {
+            return Err(ProjectError::new(
+                "SHELL_PID_INVALID",
+                format!("refusing to signal pid {pid}"),
+            ));
+        }
+        if !self.is_alive(pid) {
+            return Ok(());
+        }
         let status = Command::new("kill")
             .args(["-TERM", &pid.to_string()])
             .status()
@@ -632,14 +762,46 @@ impl ShellProcessControl for SystemProcessControl {
         let (program, args) = argv
             .split_first()
             .ok_or_else(|| ProjectError::new("SHELL_NO_COMMAND", "empty probe command"))?;
-        let status = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            command.process_group(0);
+        }
+        let mut child = command
+            .spawn()
             .map_err(|e| ProjectError::new("SHELL_PROBE", format!("{program}: {e}")))?;
-        Ok(status.success())
+        // Bounded probe (audit V8): a hanging IPC command must not
+        // hold the switch lock forever.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status.success()),
+                Ok(None) => {
+                    if std::time::Instant::now() > deadline {
+                        #[cfg(unix)]
+                        {
+                            let _ = Command::new("kill")
+                                .args(["-TERM", &format!("-{}", child.id())])
+                                .status();
+                        }
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(ProjectError::new(
+                            "SHELL_PROBE_TIMEOUT",
+                            format!("probe {program} exceeded 5s and was stopped"),
+                        ));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(e) => return Err(ProjectError::new("SHELL_PROBE", format!("{program}: {e}"))),
+            }
+        }
     }
 }
 
@@ -650,6 +812,10 @@ pub enum SwitchOutcome {
     DryRun,
     /// Target started and passed readiness.
     Switched,
+    /// Target is running but recording it failed: Studio does not
+    /// know its exact PID durably, so it must not claim a clean
+    /// switch (audit V8).
+    SwitchedUnrecorded,
     /// Target failed readiness; previous shell was restarted.
     RolledBack,
     /// Target failed readiness and there was no previous shell to
@@ -780,6 +946,14 @@ pub fn execute_switch(
         );
         return report;
     }
+    if let Some((_, pid)) = current {
+        if pid <= 1 {
+            report.notes.push(format!(
+                "refused: recorded shell pid {pid} is not a signalable process"
+            ));
+            return report;
+        }
+    }
     if matches!(to.readiness, ReadinessProbe::Unknown { .. }) && !guard.accept_unknown_readiness {
         report
             .notes
@@ -791,7 +965,7 @@ pub fn execute_switch(
     let owner_pid = std::process::id();
     match acquire_switch_lock(state_dir, token, owner_pid, &|pid| {
         // Liveness for the lock holder only; never signals anything.
-        pid == owner_pid || SystemProcessControl.is_alive(pid)
+        pid == owner_pid || process_identity(pid).is_some()
     }) {
         Ok(true) => report.notes.push("replaced a stale switch lock".into()),
         Ok(false) => {}
@@ -815,6 +989,26 @@ pub fn execute_switch(
             finish(&mut report);
             return report;
         }
+        // Wait for the old shell to actually exit before starting
+        // the target (audit V8).
+        let mut exited = !control.is_alive(pid);
+        for _ in 0..readiness_attempts.max(1) {
+            if exited {
+                break;
+            }
+            settle();
+            exited = !control.is_alive(pid);
+        }
+        if !exited {
+            report.notes.push(format!(
+                "{} (exact pid {pid}) did not exit after stop; refusing to start {} alongside it",
+                from.name, to.name
+            ));
+            report.running_shell_id = Some(from.id.clone());
+            report.running_pid = Some(pid);
+            finish(&mut report);
+            return report;
+        }
         report.executed.push("stop-current".into());
         report.running_shell_id = None;
         report.running_pid = None;
@@ -834,6 +1028,7 @@ pub fn execute_switch(
                 state_dir,
                 token,
                 readiness_attempts,
+                guard.accept_unknown_readiness,
                 control,
                 settle,
                 &mut report,
@@ -857,9 +1052,11 @@ pub fn execute_switch(
         report.running_shell_id = Some(to.id.clone());
         report.running_pid = Some(target_pid);
         if let Err(e) = record_running_shell(state_dir, &to.id, target_pid, token) {
-            report
-                .notes
-                .push(format!("recording running shell failed: {}", e.message));
+            report.outcome = SwitchOutcome::SwitchedUnrecorded;
+            report.notes.push(format!(
+                "recording running shell failed: {}; {} is running (exact pid {target_pid}) but Studio has no durable record of it",
+                e.message, to.name
+            ));
         }
         finish(&mut report);
         return report;
@@ -876,6 +1073,7 @@ pub fn execute_switch(
         state_dir,
         token,
         readiness_attempts,
+        guard.accept_unknown_readiness,
         control,
         settle,
         &mut report,
@@ -892,28 +1090,69 @@ fn rollback(
     state_dir: &Path,
     token: &str,
     readiness_attempts: u32,
+    accept_unknown_readiness: bool,
     control: &mut dyn ShellProcessControl,
     settle: &mut dyn FnMut(),
     report: &mut SwitchReport,
 ) {
     if let Some(pid) = target_pid {
         match stop_shell(control, to, pid) {
-            Ok(()) => report.executed.push("rollback-stop-target".into()),
-            Err(e) => report.notes.push(format!(
-                "rollback could not stop {} (exact pid {pid}): {}",
-                to.name, e.message
-            )),
+            Ok(()) => {
+                // Wait for exit before restarting the previous shell.
+                let mut exited = !control.is_alive(pid);
+                for _ in 0..readiness_attempts.max(1) {
+                    if exited {
+                        break;
+                    }
+                    settle();
+                    exited = !control.is_alive(pid);
+                }
+                if !exited {
+                    report.outcome = SwitchOutcome::FailedNoRollback;
+                    report.running_shell_id = Some(to.id.clone());
+                    report.running_pid = Some(pid);
+                    report.notes.push(format!(
+                        "rollback stopped {} (exact pid {pid}) but it did not exit; previous shell was not restarted alongside it",
+                        to.name
+                    ));
+                    return;
+                }
+                report.executed.push("rollback-stop-target".into());
+            }
+            Err(e) => {
+                // Do not restart the previous shell while the target
+                // may still be running (audit V8).
+                report.outcome = SwitchOutcome::FailedNoRollback;
+                report.running_shell_id = Some(to.id.clone());
+                report.running_pid = Some(pid);
+                report.notes.push(format!(
+                    "rollback could not stop {} (exact pid {pid}): {}; previous shell was not restarted alongside it",
+                    to.name, e.message
+                ));
+                return;
+            }
         }
     }
     match current {
         Some((from, _)) if !from.start_argv.is_empty() => match control.spawn(&from.start_argv) {
             Ok(pid) => {
                 report.executed.push("rollback-restart-previous".into());
-                if probe_readiness(control, from, pid, readiness_attempts, true, settle) {
+                if probe_readiness(
+                    control,
+                    from,
+                    pid,
+                    readiness_attempts,
+                    accept_unknown_readiness,
+                    settle,
+                ) {
                     report.outcome = SwitchOutcome::RolledBack;
                     report.running_shell_id = Some(from.id.clone());
                     report.running_pid = Some(pid);
-                    let _ = record_running_shell(state_dir, &from.id, pid, token);
+                    if let Err(e) = record_running_shell(state_dir, &from.id, pid, token) {
+                        report
+                            .notes
+                            .push(format!("recording rolled-back shell failed: {}", e.message));
+                    }
                 } else {
                     report.outcome = SwitchOutcome::FailedNoRollback;
                     report.notes.push(format!(
@@ -1242,6 +1481,40 @@ mod tests {
             Some(ShellAction::ToggleLauncher)
         );
         assert_eq!(ShellAction::from_id("rm-rf"), None);
+    }
+
+    #[test]
+    fn pid_zero_and_one_are_never_signalled() {
+        let mut control = SystemProcessControl::new();
+        assert!(!control.is_alive(0));
+        assert!(!control.is_alive(1));
+        assert_eq!(
+            control.terminate_exact(0).unwrap_err().code,
+            "SHELL_PID_INVALID"
+        );
+        assert_eq!(
+            control.terminate_exact(1).unwrap_err().code,
+            "SHELL_PID_INVALID"
+        );
+        // Identity: our own process matches; a fabricated start time
+        // (PID reuse) does not.
+        let own = std::process::id();
+        let (start, exe) = process_identity(own).unwrap();
+        let state = ShellLockState {
+            shell_id: "x".into(),
+            pid: own,
+            process_start_time: Some(start),
+            executable: Some(exe),
+            token: "t".into(),
+        };
+        assert!(recorded_process_matches(&state));
+        let mut reused = state.clone();
+        reused.process_start_time = Some("1".into());
+        assert!(!recorded_process_matches(&reused));
+        let mut legacy = state;
+        legacy.process_start_time = None;
+        legacy.executable = None;
+        assert!(!recorded_process_matches(&legacy));
     }
 
     #[test]

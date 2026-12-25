@@ -6,6 +6,37 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Security / audit fixes (2026-12-25)
+
+- Full code audit worked through (3 critical, 14 high, 19 medium,
+  11 low): apply paths revalidate instead of trusting frontend
+  plans, transaction undo targets the latest committed transaction,
+  AI consent is bound to the previewed request hash, shell/mode
+  process identity is PID + start time + executable (PID 0/1 never
+  signalled), git sources run isolated with origin checks, import
+  refuses symlinked parents and live-config destinations, frontend
+  style interpolation is validated (`cssSafe`), and changing a plan
+  input clears its approval. Detail and known limits:
+  `docs/audit-2026-12-25.md`.
+- **Breaking:** HMAC package signatures made before this change no
+  longer verify (signer/algorithm are now authenticated; unknown
+  manifest fields are preserved and signed). Re-sign packages.
+- Secret environment variable names must contain `KEY`, `TOKEN` or
+  `SECRET`; legacy shell state without process identity is treated
+  as unverified and is not signalled; unknown/config/extensionless
+  component files now count as code for trust purposes.
+- Dependencies: `cargo update` + `npm update` within semver,
+  `sha2` 0.11, MSRV corrected to Rust 1.92, Vite floor `^7.3.8`,
+  CI actions `@v7` prepared locally (workflow upload needs the
+  GitHub web editor). Deferred: ureq 3, Vite 8, Monaco 0.58,
+  TypeScript 7. `npm audit` clean; `cargo audit` unavailable on the
+  dev machine, not run.
+- README: per-distribution installation guides (Arch, CachyOS,
+  Debian/Ubuntu, Fedora, openSUSE, NixOS) and a compatibility
+  table; only CachyOS + niri + Noctalia 5.8.0 is verified, the rest
+  is expected/unverified. No Nix flake is in the repository yet;
+  the NixOS section is a proposed dev shell.
+
 ### Verified
 
 - GUI launch verified by the owner on 2026-12-22 in his niri session

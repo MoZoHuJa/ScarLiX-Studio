@@ -108,19 +108,32 @@ fn project_view(path: &str, data: scarlix_core::ProjectData) -> Result<ProjectVi
 /// safety (no overwrite, traversal refusal, atomic writes) is
 /// enforced in scarlix-core, not by trusting this path.
 fn expand_path(path: &str) -> Result<PathBuf, CommandError> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
+    // No silent trimming: a path with leading/trailing spaces is a
+    // different path (audit N4). `~` alone means HOME; `~user/...`
+    // is not expanded and is refused rather than guessed.
+    if path.trim().is_empty() {
         return Err(CommandError::new(
             "PATH_EMPTY",
             "project path must not be empty",
         ));
     }
-    if let Some(rest) = trimmed.strip_prefix("~/") {
+    if path == "~" {
+        if let Some(home) = env_var("HOME") {
+            return Ok(PathBuf::from(home));
+        }
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
         if let Some(home) = env_var("HOME") {
             return Ok(PathBuf::from(home).join(rest));
         }
     }
-    Ok(PathBuf::from(trimmed))
+    if path.starts_with('~') {
+        return Err(CommandError::new(
+            "PATH_INVALID",
+            "~user paths are not expanded; use an absolute path or ~/...",
+        ));
+    }
+    Ok(PathBuf::from(path))
 }
 
 fn sample_tokens() -> Result<ThemeTokens, CommandError> {
@@ -914,13 +927,18 @@ pub fn ai_generate_proposal(
     brief: String,
     current_tokens: Option<ThemeTokens>,
     consent: bool,
+    consent_hash: String,
 ) -> Result<ThemeProposal, CommandError> {
-    let provider = scarlix_core::OpenAiCompatibleProvider::new(config)?;
-    Ok(ai::generate_theme_proposal(
+    // Consent is bound to the previewed request hash (audit V3):
+    // a changed brief/tokens/endpoint/model refuses before sending.
+    let provider = scarlix_core::OpenAiCompatibleProvider::new(config.clone())?;
+    Ok(ai::generate_theme_proposal_consented(
         &provider,
+        Some(&config),
         &brief,
         current_tokens.as_ref(),
         consent,
+        Some(&consent_hash),
     )?)
 }
 
@@ -1338,7 +1356,8 @@ pub struct ShellListEntry {
 }
 
 fn shell_state_base() -> Result<PathBuf, CommandError> {
-    if let Some(state) = env_var("XDG_STATE_HOME") {
+    // XDG spec: relative XDG_STATE_HOME is ignored (audit N4).
+    if let Some(state) = env_var("XDG_STATE_HOME").filter(|s| PathBuf::from(s).is_absolute()) {
         return Ok(shell_state_dir(
             &PathBuf::from(state).join("scarlix-studio"),
         ));
@@ -1359,9 +1378,9 @@ fn recorded_running() -> Option<(ShellDescriptor, u32)> {
         .shell_descriptors()
         .into_iter()
         .find(|d| d.id == state.shell_id)?;
-    let mut control = SystemProcessControl;
-    use scarlix_core::shell::ShellProcessControl as _;
-    if control.is_alive(state.pid) {
+    // Identity must match the recording: a recycled PID is not the
+    // shell Studio started and is never signalled (audit K1).
+    if scarlix_core::shell::recorded_process_matches(&state) {
         Some((descriptor, state.pid))
     } else {
         None
@@ -1423,8 +1442,20 @@ pub fn shell_execute_switch(
     let to = get_shell(&to_shell_id)?;
     let current = recorded_running();
     let state_dir = shell_state_base()?;
-    let token = format!("studio-{}", std::process::id());
-    let mut control = SystemProcessControl;
+    // Unpredictable per-switch token (audit V8).
+    let token = {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        std::process::id().hash(&mut hasher);
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+            .hash(&mut hasher);
+        format!("studio-{:016x}", hasher.finish())
+    };
+    let mut control = SystemProcessControl::new();
     Ok(execute_switch(
         current.as_ref().map(|(d, pid)| (d, *pid)),
         &to,
@@ -1661,8 +1692,77 @@ pub fn import_scan(path: String) -> Result<ImportReport, CommandError> {
         ));
     }
     let mut files = Vec::new();
-    collect_import_files(&root, &root, 0, &mut files)?;
-    Ok(scan_import(&files, &sample_tokens()?))
+    let mut stats = ImportScanStats::default();
+    collect_import_files(
+        &root,
+        &root,
+        0,
+        &mut files,
+        &ImportScanLimits::default(),
+        &mut stats,
+    )?;
+    let mut report = scan_import(&files, &sample_tokens()?);
+    report.warnings.extend(stats.warnings());
+    Ok(report)
+}
+
+/// Bounded import scan (audit V14): file count, total bytes and
+/// depth are capped, and truncation is reported, never silent.
+#[derive(Debug, Clone, Copy)]
+struct ImportScanLimits {
+    max_files: usize,
+    max_total_bytes: u64,
+    max_file_bytes: u64,
+    max_depth: usize,
+}
+
+impl Default for ImportScanLimits {
+    fn default() -> Self {
+        Self {
+            max_files: 2000,
+            max_total_bytes: 16 * 1024 * 1024,
+            max_file_bytes: 256 * 1024,
+            max_depth: 6,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct ImportScanStats {
+    total_bytes: u64,
+    truncated_files: bool,
+    truncated_bytes: bool,
+    truncated_depth: bool,
+    entry_errors: usize,
+    oversized_files: usize,
+}
+
+impl ImportScanStats {
+    fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.truncated_files {
+            out.push("import scan truncated at the file-count limit; the report is partial".into());
+        }
+        if self.truncated_bytes {
+            out.push("import scan truncated at the total-size limit; the report is partial".into());
+        }
+        if self.truncated_depth {
+            out.push("import scan skipped directories deeper than the depth limit".into());
+        }
+        if self.entry_errors > 0 {
+            out.push(format!(
+                "import scan could not read {} directory entr(ies)",
+                self.entry_errors
+            ));
+        }
+        if self.oversized_files > 0 {
+            out.push(format!(
+                "{} file(s) exceeded the per-file size limit and were listed without content",
+                self.oversized_files
+            ));
+        }
+        out
+    }
 }
 
 fn collect_import_files(
@@ -1670,41 +1770,67 @@ fn collect_import_files(
     dir: &std::path::Path,
     depth: usize,
     out: &mut Vec<ImportFile>,
+    limits: &ImportScanLimits,
+    stats: &mut ImportScanStats,
 ) -> Result<(), CommandError> {
-    if depth > 6 || out.len() >= 2000 {
+    if depth > limits.max_depth {
+        stats.truncated_depth = true;
+        return Ok(());
+    }
+    if out.len() >= limits.max_files {
+        stats.truncated_files = true;
         return Ok(());
     }
     let entries = std::fs::read_dir(dir)
         .map_err(|e| CommandError::new("IMPORT_READ", format!("reading {}: {e}", dir.display())))?;
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                stats.entry_errors += 1;
+                continue;
+            }
+        };
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         if name == ".git" || name == "node_modules" || name == "target" {
             continue;
         }
         let Ok(file_type) = entry.file_type() else {
+            stats.entry_errors += 1;
             continue;
         };
         if file_type.is_symlink() {
             continue; // never follow symlinks out of the chosen root
         }
         if file_type.is_dir() {
-            collect_import_files(root, &path, depth + 1, out)?;
+            collect_import_files(root, &path, depth + 1, out, limits, stats)?;
         } else if file_type.is_file() {
             let relative = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
                 .display()
                 .to_string();
-            let content = match std::fs::metadata(&path) {
-                Ok(meta) if meta.len() <= 256 * 1024 => std::fs::read_to_string(&path).ok(),
-                _ => None,
+            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            if size > limits.max_file_bytes {
+                stats.oversized_files += 1;
+            }
+            if stats.total_bytes.saturating_add(size) > limits.max_total_bytes {
+                stats.truncated_bytes = true;
+                return Ok(());
+            }
+            stats.total_bytes = stats.total_bytes.saturating_add(size);
+            let content = if size <= limits.max_file_bytes {
+                std::fs::read_to_string(&path).ok()
+            } else {
+                None
             };
             out.push(ImportFile {
                 path: relative,
                 content,
             });
-            if out.len() >= 2000 {
+            if out.len() >= limits.max_files {
+                stats.truncated_files = true;
                 return Ok(());
             }
         }
@@ -1723,11 +1849,7 @@ pub fn import_apply(
     plan: ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, CommandError> {
-    Ok(theme_engine::apply_export_plan(
-        &plan,
-        approve_overwrite,
-        &|_| Ok(()),
-    )?)
+    Ok(scarlix_core::apply_import_plan(&plan, approve_overwrite)?)
 }
 
 #[tauri::command]
@@ -1830,6 +1952,13 @@ pub fn rice_validate(rice: RiceProject) -> ValidationReport {
         )),
     };
     if let Err(e) = target_check {
+        if e.issues.is_empty() {
+            // Never report valid=false with no reason (audit S12).
+            errors.push(scarlix_core::ValidationError::new(
+                "shell.target",
+                format!("[{}] {}", e.code, e.message),
+            ));
+        }
         for issue in e.issues {
             if !errors.contains(&issue) {
                 errors.push(issue);
@@ -2141,6 +2270,16 @@ pub fn preset_install_apply(
     plan: scarlix_core::InstallPlan,
     approve_overwrite: bool,
 ) -> Result<scarlix_core::InstallReport, CommandError> {
+    // Revalidate the archive against the preset allowlist at apply
+    // time, not only when the plan was made (audit V2): a swapped
+    // archive or fabricated plan cannot install non-preset files.
+    let validation = validate_preset_package(std::path::Path::new(&plan.archive_path))?;
+    if !validation.valid {
+        return Err(CommandError::new(
+            "PRESET_VALIDATION_FAILED",
+            "preset refused by the allowlist validator at apply time",
+        ));
+    }
     Ok(scarlix_core::package::apply_install(
         &plan,
         approve_overwrite,
@@ -2581,7 +2720,8 @@ mod tests {
         assert!(preview.prompt.contains("dark forest"));
 
         // No consent, no network call, structured refusal.
-        let err = ai_generate_proposal(ai_config(), "dark".into(), None, false).unwrap_err();
+        let err = ai_generate_proposal(ai_config(), "dark".into(), None, false, String::new())
+            .unwrap_err();
         assert_eq!(err.code, "AI_CONSENT_REQUIRED");
     }
 

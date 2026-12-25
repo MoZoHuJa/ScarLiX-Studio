@@ -71,7 +71,31 @@ pub fn noctalia_plugin_id(plugin: &PluginManifest) -> String {
 }
 
 fn toml_string(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    // Escape backslash, quote and every control character (newline
+    // included) so descriptor text cannot break out of the string
+    // (audit V12).
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Single-line comment text: control characters become spaces.
+fn comment_text(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// Deterministic `plugin.toml` for a universal plugin manifest plus
@@ -133,7 +157,9 @@ pub fn widget_luau(widget: &WidgetDescriptor) -> String {
         for source in &widget.data {
             out.push_str(&format!(
                 "--   {} ({}, permission {})\n",
-                source.id, source.value_type, source.permission
+                comment_text(&source.id),
+                comment_text(&source.value_type),
+                comment_text(&source.permission)
             ));
         }
     }

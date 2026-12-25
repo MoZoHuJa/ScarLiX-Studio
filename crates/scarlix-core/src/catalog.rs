@@ -73,7 +73,7 @@ pub struct CatalogEntry {
 
 fn parse_hex(color: &str) -> Option<(u8, u8, u8)> {
     let hex = color.strip_prefix('#')?;
-    if hex.len() != 6 && hex.len() != 8 {
+    if (hex.len() != 6 && hex.len() != 8) || !hex.is_ascii() {
         return None;
     }
     Some((
@@ -120,7 +120,7 @@ pub fn dominant_color(tokens: &ThemeTokens) -> Option<String> {
         if let Some(color) = tokens.colors.get(name) {
             if let Some((r, g, b)) = parse_hex(color) {
                 let spread = i32::from(r.max(g).max(b)) - i32::from(r.min(g).min(b));
-                if best.as_ref().map_or(true, |(s, _)| spread > *s) {
+                if best.as_ref().is_none_or(|(s, _)| spread > *s) {
                     best = Some((spread, color.clone()));
                 }
             }
@@ -183,10 +183,10 @@ pub fn assess_trust(
     license: Option<&str>,
 ) -> (TrustLevel, Vec<String>) {
     let mut warnings = Vec::new();
-    if author.map_or(true, |a| a.trim().is_empty() || a == "unknown") {
+    if author.is_none_or(|a| a.trim().is_empty() || a == "unknown") {
         warnings.push("No author declared; treat the origin as unknown.".into());
     }
-    if license.map_or(true, |l| l.trim().is_empty()) {
+    if license.is_none_or(|l| l.trim().is_empty()) {
         warnings.push("No license declared; do not redistribute this theme.".into());
     }
     let trust = match kind {
@@ -196,7 +196,7 @@ pub fn assess_trust(
                 "Package checksums are verified on inspect; HMAC signatures prove shared-key possession, not publisher identity (see Package Library)."
                     .into(),
             );
-            if author.map_or(true, |a| a.trim().is_empty() || a == "unknown") {
+            if author.is_none_or(|a| a.trim().is_empty() || a == "unknown") {
                 TrustLevel::UnknownAuthor
             } else {
                 TrustLevel::LocalUnverified

@@ -5,7 +5,7 @@ Open, extensible desktop customization and development platform for Linux
 customization projects — themes, widgets and plugins — without tying the
 project model to one compositor or shell.
 
-> Status: **Milestones N/O/P/Q/R complete in code** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS honestly unknown, and dotfiles rice import; G–M uploaded to GitHub as commit 4a1544a, N–R upload awaits a separate owner decision). SUDP 1.0 schemas, a sample
+> Status: **Milestones A–R complete in code, plus the 2026-12-25 audit-fix pass** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS honestly unknown, dotfiles rice import, and apply-path revalidation after a full code audit — see `docs/audit-2026-12-25.md`). SUDP 1.0 schemas, a sample
 > theme project, a zero-dependency fixture validator and the Rust core
 > crate (`crates/scarlix-core`: manifest + theme token model,
 > validation, project create/open/save with atomic writes, migration
@@ -142,6 +142,276 @@ project model to one compositor or shell.
 > verification; notification suppression, shell visibility and
 > Identify on real outputs remain `unknown`.
 
+## Installation
+
+ScarLiX Studio is a Linux desktop app built with Tauri 2, Svelte 5 and
+Rust. It uses the system WebKitGTK 4.1 webview (GTK 3), so on Linux it
+needs the Tauri system dependencies for your distribution, plus:
+
+- **Rust ≥ 1.92** (stable; the workspace `rust-version` — Tauri 2.13 requires it)
+- **Node.js ≥ 22** with npm (`engines` in `package.json`)
+- **git**
+
+Tauri documents the system packages per distribution [1]; the lists
+below follow them, with `git`, Node.js, an explicit GTK 3 development
+package and `patchelf` (used by the AppImage bundler on Linux) added.
+If your distribution's Node.js is older than 22, install the current
+LTS from [nodejs.org](https://nodejs.org) instead, as Tauri recommends
+[1], and check with `node -v`.
+
+Rust can come from your distribution (`rust` + `cargo`, or `rustup`)
+or from rustup, which Tauri documents as:
+
+```sh
+curl --proto '=https' --tlsv1.2 https://sh.rustup.rs -sSf | sh
+```
+
+### Arch Linux
+
+```sh
+sudo pacman -Syu
+sudo pacman -S --needed \
+  webkit2gtk-4.1 \
+  base-devel \
+  curl \
+  wget \
+  file \
+  openssl \
+  appmenu-gtk-module \
+  libappindicator-gtk3 \
+  librsvg \
+  xdotool \
+  gtk3 \
+  git \
+  nodejs \
+  npm \
+  patchelf \
+  rustup
+rustup default stable
+```
+
+The first block of packages is Tauri's Arch list verbatim [1].
+
+### CachyOS
+
+CachyOS is Arch-based and uses `pacman` with the Arch repositories
+[5], so the Arch commands above apply unchanged. This is the
+development platform: ScarLiX Studio is built and run on CachyOS
+(x86_64) with niri + Noctalia — **verified**.
+
+### Debian / Ubuntu
+
+```sh
+sudo apt update
+sudo apt install \
+  libwebkit2gtk-4.1-dev \
+  build-essential \
+  curl \
+  wget \
+  file \
+  libxdo-dev \
+  libssl-dev \
+  libayatana-appindicator3-dev \
+  librsvg2-dev \
+  libgtk-3-dev \
+  git \
+  patchelf
+```
+
+This is Tauri's Debian list [1] plus `libgtk-3-dev`, `git` and
+`patchelf`. Install Node.js ≥ 22 (LTS from nodejs.org if your release
+ships an older one) and Rust via rustup (above). Ubuntu 22.04 / Debian
+12 are the oldest baselines that provide `libwebkit2gtk-4.1-dev` from
+their standard repositories [3]; older releases only ship the 4.0 API
+and cannot build Tauri 2 apps — *expected from Tauri docs, unverified
+for ScarLiX Studio*.
+
+### Fedora
+
+```sh
+sudo dnf check-update
+sudo dnf install \
+  webkit2gtk4.1-devel \
+  openssl-devel \
+  curl \
+  wget \
+  file \
+  libappindicator-gtk3-devel \
+  librsvg2-devel \
+  libxdo-devel \
+  gtk3-devel \
+  git \
+  nodejs \
+  npm \
+  patchelf
+sudo dnf group install "c-development"
+```
+
+Tauri's Fedora list [1] plus `gtk3-devel`, `git`, Node.js and
+`patchelf`; Rust via rustup (above) or `sudo dnf install rust cargo`.
+Check `node -v` reports ≥ 22. *Unverified for ScarLiX Studio.*
+
+### openSUSE (Tumbleweed / Leap)
+
+```sh
+sudo zypper up
+sudo zypper in \
+  webkit2gtk3-devel \
+  libopenssl-devel \
+  curl \
+  wget \
+  file \
+  libappindicator3-1 \
+  librsvg-devel \
+  gtk3-devel \
+  git \
+  nodejs \
+  patchelf
+sudo zypper in -t pattern devel_basis
+```
+
+Tauri's openSUSE list [1] plus `gtk3-devel`, `git`, Node.js and
+`patchelf`. Note the package name: openSUSE's `webkit2gtk3-devel`
+provides the WebKitGTK **4.1** API (the `3` refers to GTK 3), which is
+what Tauri 2 needs [1]. The unversioned `nodejs` package resolves to
+the current Node.js line and pulls in npm; verify `node -v` ≥ 22,
+otherwise use the LTS from nodejs.org. Rust via rustup (above) or
+`sudo zypper in rust cargo`. *Unverified for ScarLiX Studio.*
+
+### NixOS / Nix
+
+Tauri points Nix users to the NixOS Wiki [1][2]. The repository does
+not ship a flake yet, so use a dev shell like this one (adapted from
+the NixOS Wiki Tauri page [2], with Node.js kept because ScarLiX
+Studio has a JavaScript frontend):
+
+```nix
+# flake.nix — proposed, not yet in the repository
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { nixpkgs, ... }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+    in {
+      devShells.${system}.default = pkgs.mkShell {
+        nativeBuildInputs = with pkgs; [
+          pkg-config
+          wrapGAppsHook4
+          cargo
+          rustc
+          nodejs # >= 22 for the Svelte/Vite frontend
+          git
+        ];
+        buildInputs = with pkgs; [
+          librsvg
+          webkitgtk_4_1
+          gtk3
+        ];
+        shellHook = ''
+          export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH"
+        '';
+      };
+    };
+}
+```
+
+```sh
+nix develop
+```
+
+The `shellHook` export is needed on Wayland to report the correct
+display scale [2]. The same `mkShell` works as a classic `shell.nix`
+run with `nix-shell`. A plain `nix shell nixpkgs#webkitgtk_4_1 …`
+one-liner is **not** a substitute: it does not set up `pkg-config`
+paths and GApps wrapping the way `mkShell` does, so the Rust build
+typically fails to find WebKitGTK — *expected, unverified*. For
+packaging, nixpkgs provides `cargo-tauri.hook` [2]. *The whole NixOS
+path is unverified for ScarLiX Studio.*
+
+### Build from source
+
+```sh
+git clone https://github.com/MoZoHuJa/ScarLiX-Studio.git
+cd ScarLiX-Studio
+npm ci
+npm run tauri dev     # development run with hot reload
+```
+
+Release build and bundles (`.deb`, `.rpm`, AppImage on Linux,
+depending on `bundle.targets`):
+
+```sh
+npm run tauri build
+# artifacts in src-tauri/target/release/bundle/
+```
+
+The plain release binary lands in `src-tauri/target/release/` and can
+be run directly. Frontend-only checks: `npm run check` (svelte-check)
+and `npm test`; Rust workspace: `cargo test --workspace`.
+
+> **glibc baseline:** build release artifacts on the oldest system you
+> intend to support that still provides WebKitGTK 4.1 (Ubuntu 22.04 /
+> Debian 12 are Tauri's suggested baselines). Building on a newer
+> distribution raises the minimum glibc version and the result fails
+> on older systems with errors like `GLIBC_2.33 not found` [3][4]. An
+> AppImage bundles its libraries but not glibc, so the same rule
+> applies to it [4].
+
+### Compatibility
+
+"Verified" means ScarLiX Studio itself was built/run there. Everything
+else is *expected* from the Tauri 2 / GTK 3 / WebKitGTK 4.1 stack [1]
+and has **not** been tested with ScarLiX Studio yet. Note the two
+different questions: (a) does the app **window** open on a compositor,
+and (b) is that compositor/shell a **customization target** of the
+editor. Only niri + Noctalia is verified for both.
+
+| Platform | App window | Customization target | Status |
+| --- | --- | --- | --- |
+| CachyOS, niri + Noctalia 5.8.0, x86_64 | Yes | Yes (Noctalia adapter, plugin scaffold) | **Verified** (hugox, 2026-12-22) |
+| Arch Linux, niri/Hyprland | Expected (same pacman stack as CachyOS [1][5]) | niri expected; Hyprland not a target yet | Unverified |
+| Hyprland (any distro) | Expected (GTK 3 Wayland client) | Not a target yet | Unverified |
+| COSMIC | Expected (GTK 3 Wayland client; a COSMIC account exists on the dev machine but the GUI was not verified there) | Not a target yet | Unverified |
+| KDE Plasma (Wayland) | Expected | Not a target yet | Unverified |
+| GNOME (Wayland) | Expected | Not a target yet | Unverified |
+| X11 session | Expected to open via GTK 3 X11 backend, but Studio is a Wayland customization editor — compositor/shell features will not apply | No | Unverified |
+| Debian 12+ / Ubuntu 22.04+ | Expected (`libwebkit2gtk-4.1-dev` available [3]) | Depends on compositor/shell | Unverified |
+| Fedora (current) | Expected (`webkit2gtk4.1-devel` [1]) | Depends on compositor/shell | Unverified |
+| openSUSE Tumbleweed/Leap | Expected (`webkit2gtk3-devel` = 4.1 API [1]) | Depends on compositor/shell | Unverified |
+| NixOS | Expected via dev shell [2] | Depends on compositor/shell | Unverified, no flake in repo yet |
+| WebKitGTK 4.0 (libsoup2) | **No** — Tauri 2 requires the 4.1 API [1][3] | — | By design |
+| GTK 4 / webkitgtk-6.0 | No — Tauri 2 on Linux is GTK 3 + WebKitGTK 4.1 [1] | — | By design |
+| aarch64 (ARM64) | Expected: Tauri supports ARM Linux builds, but AppImage tooling (linuxdeploy) cannot cross-compile ARM AppImages — build natively or via QEMU [4] | Depends on compositor/shell | Unverified |
+| x86_64 | Yes | Yes | **Verified** |
+| Windows / macOS | Not supported — Linux/Wayland editor (Tauri itself is cross-platform, Studio is not) | No | By design |
+
+**Blank/white window:** on some Wayland + GPU driver combinations
+WebKitGTK's DMA-BUF renderer produces a blank window. Try:
+
+```sh
+WEBKIT_DISABLE_DMABUF_RENDERER=1 ./scarlix-studio
+```
+
+Forcing `GDK_BACKEND=x11` is a last resort and is known to make
+WebKitGTK render black on compositors that always expose Xwayland
+(niri, Hyprland, sway) — prefer the DMA-BUF workaround there.
+*Both workarounds are from general WebKitGTK/Tauri practice,
+unverified for ScarLiX Studio.*
+
+### Sources
+
+1. Tauri 2 prerequisites (system packages per distribution, rustup,
+   Node.js LTS): https://github.com/tauri-apps/tauri-docs/blob/v2/src/content/docs/start/prerequisites.mdx
+2. NixOS Wiki — Tauri (dev shell, `cargo-tauri.hook`): https://wiki.nixos.org/wiki/Tauri
+3. Tauri — Debian packaging (glibc baseline, Ubuntu 22.04 / Debian 12,
+   `libwebkit2gtk-4.1-0` + `libgtk-3-0` runtime deps): https://v2.tauri.app/distribute/debian/
+4. Tauri — AppImage (bundling, glibc, ARM cross-compile limit): https://tauri.app/distribute/appimage/
+5. CachyOS is Arch-based, uses pacman: https://en.wikipedia.org/wiki/CachyOS
+
+---
+
 ## Principles
 
 - **Universal project, native output:** users author a portable project
@@ -166,7 +436,7 @@ The core architectural rule:
 ```text
 crates/     Rust workspace: scarlix-core (model, storage, theme
             engine, AI, packages, shell switching, profiles),
-            adapter SDK, Noctalia/Caelestia/DMS adapters
+            adapter SDK, Noctalia/Caelestia/DMS/Waybar/Quickshell/niri adapters
 src/        Svelte 5 frontend; src-tauri/ desktop shell + commands
 schemas/    JSON Schemas: SUDP, theme, adapter, widget, plugin, package
 examples/   Sample theme/widget/plugin and example community adapter
@@ -202,8 +472,9 @@ Widgets/Plugins → AI/Packages) follow the ScarLiX Studio Technical
 Architecture, Engineering and SDK Implementation Guide v0.1.0;
 Milestones G–M follow the owner's repository analysis plan
 (safe apply, adapter 2.0, capture/catalog, theme runtime, package
-trust, shell switching, modes/widgets/AI/import/display). M is the
-last planned milestone. The first integration target is Noctalia on
+trust, shell switching, modes/widgets/AI/import/display), and
+N–R add the Shell/Rice Studio editor, preset packages/gallery,
+additional shell targets and dotfiles rice import. The first integration target is Noctalia on
 niri; its palette and plugin formats were verified against the
 installed Noctalia 5.8.0 before the adapter code was written (see
 `docs/adapters/`), and the GUI has since run in the owner's niri

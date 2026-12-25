@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     aiAgentInfo,
     aiApplyApproved,
@@ -108,18 +109,33 @@
   }
 
   function showPreview() {
+    // Snapshot inputs before the await: an edit during the request
+    // must not mark the returned preview as current.
+    const snapshot = { config: config(), brief, tokens, key: currentKey };
     void run(async () => {
-      preview = await aiPreviewRequest(config(), brief, tokens);
-      previewKey = currentKey;
+      preview = await aiPreviewRequest(snapshot.config, snapshot.brief, snapshot.tokens);
+      previewKey = snapshot.key;
       consent = false;
       proposal = null;
     });
   }
 
   function generate() {
-    if (!previewCurrent || !consent) return;
+    if (!previewCurrent || !consent || !preview) return;
+    const snapshot = {
+      config: config(),
+      brief,
+      tokens,
+      consentHash: preview.requestHash,
+    };
     void run(async () => {
-      proposal = await aiGenerateProposal(config(), brief, tokens, consent);
+      proposal = await aiGenerateProposal(
+        snapshot.config,
+        snapshot.brief,
+        snapshot.tokens,
+        true,
+        snapshot.consentHash,
+      );
       consent = false;
       notice = proposal.valid
         ? "Proposal received and validated. Review it below; nothing was applied."
@@ -357,7 +373,7 @@
               <li class="swatch">
                 <div
                   class="swatch-color"
-                  style="background-color: {hex}"
+                  style="background-color: {safeColor(hex)}"
                   role="img"
                   aria-label="{name} color {hex}"
                 ></div>

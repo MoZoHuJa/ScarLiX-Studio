@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { safeNumber } from "./cssSafe";
   import { displayPlan, displaySample } from "./api";
   import type {
     CommandError,
@@ -249,7 +250,7 @@
                   ),
                 },
               ]}
-              style={`left:${output.x * transform.scale + transform.offsetX}px;top:${output.y * transform.scale + transform.offsetY}px;width:${logicalSize(output).width * transform.scale}px;height:${logicalSize(output).height * transform.scale}px`}
+              style={`left:${safeNumber(output.x * transform.scale + transform.offsetX, -10000, 10000, 0)}px;top:${safeNumber(output.y * transform.scale + transform.offsetY, -10000, 10000, 0)}px;width:${safeNumber(logicalSize(output).width * transform.scale, 0, 10000, 0)}px;height:${safeNumber(logicalSize(output).height * transform.scale, 0, 10000, 0)}px`}
               onpointerdown={(e) => onPointerDown(e, output)}
               onpointermove={onPointerMove}
               onpointerup={onPointerUp}

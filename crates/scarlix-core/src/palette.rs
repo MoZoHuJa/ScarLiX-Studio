@@ -568,13 +568,20 @@ fn generate_palette_inner(
                 format!("seed color {:?} is not a hex color", seed.hex),
             )
         })?;
+        // Shares from callers/image decoders are sanitized: finite
+        // and within 0..=1 (audit S4).
+        let share = if seed.share.is_finite() {
+            seed.share.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         seed_hsl.push(SeedHsl {
             hsl: rgb_to_hsl(rgb),
-            share: seed.share,
+            share,
         });
         normalized.push(SeedColor {
             hex: to_hex(rgb),
-            share: (seed.share * 10_000.0).round() / 10_000.0,
+            share: (share * 10_000.0).round() / 10_000.0,
         });
     }
 
@@ -1135,7 +1142,7 @@ fn decode_png(bytes: &[u8]) -> Result<ImagePalette, ProjectError> {
             }
             b"PLTE" => {
                 palette = data
-                    .chunks_exact(3)
+                    .as_chunks::<3>().0.iter()
                     .map(|c| Rgb {
                         r: c[0],
                         g: c[1],
@@ -1201,7 +1208,7 @@ fn decode_png(bytes: &[u8]) -> Result<ImagePalette, ProjectError> {
         unfilter_png_row(filter[0], &mut row, &previous, filter_bpp)
             .ok_or_else(|| invalid("invalid PNG row filter"))?;
         for x in 0..width {
-            if pixel_index % stride == 0 {
+            if pixel_index.is_multiple_of(stride) {
                 let (r, g, b, a) = png_pixel(
                     &row,
                     x,
@@ -1375,7 +1382,7 @@ fn decode_bmp(bytes: &[u8]) -> Result<ImagePalette, ProjectError> {
         let file_row = if top_down { row } else { height - 1 - row };
         let row_start = data_offset + file_row as usize * row_stride;
         for x in 0..width {
-            if pixel_index % stride == 0 {
+            if pixel_index.is_multiple_of(stride) {
                 let start = row_start + x as usize * bytes_per_pixel;
                 let (b, g, r) = (bytes[start], bytes[start + 1], bytes[start + 2]);
                 let a = if bytes_per_pixel == 4 {
@@ -1476,7 +1483,7 @@ fn decode_ppm(bytes: &[u8]) -> Result<ImagePalette, ProjectError> {
                 let value = parse_u32(next_token(&mut pos))?;
                 *channel = scale(value);
             }
-            if pixel % stride == 0 {
+            if pixel.is_multiple_of(stride) {
                 histogram.add(rgb[0], rgb[1], rgb[2], 255);
             }
             pixel += 1;

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     themeApplyFormatExport,
     themeExportFormats,
@@ -35,6 +37,17 @@
     inDesktopShell: boolean;
   }
   let { tokens = $bindable(), manifest, inDesktopShell }: Props = $props();
+
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void formatDest;
+    untrack(() => {
+      if (formatPlan) {
+        formatPlan = null;
+      }
+    });
+  });
 
   function errorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;
@@ -391,7 +404,7 @@
           >
             <span class="seed-strip" aria-hidden="true">
               {#each palette.seedColors as hex (hex)}
-                <span style="background: {hex}"></span>
+                <span style="background: {safeColor(hex)}"></span>
               {/each}
             </span>
             <strong>{palette.name}</strong>
@@ -459,7 +472,7 @@
     <div class="seed-strip seed-strip-large" aria-label="Seed colors">
       {#each generated.seedColors as seed (seed.hex)}
         <span
-          style="background: {seed.hex}; flex-grow: {Math.max(seed.share, 0.04)}"
+          style="background: {safeColor(seed.hex)}; flex-grow: {safeNumber(seed.share, 0.04, 1, 0.04)}"
           title="{seed.hex} ({Math.round(seed.share * 100)}%)"
         ></span>
       {/each}
@@ -671,7 +684,7 @@
     <article class="import-card">
       <div class="seed-strip" aria-hidden="true">
         {#each ["background", "surface", "primary", "secondary", "accent", "text"] as name (name)}
-          <span style="background: {theme.tokens.colors[name]}"></span>
+          <span style="background: {safeColor(theme.tokens.colors[name])}"></span>
         {/each}
       </div>
       <h4>

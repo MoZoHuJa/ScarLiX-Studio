@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./lib/cssSafe";
   import {
     appGetEnvironment,
     isTauri,
@@ -240,21 +241,21 @@
     if (!t) return "";
     const c = t.colors;
     return [
-      `--studio-background: ${c.background ?? "#10131c"}`,
-      `--studio-surface: ${c.surface ?? "#191e2b"}`,
-      `--studio-surface-elevated: ${c.surfaceElevated ?? "#242b3b"}`,
-      `--studio-primary: ${c.primary ?? "#9b87ff"}`,
-      `--studio-secondary: ${c.secondary ?? "#59d6d1"}`,
-      `--studio-accent: ${c.accent ?? "#f0b66a"}`,
-      `--studio-text: ${c.text ?? "#f1f1f8"}`,
-      `--studio-text-muted: ${c.textMuted ?? "#a7aec0"}`,
-      `--studio-border: ${c.border ?? "#343c50"}`,
-      `--studio-success: ${c.success ?? "#63c995"}`,
-      `--studio-warning: ${c.warning ?? "#e8b75a"}`,
-      `--studio-danger: ${c.danger ?? "#e47783"}`,
-      `--studio-radius: ${t.shape?.radiusLarge ?? 16}px`,
-      `--studio-radius-medium: ${t.shape?.radiusMedium ?? 10}px`,
-      `--studio-radius-small: ${t.shape?.radiusSmall ?? 6}px`,
+      `--studio-background: ${safeColor(c.background, "#10131c")}`,
+      `--studio-surface: ${safeColor(c.surface, "#191e2b")}`,
+      `--studio-surface-elevated: ${safeColor(c.surfaceElevated, "#242b3b")}`,
+      `--studio-primary: ${safeColor(c.primary, "#9b87ff")}`,
+      `--studio-secondary: ${safeColor(c.secondary, "#59d6d1")}`,
+      `--studio-accent: ${safeColor(c.accent, "#f0b66a")}`,
+      `--studio-text: ${safeColor(c.text, "#f1f1f8")}`,
+      `--studio-text-muted: ${safeColor(c.textMuted, "#a7aec0")}`,
+      `--studio-border: ${safeColor(c.border, "#343c50")}`,
+      `--studio-success: ${safeColor(c.success, "#63c995")}`,
+      `--studio-warning: ${safeColor(c.warning, "#e8b75a")}`,
+      `--studio-danger: ${safeColor(c.danger, "#e47783")}`,
+      `--studio-radius: ${safeNumber(t.shape?.radiusLarge, 0, 128, 16)}px`,
+      `--studio-radius-medium: ${safeNumber(t.shape?.radiusMedium, 0, 128, 10)}px`,
+      `--studio-radius-small: ${safeNumber(t.shape?.radiusSmall, 0, 128, 6)}px`,
       `color-scheme: ${draftVariant}`,
     ].join("; ");
   });
@@ -618,7 +619,7 @@
           <li class="swatch">
             <div
               class="swatch-color"
-              style="background-color: {hex}"
+              style="background-color: {safeColor(hex)}"
               role="img"
               aria-label="{name} color {hex}"
             ></div>

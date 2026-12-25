@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     captureDiff,
     captureImportValidate,
@@ -184,12 +185,12 @@
           <li class={entry.status === "changed" ? "changed" : ""}>
             <span
               class="diff-swatch"
-              style="background: {entry.profileValue ?? 'transparent'}"
+              style="background: {safeColor(entry.profileValue, 'transparent')}"
               aria-hidden="true"
             ></span>
             <span
               class="diff-swatch"
-              style="background: {entry.capturedValue ?? 'transparent'}"
+              style="background: {safeColor(entry.capturedValue, 'transparent')}"
               aria-hidden="true"
             ></span>
             <code>{entry.token}</code>

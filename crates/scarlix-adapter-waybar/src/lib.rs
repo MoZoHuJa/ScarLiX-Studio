@@ -169,16 +169,25 @@ pub fn render_waybar_config(rice: &RiceProject) -> (String, Vec<String>) {
     (text, omitted)
 }
 
+fn is_hex_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
 fn color(tokens: &ThemeTokens, name: &str, fallback: &str) -> String {
     tokens
         .colors
         .get(name)
-        .filter(|c| c.starts_with('#') && c.len() == 7)
+        .filter(|c| is_hex_color(c))
         .cloned()
         .unwrap_or_else(|| fallback.to_string())
 }
 
 fn rgba(hex: &str, alpha: f64) -> String {
+    // Validate before slicing: a multibyte or non-hex color must
+    // fall back, never panic or inject CSS (audit V12/S13).
+    if !is_hex_color(hex) {
+        return "rgba(0, 0, 0, 1.00)".to_string();
+    }
     let parse = |range: std::ops::Range<usize>| u8::from_str_radix(&hex[range], 16).unwrap_or(0);
     if hex.len() == 7 {
         format!(
@@ -208,7 +217,7 @@ pub fn render_waybar_style(rice: &RiceProject) -> String {
         .font_family
         .clone()
         .or_else(|| tokens.typography.as_ref().and_then(|t| t.family.clone()))
-        .filter(|f| !f.trim().is_empty() && !f.contains(['"', ';', '{', '}']))
+        .filter(|f| scarlix_core::validate::is_safe_font_family(f))
         .unwrap_or_else(|| "sans-serif".to_string());
     let size = tokens
         .typography

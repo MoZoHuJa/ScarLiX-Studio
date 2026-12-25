@@ -7,7 +7,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use crate::validate::{is_hex_color, is_supported_sudp_version, scan_secrets, ValidationError};
+use crate::validate::{
+    is_hex_color, is_safe_font_family, is_supported_sudp_version, scan_secrets, ValidationError,
+};
 
 pub const REQUIRED_COLORS: [&str; 12] = [
     "background",
@@ -101,7 +103,7 @@ fn check_range(
     max: f64,
 ) {
     if let Some(v) = value {
-        if v.is_nan() || v < min || v > max {
+        if !v.is_finite() || v < min || v > max {
             errors.push(ValidationError::new(
                 label,
                 format!("must be a number in [{min}, {max}], got {v}"),
@@ -150,6 +152,14 @@ impl ThemeTokens {
             }
         }
         if let Some(t) = &self.typography {
+            if let Some(family) = &t.family {
+                if !is_safe_font_family(family) {
+                    errors.push(ValidationError::new(
+                        "typography.family",
+                        "must be a bounded font family name without control or CSS metacharacters",
+                    ));
+                }
+            }
             check_range(&mut errors, "typography.sizeBase", t.size_base, 8.0, 32.0);
             for (label, w) in [
                 ("typography.weightRegular", t.weight_regular),
@@ -173,7 +183,7 @@ impl ThemeTokens {
                 ("shape.radiusLarge", s.radius_large),
                 ("shape.borderWidth", s.border_width),
             ] {
-                check_range(&mut errors, label, v, 0.0, f64::MAX);
+                check_range(&mut errors, label, v, 0.0, 256.0);
             }
         }
         if let Some(s) = &self.spacing {
@@ -184,7 +194,7 @@ impl ThemeTokens {
                 ("spacing.lg", s.lg),
                 ("spacing.xl", s.xl),
             ] {
-                check_range(&mut errors, label, v, 0.0, f64::MAX);
+                check_range(&mut errors, label, v, 0.0, 256.0);
             }
         }
         if let Some(e) = &self.effects {
@@ -195,13 +205,7 @@ impl ThemeTokens {
                 0.0,
                 1.0,
             );
-            check_range(
-                &mut errors,
-                "effects.blurIntent",
-                e.blur_intent,
-                0.0,
-                f64::MAX,
-            );
+            check_range(&mut errors, "effects.blurIntent", e.blur_intent, 0.0, 128.0);
         }
         if let Ok(raw) = serde_json::to_value(self) {
             scan_secrets(&raw, "tokens", &mut errors);

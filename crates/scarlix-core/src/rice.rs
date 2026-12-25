@@ -41,10 +41,16 @@ const FORBIDDEN_KEYS: &[&str] = &[
     "script",
     "scripts",
     "shellcommand",
-    "shell-command",
-    "shell_command",
     "argv",
     "autostart",
+    "spawn",
+    "onclick",
+    "hook",
+    "hooks",
+    "executable",
+    "onstartup",
+    "logincommand",
+    "runcommand",
 ];
 
 fn is_slug(value: &str) -> bool {
@@ -75,13 +81,24 @@ fn scan_forbidden(value: &serde_json::Value, path: &str, errors: &mut Vec<Valida
         }
         serde_json::Value::Object(map) => {
             for (k, v) in map {
-                if FORBIDDEN_KEYS.contains(&k.to_ascii_lowercase().as_str()) {
+                let normalized: String = k
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .flat_map(|c| c.to_lowercase())
+                    .collect();
+                if FORBIDDEN_KEYS.contains(&normalized.as_str()) {
                     errors.push(ValidationError::new(
                         format!("{path}.{k}"),
                         "a rice is settings only; command/script keys are forbidden",
                     ));
                 }
                 if let Some(s) = v.as_str() {
+                    if s.chars().any(|c| c.is_control()) || s.chars().count() > 512 {
+                        errors.push(ValidationError::new(
+                            format!("{path}.{k}"),
+                            "text values must be bounded and free of control characters",
+                        ));
+                    }
                     if s.starts_with('/') || s.contains("://") {
                         errors.push(ValidationError::new(
                             format!("{path}.{k}"),
@@ -849,8 +866,29 @@ impl RiceProject {
                 ),
             ));
         }
-        if self.name.trim().is_empty() {
-            errors.push(ValidationError::new("name", "required"));
+        if !crate::validate::is_safe_text(&self.name, 128) {
+            errors.push(ValidationError::new(
+                "name",
+                "required, bounded, no control characters",
+            ));
+        }
+        // Count limits (audit V12): a rice is a desktop layout, not
+        // an unbounded list.
+        for (label, count) in [
+            ("shell.bar.start", self.shell.bar.start.len()),
+            ("shell.bar.center", self.shell.bar.center.len()),
+            ("shell.bar.end", self.shell.bar.end.len()),
+            ("shell.desktopWidgets", self.shell.desktop_widgets.len()),
+            ("shell.lockWidgets", self.shell.lock_widgets.len()),
+            ("compositor.keybinds", self.compositor.keybinds.len()),
+            ("compositor.windowRules", self.compositor.window_rules.len()),
+        ] {
+            if count > 256 {
+                errors.push(ValidationError::new(
+                    label,
+                    format!("at most 256 entries allowed, got {count}"),
+                ));
+            }
         }
         check_range(&mut errors, "plateWidth", self.plate_width, 320.0, 16384.0);
         check_range(
@@ -922,8 +960,11 @@ impl RiceProject {
                         format!("invalid widget kind {:?}", item.kind),
                     ));
                 }
-                if item.label.trim().is_empty() {
-                    errors.push(ValidationError::new(format!("{at}.label"), "required"));
+                if !crate::validate::is_safe_text(&item.label, 128) {
+                    errors.push(ValidationError::new(
+                        format!("{at}.label"),
+                        "required, bounded, no control characters",
+                    ));
                 }
                 if ids.contains(&item.id.as_str()) {
                     errors.push(ValidationError::new(
@@ -950,6 +991,18 @@ impl RiceProject {
                     errors.push(ValidationError::new(
                         format!("{at}.kind"),
                         format!("invalid widget kind {:?}", w.kind),
+                    ));
+                }
+                if !crate::validate::is_safe_text(&w.label, 128) {
+                    errors.push(ValidationError::new(
+                        format!("{at}.label"),
+                        "required, bounded, no control characters",
+                    ));
+                }
+                if w.settings.len() > 64 {
+                    errors.push(ValidationError::new(
+                        format!("{at}.settings"),
+                        "at most 64 settings allowed",
                     ));
                 }
                 check_range(
@@ -1056,21 +1109,33 @@ impl RiceProject {
                 format!("must be dark, light or both, got {:?}", self.theme.variant),
             ));
         }
-        if self.theme.palette_name.trim().is_empty() {
-            errors.push(ValidationError::new("theme.paletteName", "required"));
+        if !crate::validate::is_safe_text(&self.theme.palette_name, 128) {
+            errors.push(ValidationError::new(
+                "theme.paletteName",
+                "required, bounded, no control characters",
+            ));
         }
+        // Terminal/launcher are plain app names (no spaces/flags);
+        // font family is bounded safe text (audit V12).
         for (label, value) in [
             ("apps.terminal", &self.apps.terminal),
             ("apps.launcher", &self.apps.launcher),
-            ("apps.fontFamily", &self.apps.font_family),
         ] {
             if let Some(v) = value {
-                if v.trim().is_empty() || v.contains(['/', '\\', ';', '|', '&', '$', '`']) {
+                if !is_plain_app_name(v) {
                     errors.push(ValidationError::new(
                         label,
-                        "must be a plain application/font name, never a command line or path",
+                        "must be a plain application name, never a command line, flags or a path",
                     ));
                 }
+            }
+        }
+        if let Some(v) = &self.apps.font_family {
+            if !crate::validate::is_safe_font_family(v) {
+                errors.push(ValidationError::new(
+                    "apps.fontFamily",
+                    "must be a bounded font family name without control or CSS metacharacters",
+                ));
             }
         }
 
@@ -1538,6 +1603,19 @@ mod tests {
             "../../../examples/themes/midnight/theme/tokens.json"
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn audit_v12_terminal_flags_and_newline_labels_refused() {
+        let mut rice = rice_from_template("cozy-top", "Test", tokens()).unwrap();
+        rice.apps.terminal = Some("kitty --flag".into());
+        assert!(rice.validate().iter().any(|e| e.path == "apps.terminal"));
+        rice.apps.terminal = Some("kitty".into());
+        rice.name = "bad\nname".into();
+        assert!(rice.validate().iter().any(|e| e.path == "name"));
+        rice.name = "Good".into();
+        rice.apps.font_family = Some("Font; } body {".into());
+        assert!(rice.validate().iter().any(|e| e.path == "apps.fontFamily"));
     }
 
     #[test]

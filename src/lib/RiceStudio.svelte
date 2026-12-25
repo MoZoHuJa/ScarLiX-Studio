@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     riceApplyExport,
     riceCompositorInfo,
@@ -109,6 +110,29 @@
   const needsApproval = $derived(
     plan?.files.some((f) => f.action === "replace") ?? false,
   );
+
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void destDir;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
+  // Changing a plan input invalidates the plan and its approval
+  // (audit V13): apply must never run against a stale destination.
+  $effect(() => {
+    void target;
+    untrack(() => {
+      if (plan) {
+        plan = null;
+        approveOverwrite = false;
+      }
+    });
+  });
 
   function errorMessage(e: unknown): string {
     if (e instanceof Error) return e.message;
@@ -496,24 +520,24 @@
           bind:this={plateEl}
           role="application"
           aria-label="Rice live preview plate"
-          style="background: linear-gradient(140deg, {colors.background ?? '#10131c'}, {colors.surface ?? '#191e2b'} 55%, color-mix(in srgb, {colors.primary ?? '#9b87ff'} 34%, {colors.background ?? '#10131c'})); border-radius: {draft.compositor.cornerRadius}px"
+          style="background: linear-gradient(140deg, {safeColor(colors.background, '#10131c')}, {safeColor(colors.surface, '#191e2b')} 55%, color-mix(in srgb, {safeColor(colors.primary, '#9b87ff')} 34%, {safeColor(colors.background, '#10131c')})); border-radius: {safeNumber(draft.compositor.cornerRadius, 0, 128, 0)}px"
           onpointermove={platePointerMove}
           onpointerup={platePointerUp}
         >
           {#if draft.shell.bar.enabled}
             <div
               class="plate-bar pos-{draft.shell.bar.position} form-{draft.shell.bar.form} {highlight === 'bar' ? 'highlight' : ''}"
-              style="--thickness: {draft.shell.bar.thickness}px; --margin-ends: {draft.shell.bar.marginEnds / 4}px; --margin-edge: {draft.shell.bar.marginEdge}px; --radius: {draft.shell.bar.radius}px; --opacity: {draft.shell.bar.backgroundOpacity}; background: color-mix(in srgb, {colors.surfaceElevated ?? colors.surface} calc(var(--opacity) * 100%), transparent); color: {colors.text}; border-color: {colors.border}"
+              style="--thickness: {safeNumber(draft.shell.bar.thickness, 0, 256, 32)}px; --margin-ends: {safeNumber(draft.shell.bar.marginEnds / 4, 0, 256, 0)}px; --margin-edge: {safeNumber(draft.shell.bar.marginEdge, 0, 256, 0)}px; --radius: {safeNumber(draft.shell.bar.radius, 0, 128, 0)}px; --opacity: {safeNumber(draft.shell.bar.backgroundOpacity, 0, 1, 1)}; background: color-mix(in srgb, {colors.surfaceElevated ?? colors.surface} calc(var(--opacity) * 100%), transparent); color: {safeColor(colors.text)}; border-color: {safeColor(colors.border)}"
             >
               {#each ["start", "center", "end"] as lane (lane)}
                 <div class="lane lane-{lane}">
                   {#each draft.shell.bar[lane as Lane].filter((i) => i.enabled) as item (item.id)}
                     <span
                       class="bar-chip {draft.shell.bar.capsule ? 'capsule' : ''}"
-                      style="gap: {draft.shell.bar.widgetSpacing}px"
+                      style="gap: {safeNumber(draft.shell.bar.widgetSpacing, 0, 128, 0)}px"
                       title={item.kind}
                     >
-                      <i style="background: {colors.primary}"></i>{item.label}
+                      <i style="background: {safeColor(colors.primary)}"></i>{item.label}
                     </span>
                   {/each}
                 </div>
@@ -525,7 +549,7 @@
             <button
               type="button"
               class="plate-widget {highlight === widget.id ? 'highlight' : ''}"
-              style="left: {(widget.cx / draft.plateWidth) * 100}%; top: {(widget.cy / draft.plateHeight) * 100}%; transform: translate(-50%, -50%) rotate({widget.rotationDegrees}deg); background: color-mix(in srgb, {colors.surface} 86%, transparent); color: {colors.text}; border-color: {colors.border}"
+              style="left: {safeNumber((widget.cx / draft.plateWidth) * 100, 0, 100, 50)}%; top: {safeNumber((widget.cy / draft.plateHeight) * 100, 0, 100, 50)}%; transform: translate(-50%, -50%) rotate({safeNumber(widget.rotationDegrees, -360, 360, 0)}deg); background: color-mix(in srgb, {safeColor(colors.surface)} 86%, transparent); color: {safeColor(colors.text)}; border-color: {safeColor(colors.border)}"
               onpointerdown={() => (dragWidget = widget.id)}
               onmouseenter={() => (highlight = widget.id)}
               onmouseleave={() => (highlight = "")}
@@ -536,10 +560,10 @@
             </button>
           {/each}
 
-          <div class="plate-window" style="border: {draft.compositor.borderWidth}px solid {colors.primary}; outline: {draft.compositor.focusRingWidth}px solid color-mix(in srgb, {colors.primary} 45%, transparent); border-radius: {draft.compositor.cornerRadius}px; background: color-mix(in srgb, {colors.surface} 78%, transparent); color: {colors.textMuted}">
-            <span style="background: {colors.secondary}"></span>
-            <span style="background: {colors.accent}"></span>
-            <span style="background: {colors.danger}"></span>
+          <div class="plate-window" style="border: {safeNumber(draft.compositor.borderWidth, 0, 32, 1)}px solid {safeColor(colors.primary)}; outline: {safeNumber(draft.compositor.focusRingWidth, 0, 32, 1)}px solid color-mix(in srgb, {safeColor(colors.primary)} 45%, transparent); border-radius: {safeNumber(draft.compositor.cornerRadius, 0, 128, 0)}px; background: color-mix(in srgb, {safeColor(colors.surface)} 78%, transparent); color: {safeColor(colors.textMuted)}">
+            <span style="background: {safeColor(colors.secondary)}"></span>
+            <span style="background: {safeColor(colors.accent)}"></span>
+            <span style="background: {safeColor(colors.danger)}"></span>
             <em>{chapter === "lock" ? "Lock screen" : "Desktop"} · {draft.name}</em>
           </div>
         </div>
@@ -603,22 +627,22 @@
                 <option value="pills">Pills</option><option value="framed">Framed</option>
               </select>
             </label>
-            <label>Thickness {draft.shell.bar.thickness}px
+            <label>Thickness {safeNumber(draft.shell.bar.thickness, 0, 256, 32)}px
               <input type="range" min="16" max="80" step="1" bind:value={draft.shell.bar.thickness} onchange={touch} />
             </label>
-            <label>Widget spacing {draft.shell.bar.widgetSpacing}px
+            <label>Widget spacing {safeNumber(draft.shell.bar.widgetSpacing, 0, 128, 0)}px
               <input type="range" min="0" max="32" step="1" bind:value={draft.shell.bar.widgetSpacing} onchange={touch} />
             </label>
             <label>Margin ends {draft.shell.bar.marginEnds}px
               <input type="range" min="0" max="600" step="4" bind:value={draft.shell.bar.marginEnds} onchange={touch} />
             </label>
-            <label>Margin edge {draft.shell.bar.marginEdge}px
+            <label>Margin edge {safeNumber(draft.shell.bar.marginEdge, 0, 256, 0)}px
               <input type="range" min="0" max="64" step="1" bind:value={draft.shell.bar.marginEdge} onchange={touch} />
             </label>
-            <label>Radius {draft.shell.bar.radius}px
+            <label>Radius {safeNumber(draft.shell.bar.radius, 0, 128, 0)}px
               <input type="range" min="0" max="40" step="1" bind:value={draft.shell.bar.radius} onchange={touch} />
             </label>
-            <label>Opacity {draft.shell.bar.backgroundOpacity}
+            <label>Opacity {safeNumber(draft.shell.bar.backgroundOpacity, 0, 1, 1)}
               <input type="range" min="0" max="1" step="0.02" bind:value={draft.shell.bar.backgroundOpacity} onchange={touch} />
             </label>
             <label class="check"><input type="checkbox" bind:checked={draft.shell.bar.enabled} onchange={touch} /> Bar enabled</label>
@@ -698,7 +722,7 @@
                 <label>Y {widget.cy}
                   <input type="range" min="0" max={draft.plateHeight} step="4" bind:value={widget.cy} onchange={touch} />
                 </label>
-                <label>Rotation {widget.rotationDegrees}°
+                <label>Rotation {safeNumber(widget.rotationDegrees, -360, 360, 0)}°
                   <input type="range" min="-45" max="45" step="1" bind:value={widget.rotationDegrees} onchange={touch} />
                 </label>
               </div>
@@ -723,13 +747,13 @@
             <label>Gaps {draft.compositor.gaps}px
               <input type="range" min="0" max="48" step="1" bind:value={draft.compositor.gaps} onchange={touch} />
             </label>
-            <label>Border {draft.compositor.borderWidth}px
+            <label>Border {safeNumber(draft.compositor.borderWidth, 0, 32, 1)}px
               <input type="range" min="0" max="8" step="1" bind:value={draft.compositor.borderWidth} onchange={touch} />
             </label>
-            <label>Focus ring {draft.compositor.focusRingWidth}px
+            <label>Focus ring {safeNumber(draft.compositor.focusRingWidth, 0, 32, 1)}px
               <input type="range" min="0" max="12" step="1" bind:value={draft.compositor.focusRingWidth} onchange={touch} />
             </label>
-            <label>Corner radius {draft.compositor.cornerRadius}px
+            <label>Corner radius {safeNumber(draft.compositor.cornerRadius, 0, 128, 0)}px
               <input type="range" min="0" max="40" step="1" bind:value={draft.compositor.cornerRadius} onchange={touch} />
             </label>
             <label>Center focused column
@@ -847,7 +871,7 @@
         {:else if chapter === "theme"}
           <div class="swatches">
             {#each Object.entries(colors) as [name, value]}
-              <span title="{name} {value}" style="background: {value}"></span>
+              <span title="{name} {safeColor(value)}" style="background: {safeColor(value)}"></span>
             {/each}
           </div>
           <div class="grid-2">

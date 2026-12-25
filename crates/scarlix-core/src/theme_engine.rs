@@ -268,7 +268,11 @@ fn default_adapter_id() -> String {
 
 impl ExportPlan {
     pub fn needs_overwrite_approval(&self) -> bool {
-        self.files.iter().any(|f| f.action == "replace")
+        // Derived from hashes, never trusted from the action string
+        // a (possibly fabricated) plan carries (audit V1).
+        self.files.iter().any(|f| {
+            f.existing_hash.is_some() && f.existing_hash.as_deref() != Some(f.content_hash.as_str())
+        })
     }
 }
 
@@ -436,13 +440,16 @@ pub fn plan_file(
     }
     let dest = dest_dir.join(relative_path);
     let (action, existing_hash, diff) = if dest.is_file() {
-        let existing = fs::read_to_string(&dest).map_err(|e| {
+        // Hash bytes, not UTF-8 text: a binary file at the destination
+        // is a replace plan, not an IO error (audit S2).
+        let existing_bytes = fs::read(&dest).map_err(|e| {
             ProjectError::new(
                 "IO_ERROR",
                 format!("reading existing {}: {e}", dest.display()),
             )
         })?;
-        let existing_hash = content_hash(&existing);
+        let existing_hash = crate::transaction::sha256_hex(&existing_bytes);
+        let existing = String::from_utf8_lossy(&existing_bytes).into_owned();
         if existing_hash == hash {
             ("unchanged".to_string(), Some(existing_hash), Vec::new())
         } else {
@@ -548,7 +555,25 @@ pub fn apply_export(
     plan: &ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, ProjectError> {
+    if plan.adapter_id != "scarlix.universal" {
+        return Err(ProjectError::new(
+            "EXPORT_PLAN_INVALID",
+            format!(
+                "universal export plan has unexpected adapter id {:?}",
+                plan.adapter_id
+            ),
+        ));
+    }
     apply_export_plan(plan, approve_overwrite, &|file| {
+        if file.relative_path != DEFAULT_THEME_PATH && file.relative_path != EXPORT_MANIFEST_FILE {
+            return Err(ProjectError::new(
+                "EXPORT_PLAN_INVALID",
+                format!(
+                    "universal export may only write {DEFAULT_THEME_PATH} and {EXPORT_MANIFEST_FILE}, not {:?}",
+                    file.relative_path
+                ),
+            ));
+        }
         if file.relative_path == DEFAULT_THEME_PATH {
             let tokens = ThemeTokens::from_json(&file.content).map_err(|e| {
                 ProjectError::new("EXPORT_PLAN_INVALID", format!("planned tokens: {e}"))
@@ -590,11 +615,40 @@ pub fn apply_export_plan_with_hook(
             "export plan contains no files",
         ));
     }
+    if plan.files.len() > 512 {
+        return Err(ProjectError::new(
+            "EXPORT_PLAN_INVALID",
+            "export plan contains more than 512 files",
+        ));
+    }
+    let mut seen_paths = std::collections::BTreeSet::new();
+    let mut total_bytes: usize = 0;
     for file in &plan.files {
-        if !crate::validate::is_safe_relative_path(&file.relative_path) {
+        if !crate::validate::is_safe_relative_path(&file.relative_path)
+            || crate::validate::is_reserved_bookkeeping_path(&file.relative_path)
+        {
             return Err(ProjectError::new(
                 "EXPORT_PLAN_INVALID",
-                format!("unsafe export path {:?}", file.relative_path),
+                format!("unsafe or reserved export path {:?}", file.relative_path),
+            ));
+        }
+        if !seen_paths.insert(file.relative_path.clone()) {
+            return Err(ProjectError::new(
+                "EXPORT_PLAN_INVALID",
+                format!("duplicate export path {:?}", file.relative_path),
+            ));
+        }
+        if file.content.len() > 4 * 1024 * 1024 {
+            return Err(ProjectError::new(
+                "EXPORT_PLAN_INVALID",
+                format!("export file {} exceeds the 4 MiB limit", file.relative_path),
+            ));
+        }
+        total_bytes = total_bytes.saturating_add(file.content.len());
+        if total_bytes > 32 * 1024 * 1024 {
+            return Err(ProjectError::new(
+                "EXPORT_PLAN_INVALID",
+                "export plan exceeds the 32 MiB total limit",
             ));
         }
         validate_file(file)?;
@@ -610,9 +664,9 @@ pub fn apply_export_plan_with_hook(
         // The destination must still look like it did at planning time.
         let dest = dest_dir.join(&file.relative_path);
         let current_hash = if dest.is_file() {
-            Some(content_hash(&fs::read_to_string(&dest).map_err(|e| {
-                ProjectError::new("IO_ERROR", format!("reading {}: {e}", dest.display()))
-            })?))
+            Some(crate::transaction::sha256_hex(&fs::read(&dest).map_err(
+                |e| ProjectError::new("IO_ERROR", format!("reading {}: {e}", dest.display())),
+            )?))
         } else if dest.exists() {
             return Err(ProjectError::new(
                 "EXPORT_DEST_INVALID",
@@ -627,6 +681,23 @@ pub fn apply_export_plan_with_hook(
                 format!(
                     "{} changed since the plan was made; plan the export again",
                     file.relative_path
+                ),
+            ));
+        }
+        // Derive the action from actual state; a fabricated plan
+        // claiming "create"/"unchanged" over an existing different
+        // file must not bypass overwrite approval (audit V1).
+        let derived_action = match &current_hash {
+            None => "create",
+            Some(hash) if *hash == file.content_hash => "unchanged",
+            Some(_) => "replace",
+        };
+        if file.action != derived_action {
+            return Err(ProjectError::new(
+                "EXPORT_PLAN_INVALID",
+                format!(
+                    "export action {:?} for {} does not match the destination state ({derived_action}); plan again",
+                    file.action, file.relative_path
                 ),
             ));
         }
@@ -700,13 +771,40 @@ pub fn apply_export_plan_with_hook(
     let mut unchanged = Vec::new();
     if let Err(error) = write_all(&mut written, &mut unchanged) {
         if let Some(tx) = &transaction {
-            let _ = tx.rollback();
+            if let Err(rollback_error) = tx.rollback() {
+                return Err(ProjectError::new(
+                    "EXPORT_ROLLBACK_FAILED",
+                    format!(
+                        "apply failed ({error}) and rollback also failed ({rollback_error}); destination may be partially applied, backup is in {}",
+                        tx.backup_dir.display()
+                    ),
+                ));
+            }
         }
         return Err(error);
     }
     let (transaction_id, backup_dir) = match &transaction {
         Some(tx) => {
-            tx.commit()?;
+            if let Err(commit_error) = tx.commit() {
+                // Files are written but bookkeeping failed: roll back
+                // rather than report success or leave silent partial
+                // state (audit V6).
+                return Err(match tx.rollback() {
+                    Ok(()) => ProjectError::new(
+                        "EXPORT_COMMIT_FAILED",
+                        format!(
+                            "apply bookkeeping failed ({commit_error}); written files were rolled back"
+                        ),
+                    ),
+                    Err(rollback_error) => ProjectError::new(
+                        "EXPORT_ROLLBACK_FAILED",
+                        format!(
+                            "apply bookkeeping failed ({commit_error}) and rollback also failed ({rollback_error}); backup is in {}",
+                            tx.backup_dir.display()
+                        ),
+                    ),
+                });
+            }
             (
                 Some(tx.id.clone()),
                 Some(tx.backup_dir.display().to_string()),
@@ -948,6 +1046,38 @@ mod tests {
         assert_eq!(err.code, "IO_ERROR");
         let after = fs::read_to_string(dest.join(DEFAULT_THEME_PATH)).unwrap();
         assert_eq!(after, canonical_tokens_json(&tokens()));
+    }
+
+    #[test]
+    fn fabricated_create_action_cannot_bypass_overwrite_approval() {
+        let tmp = TempDir::new("fabricated");
+        let dest = tmp.path().join("export");
+        let plan = plan_export(&manifest(), &tokens(), &dest).unwrap();
+        apply_export(&plan, false).unwrap();
+        // Fabricated plan: correct existing hash, lying action.
+        let mut changed = tokens();
+        changed.colors.insert("primary".into(), "#000000".into());
+        let mut evil = plan_export(&manifest(), &changed, &dest).unwrap();
+        assert!(evil.needs_overwrite_approval());
+        for file in &mut evil.files {
+            if file.action == "replace" {
+                file.action = "create".into();
+            }
+        }
+        // Derived approval need survives the lie...
+        assert!(evil.needs_overwrite_approval());
+        // ...and apply refuses the mismatched action outright.
+        assert_eq!(
+            apply_export(&evil, false).unwrap_err().code,
+            "EXPORT_PLAN_INVALID"
+        );
+        // Reserved bookkeeping path refused.
+        let mut reserved = plan_export(&manifest(), &tokens(), &tmp.path().join("r")).unwrap();
+        reserved.files[0].relative_path = ".scarlix-managed.json".into();
+        assert_eq!(
+            apply_export(&reserved, true).unwrap_err().code,
+            "EXPORT_PLAN_INVALID"
+        );
     }
 
     #[test]

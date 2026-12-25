@@ -108,7 +108,7 @@ pub use display::{
     Transform, VrrMode,
 };
 pub use import_dotfiles::{
-    plan_import_to_project, scan_import, ImportFile, ImportFormat, ImportReport,
+    apply_import_plan, plan_import_to_project, scan_import, ImportFile, ImportFormat, ImportReport,
 };
 pub use modes::{
     builtin_modes, enter_mode, leave_mode, plan_mode_transition, read_active_mode, ActiveModeState,

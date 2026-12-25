@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ThemeTokens } from "./types";
+  import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
 
   interface Props {
     tokens: ThemeTokens;
@@ -47,11 +48,11 @@
       <span class="preview-btn preview-btn-accent">Accent</span>
     </div>
     <div class="preview-swatches" aria-hidden="true">
-      <span style="background: {tokens.colors.primary}"></span>
-      <span style="background: {tokens.colors.secondary}"></span>
-      <span style="background: {tokens.colors.accent}"></span>
-      <span style="background: {tokens.colors.success}"></span>
-      <span style="background: {tokens.colors.danger}"></span>
+      <span style="background: {safeColor(tokens.colors.primary)}"></span>
+      <span style="background: {safeColor(tokens.colors.secondary)}"></span>
+      <span style="background: {safeColor(tokens.colors.accent)}"></span>
+      <span style="background: {safeColor(tokens.colors.success)}"></span>
+      <span style="background: {safeColor(tokens.colors.danger)}"></span>
     </div>
   </div>
 </div>

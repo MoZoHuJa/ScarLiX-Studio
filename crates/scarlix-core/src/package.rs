@@ -46,7 +46,9 @@ use crate::package_trust::{
 };
 use crate::permissions::is_known_permission;
 use crate::sanitize::{sanitize_text, sanitize_value, RedactionFinding, SanitizationReport};
-use crate::storage::{atomic_write_bytes, open_project, resolve_inside, ProjectError};
+use crate::storage::{
+    atomic_write_bytes, open_project, read_string_bounded, resolve_inside, ProjectError,
+};
 use crate::theme::ThemeTokens;
 use crate::transaction::{Transaction, TransactionEntry};
 use crate::validate::{is_reverse_id, is_safe_relative_path, is_semver, ValidationError};
@@ -116,6 +118,10 @@ pub struct PackageManifest {
     pub lockfile: Option<PackageLockfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<SignatureMetadata>,
+    /// Unknown fields are preserved (and covered by the signature)
+    /// instead of being silently dropped on deserialize (audit V11).
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 impl PackageManifest {
@@ -308,6 +314,10 @@ fn collect_payload(project_dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, Proj
     referenced.extend(manifest.content.widgets.iter().cloned());
     referenced.extend(manifest.content.plugins.iter().cloned());
     referenced.extend(manifest.assets.iter().cloned());
+    // Deduplicate referenced paths (audit S1): the same file listed
+    // twice must not be counted or packed twice.
+    let mut seen = std::collections::BTreeSet::new();
+    referenced.retain(|path| seen.insert(path.clone()));
 
     let mut payload: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut total: u64 = 0;
@@ -350,11 +360,15 @@ fn collect_path(
             .map_err(|e| ProjectError::new("IO_ERROR", format!("reading {relative:?}: {e}")))?;
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
-            let child_relative = format!(
-                "{}/{}",
-                relative.trim_end_matches('/'),
-                entry.file_name().to_string_lossy()
-            );
+            // Non-UTF8 names are refused, never lossy-converted into
+            // a different (possibly colliding) path (audit S1).
+            let child_name = entry.file_name().into_string().map_err(|_| {
+                ProjectError::new(
+                    "PACKAGE_INVALID",
+                    format!("project file name under {relative:?} is not valid UTF-8"),
+                )
+            })?;
+            let child_relative = format!("{}/{}", relative.trim_end_matches('/'), child_name);
             let child_path = resolve_inside(project_dir, &child_relative)?;
             collect_path(project_dir, &child_relative, &child_path, payload, total)?;
         }
@@ -365,6 +379,9 @@ fn collect_path(
             "PACKAGE_FILE_MISSING",
             format!("referenced project path {relative:?} is not a regular file"),
         ));
+    }
+    if payload.contains_key(relative) {
+        return Ok(());
     }
     if metadata.len() > MAX_FILE_BYTES {
         return Err(ProjectError::new(
@@ -461,7 +478,24 @@ pub(crate) fn sanitize_payload(
                         text.into_bytes()
                     }
                 }
-                None => bytes,
+                None => {
+                    // Invalid JSON must not pass unsanitized (audit
+                    // V4): fall back to text sanitization and report
+                    // that structural sanitization was impossible.
+                    match std::str::from_utf8(&bytes) {
+                        Ok(text) => {
+                            let (cleaned, mut found) = sanitize_text(text, &path);
+                            findings.push(RedactionFinding {
+                                path: path.clone(),
+                                kind: crate::sanitize::RedactionKind::Secret,
+                                action: crate::sanitize::RedactionAction::Replaced,
+                            });
+                            findings.append(&mut found);
+                            cleaned.into_bytes()
+                        }
+                        Err(_) => bytes,
+                    }
+                }
             }
         } else if let Ok(text) = std::str::from_utf8(&bytes) {
             let (cleaned, mut found) = sanitize_text(text, &path);
@@ -518,15 +552,29 @@ pub fn export_project_package_with_options(
             ));
         }
     }
-    if let (Ok(project_abs), Some(dest_parent)) = (
-        project_dir.canonicalize(),
-        dest_file.parent().and_then(|p| p.canonicalize().ok()),
-    ) {
-        if dest_parent.starts_with(&project_abs) {
-            return Err(ProjectError::new(
-                "PACKAGE_DEST_INVALID",
-                "package destination must not be inside the project directory",
-            ));
+    if let Ok(project_abs) = project_dir.canonicalize() {
+        // Nearest existing ancestor: a destination in a not-yet-
+        // created subdirectory of the project is still inside it
+        // (audit S1).
+        let mut ancestor = dest_file.parent().map(|p| p.to_path_buf());
+        let mut dest_abs = None;
+        while let Some(dir) = ancestor {
+            if let Ok(canonical) = dir.canonicalize() {
+                dest_abs = Some(canonical);
+                break;
+            }
+            ancestor = dir.parent().map(|p| p.to_path_buf());
+        }
+        if let Some(dest_abs) = dest_abs {
+            // Only refuse when the existing ancestor is the project
+            // or below it AND the remaining path stays inside: the
+            // ancestor being inside the project already proves that.
+            if dest_abs.starts_with(&project_abs) {
+                return Err(ProjectError::new(
+                    "PACKAGE_DEST_INVALID",
+                    "package destination must not be inside the project directory",
+                ));
+            }
         }
     }
     if dest_file.exists() && !approve_overwrite {
@@ -554,13 +602,28 @@ pub fn export_project_package_with_options(
         .first()
         .map(|a| a.name.clone())
         .unwrap_or_else(|| "unknown".to_string());
+    // Manifest free-text fields get the same sanitization as payload
+    // (audit V4): a secret or home path in description/author must
+    // not ride along in scarlix-package.json.
+    let mut findings = findings;
+    let clean_field = |value: &str, path: &str, findings: &mut Vec<RedactionFinding>| {
+        let (cleaned, mut found) = sanitize_text(value, path);
+        findings.append(&mut found);
+        cleaned
+    };
+    let author = clean_field(&author, "manifest.author", &mut findings);
+    let description = meta
+        .description
+        .as_deref()
+        .map(|d| clean_field(d, "manifest.description", &mut findings));
+    let project_name = clean_field(&meta.name, "manifest.name", &mut findings);
     let mut manifest = PackageManifest {
         manifest_version: PACKAGE_MANIFEST_VERSION.into(),
         format: PACKAGE_FORMAT.into(),
         id: meta.id.clone(),
-        name: meta.name.clone(),
+        name: project_name,
         version: meta.version.clone(),
-        description: meta.description.clone(),
+        description,
         license,
         publisher: Some(author.clone()),
         author,
@@ -579,6 +642,7 @@ pub fn export_project_package_with_options(
         files,
         lockfile: options.lockfile.clone(),
         signature: None,
+        extra: Default::default(),
     };
     if let Some(signer) = &options.sign_as {
         let env_name = options
@@ -1000,50 +1064,64 @@ pub fn apply_install(
     plan: &InstallPlan,
     approve_overwrite: bool,
 ) -> Result<InstallReport, ProjectError> {
-    let data = read_package(Path::new(&plan.archive_path))?;
-    if data.inspect.archive_sha256 != plan.archive_sha256 || data.inspect.manifest != plan.manifest
+    // Re-plan from the archive and install root and require the
+    // supplied plan to match it exactly: signature status, install
+    // dir, files/actions and the approval flag are all recomputed,
+    // never trusted from a possibly fabricated plan (audit V2).
+    let fresh = plan_install(Path::new(&plan.archive_path), Path::new(&plan.install_root))?;
+    if fresh.archive_sha256 != plan.archive_sha256
+        || fresh.manifest != plan.manifest
+        || fresh.install_dir != plan.install_dir
+        || fresh.files != plan.files
+        || fresh.needs_overwrite_approval != plan.needs_overwrite_approval
     {
         return Err(ProjectError::new(
             "PACKAGE_PLAN_STALE",
-            "the archive changed since the install plan was made; plan again",
+            "the install plan does not match a fresh plan from the archive; plan again",
         ));
     }
-    let install_dir = PathBuf::from(&plan.install_dir);
-    for file in &plan.files {
-        let current = current_hash(&install_dir.join(&file.path))?;
-        if current != file.existing_sha256 {
-            return Err(ProjectError::new(
-                "PACKAGE_PLAN_STALE",
-                format!(
-                    "{} changed since the install plan was made; plan again",
-                    file.path
-                ),
-            ));
-        }
-    }
-    if plan.needs_overwrite_approval && !approve_overwrite {
+    let plan = &fresh;
+    let data = read_package(Path::new(&plan.archive_path))?;
+    if fresh.needs_overwrite_approval && !approve_overwrite {
         return Err(ProjectError::new(
             "PACKAGE_OVERWRITE_NOT_APPROVED",
             "existing installed files would be replaced; explicit approval is required",
         ));
     }
-
+    let install_dir = PathBuf::from(&plan.install_dir);
     fs::create_dir_all(&install_dir).map_err(|e| {
         ProjectError::new(
             "IO_ERROR",
             format!("creating {}: {e}", install_dir.display()),
         )
     })?;
-    // Milestone G: install is one transaction with backup/undo.
+    // The install record is part of the transaction (audit V6):
+    // undo/rollback restore the previous record together with the
+    // payload, never one without the other.
+    let record = InstallRecord {
+        format: "scarlix.install-record".into(),
+        package_id: plan.manifest.id.clone(),
+        version: plan.manifest.version.clone(),
+        archive_sha256: plan.archive_sha256.clone(),
+        manifest: plan.manifest.clone(),
+        files: plan.manifest.files.clone(),
+    };
+    let mut record_json = serde_json::to_string_pretty(&record)
+        .map_err(|e| ProjectError::new("PACKAGE_INVALID", format!("install record: {e}")))?;
+    record_json.push('\n');
+    let record_path = install_dir.join(INSTALL_RECORD_FILE);
+    let record_existing = current_hash(&record_path)?;
+    let record_hash = sha256_hex(record_json.as_bytes());
     let changed: Vec<&InstallFilePlan> = plan
         .files
         .iter()
         .filter(|f| f.action != "unchanged")
         .collect();
-    let transaction = if changed.is_empty() {
+    let record_changed = record_existing.as_deref() != Some(record_hash.as_str());
+    let transaction = if changed.is_empty() && !record_changed {
         None
     } else {
-        let entries = changed
+        let mut entries: Vec<TransactionEntry> = changed
             .iter()
             .map(|f| TransactionEntry {
                 path: f.path.clone(),
@@ -1052,6 +1130,14 @@ pub fn apply_install(
                 after_hash: Some(f.sha256.clone()),
             })
             .collect();
+        if record_changed {
+            entries.push(TransactionEntry {
+                path: INSTALL_RECORD_FILE.into(),
+                existed_before: record_existing.is_some(),
+                before_hash: record_existing.clone(),
+                after_hash: Some(record_hash.clone()),
+            });
+        }
         Some(Transaction::begin(
             &install_dir,
             "package-install",
@@ -1082,32 +1168,43 @@ pub fn apply_install(
             atomic_write_bytes(&dest, bytes)?;
             written.push(file.path.clone());
         }
+        // Record last within the transaction.
+        if record_changed {
+            atomic_write_bytes(&record_path, record_json.as_bytes())?;
+        }
         Ok::<(), ProjectError>(())
+    };
+    let rollback_or_report = |tx: &Transaction, error: ProjectError| -> ProjectError {
+        match tx.rollback() {
+            Ok(()) => error,
+            Err(rollback_error) => ProjectError::new(
+                "PACKAGE_ROLLBACK_FAILED",
+                format!(
+                    "install failed ({error}) and rollback also failed ({rollback_error}); backup is in {}",
+                    tx.backup_dir.display()
+                ),
+            ),
+        }
     };
     if let Err(error) = write_all(&mut written, &mut unchanged) {
         if let Some(tx) = &transaction {
-            let _ = tx.rollback();
+            return Err(rollback_or_report(tx, error));
         }
         return Err(error);
     }
-    // Record last: a record on disk means a complete install, and it
-    // is the exact list uninstall is allowed to delete.
-    let record = InstallRecord {
-        format: "scarlix.install-record".into(),
-        package_id: plan.manifest.id.clone(),
-        version: plan.manifest.version.clone(),
-        archive_sha256: plan.archive_sha256.clone(),
-        manifest: plan.manifest.clone(),
-        files: plan.manifest.files.clone(),
-    };
-    let mut record_json = serde_json::to_string_pretty(&record)
-        .map_err(|e| ProjectError::new("PACKAGE_INVALID", format!("install record: {e}")))?;
-    record_json.push('\n');
-    let record_path = install_dir.join(INSTALL_RECORD_FILE);
-    atomic_write_bytes(&record_path, record_json.as_bytes())?;
     let (transaction_id, backup_dir) = match &transaction {
         Some(tx) => {
-            tx.commit()?;
+            if let Err(commit_error) = tx.commit() {
+                return Err(rollback_or_report(
+                    tx,
+                    ProjectError::new(
+                        "PACKAGE_COMMIT_FAILED",
+                        format!(
+                            "install bookkeeping failed ({commit_error}); written files were rolled back"
+                        ),
+                    ),
+                ));
+            }
             (
                 Some(tx.id.clone()),
                 Some(tx.backup_dir.display().to_string()),
@@ -1162,7 +1259,7 @@ pub struct UninstallReport {
 
 fn read_install_record(install_dir: &Path) -> Result<InstallRecord, ProjectError> {
     let record_path = install_dir.join(INSTALL_RECORD_FILE);
-    let text = fs::read_to_string(&record_path).map_err(|_| {
+    let text = read_string_bounded(&record_path, 4 * 1024 * 1024).map_err(|_| {
         ProjectError::new(
             "PACKAGE_NOT_INSTALLED",
             format!(
@@ -1259,7 +1356,7 @@ pub fn apply_uninstall(
             "installed files changed since the uninstall plan was made; plan again",
         ));
     }
-    if plan.needs_modified_approval && !approve_modified {
+    if fresh.needs_modified_approval && !approve_modified {
         return Err(ProjectError::new(
             "PACKAGE_UNINSTALL_MODIFIED_NOT_APPROVED",
             "modified installed files would be deleted; explicit approval is required",
@@ -1274,10 +1371,13 @@ pub fn apply_uninstall(
         .iter()
         .filter(|f| f.action != "missing")
         .collect();
-    let transaction = if to_delete.is_empty() {
+    // The install record is deleted inside the same transaction so
+    // undo restores payload and record together (audit V6).
+    let record_existing = current_hash(&install_dir.join(INSTALL_RECORD_FILE))?;
+    let transaction = if to_delete.is_empty() && record_existing.is_none() {
         None
     } else {
-        let entries = to_delete
+        let mut entries: Vec<TransactionEntry> = to_delete
             .iter()
             .map(|f| TransactionEntry {
                 path: f.path.clone(),
@@ -1286,6 +1386,14 @@ pub fn apply_uninstall(
                 after_hash: None,
             })
             .collect();
+        if record_existing.is_some() {
+            entries.push(TransactionEntry {
+                path: INSTALL_RECORD_FILE.into(),
+                existed_before: true,
+                before_hash: record_existing,
+                after_hash: None,
+            });
+        }
         Some(Transaction::begin(
             &install_dir,
             "package-uninstall",
@@ -1324,7 +1432,15 @@ pub fn apply_uninstall(
         };
     if let Err(error) = delete_all(&mut deleted, &mut missing, &mut parents) {
         if let Some(tx) = &transaction {
-            let _ = tx.rollback();
+            if let Err(rollback_error) = tx.rollback() {
+                return Err(ProjectError::new(
+                    "PACKAGE_ROLLBACK_FAILED",
+                    format!(
+                        "uninstall failed ({error}) and rollback also failed ({rollback_error}); backup is in {}",
+                        tx.backup_dir.display()
+                    ),
+                ));
+            }
         }
         return Err(error);
     }
@@ -1354,7 +1470,23 @@ pub fn apply_uninstall(
     }
     let (transaction_id, backup_dir) = match &transaction {
         Some(tx) => {
-            tx.commit()?;
+            if let Err(commit_error) = tx.commit() {
+                return Err(match tx.rollback() {
+                    Ok(()) => ProjectError::new(
+                        "PACKAGE_COMMIT_FAILED",
+                        format!(
+                            "uninstall bookkeeping failed ({commit_error}); deleted files were restored"
+                        ),
+                    ),
+                    Err(rollback_error) => ProjectError::new(
+                        "PACKAGE_ROLLBACK_FAILED",
+                        format!(
+                            "uninstall bookkeeping failed ({commit_error}) and rollback also failed ({rollback_error}); backup is in {}",
+                            tx.backup_dir.display()
+                        ),
+                    ),
+                });
+            }
             (
                 Some(tx.id.clone()),
                 Some(tx.backup_dir.display().to_string()),
@@ -1575,8 +1707,32 @@ mod tests {
         assert!(report.transaction_id.is_some());
         assert!(!install_dir.join("theme/tokens.json").exists());
         let undo = crate::transaction::undo_last_transaction(&install_dir).unwrap();
-        assert_eq!(undo.restored.len(), 2);
+        // Payload (2 files) and the install record restore together.
+        assert_eq!(undo.restored.len(), 3);
         assert!(install_dir.join("theme/tokens.json").is_file());
+        assert!(install_dir.join(INSTALL_RECORD_FILE).is_file());
+    }
+
+    #[test]
+    fn fabricated_install_plan_refused() {
+        let tmp = TempDir::new("fabricated-install");
+        let archive = export_sample(&tmp);
+        let root = tmp.path().join("packages");
+        let mut plan = plan_install(&archive, &root).unwrap();
+        // Redirect install dir and clear the approval flag.
+        plan.install_dir = tmp.path().join("elsewhere").display().to_string();
+        plan.needs_overwrite_approval = false;
+        assert_eq!(
+            apply_install(&plan, false).unwrap_err().code,
+            "PACKAGE_PLAN_STALE"
+        );
+        assert!(!tmp.path().join("elsewhere").exists());
+        // Destination inside a not-yet-created project subdir refused.
+        let project = tmp.path().join("project");
+        let err =
+            export_project_package(&project, &project.join("new-subdir/pkg.tar.gz"), &[], false)
+                .unwrap_err();
+        assert_eq!(err.code, "PACKAGE_DEST_INVALID");
     }
 
     fn raw_archive(
@@ -1634,6 +1790,7 @@ mod tests {
                 .collect(),
             lockfile: None,
             signature: None,
+            extra: Default::default(),
         };
         serde_json::to_string_pretty(&manifest).unwrap()
     }

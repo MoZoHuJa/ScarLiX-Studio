@@ -345,12 +345,14 @@ export function aiGenerateProposal(
   brief: string,
   currentTokens: ThemeTokens | null,
   consent: boolean,
+  consentHash: string,
 ): Promise<ThemeProposal> {
   return invoke<ThemeProposal>("ai_generate_proposal", {
     config,
     brief,
     currentTokens,
     consent,
+    consentHash,
   });
 }
 
