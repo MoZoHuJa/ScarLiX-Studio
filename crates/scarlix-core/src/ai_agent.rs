@@ -430,6 +430,7 @@ mod tests {
                 structured_json: true,
                 requires_consent: true,
                 api_key_configured: false,
+                api_key_source: None,
                 warnings: vec![],
             }
         }

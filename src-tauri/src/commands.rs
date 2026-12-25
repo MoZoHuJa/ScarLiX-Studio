@@ -835,6 +835,7 @@ pub fn apply_doctor_blocking(
 // extract or execute; apply re-verifies in core.
 
 use scarlix_core::ai;
+use scarlix_core::ai_credentials::{CredentialStore, SecretServiceStore};
 use scarlix_core::package;
 use scarlix_core::{
     AiCapabilities, AiError, AiProviderConfig, AiRequestPreview, InstallPlan, InstallReport,
@@ -914,6 +915,54 @@ pub fn ai_generate_proposal_blocking(
         consent,
         Some(&consent_hash),
     )?)
+}
+
+/// Built-in endpoint profiles (local / home server / cloud opt-in).
+pub fn ai_endpoint_profiles_blocking() -> Vec<scarlix_core::AiEndpointProfile> {
+    scarlix_core::endpoint_profiles()
+}
+
+/// Health check: `GET /models`, model list and latency. No project
+/// data is sent.
+pub fn ai_health_check_blocking(
+    config: AiProviderConfig,
+) -> Result<scarlix_core::AiHealth, CommandError> {
+    let provider = scarlix_core::OpenAiCompatibleProvider::new(config)?;
+    Ok(provider.health()?)
+}
+
+/// Credential status for an account: existence and store
+/// availability only, never the key value.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiCredentialStatus {
+    pub account: String,
+    pub store_available: bool,
+    pub key_present: bool,
+}
+
+pub fn ai_credential_status_blocking(account: String) -> Result<AiCredentialStatus, CommandError> {
+    let store = SecretServiceStore;
+    Ok(AiCredentialStatus {
+        key_present: store.get(&account)?.is_some(),
+        store_available: store.available(),
+        account,
+    })
+}
+
+/// Store a key in the OS credential store. The value arrives once
+/// from the UI password field and is never returned or logged.
+pub fn ai_credential_set_blocking(
+    account: String,
+    secret: String,
+) -> Result<AiCredentialStatus, CommandError> {
+    SecretServiceStore.set(&account, &secret)?;
+    ai_credential_status_blocking(account)
+}
+
+pub fn ai_credential_delete_blocking(account: String) -> Result<AiCredentialStatus, CommandError> {
+    SecretServiceStore.delete(&account)?;
+    ai_credential_status_blocking(account)
 }
 
 /// Export the project at `project_path` as a deterministic package
@@ -2682,6 +2731,36 @@ pub async fn ai_generate_proposal(
 }
 
 #[tauri::command]
+pub async fn ai_endpoint_profiles() -> Vec<scarlix_core::AiEndpointProfile> {
+    blocking(ai_endpoint_profiles_blocking).await
+}
+
+#[tauri::command]
+pub async fn ai_health_check(
+    config: AiProviderConfig,
+) -> Result<scarlix_core::AiHealth, CommandError> {
+    blocking(move || ai_health_check_blocking(config)).await
+}
+
+#[tauri::command]
+pub async fn ai_credential_status(account: String) -> Result<AiCredentialStatus, CommandError> {
+    blocking(move || ai_credential_status_blocking(account)).await
+}
+
+#[tauri::command]
+pub async fn ai_credential_set(
+    account: String,
+    secret: String,
+) -> Result<AiCredentialStatus, CommandError> {
+    blocking(move || ai_credential_set_blocking(account, secret)).await
+}
+
+#[tauri::command]
+pub async fn ai_credential_delete(account: String) -> Result<AiCredentialStatus, CommandError> {
+    blocking(move || ai_credential_delete_blocking(account)).await
+}
+
+#[tauri::command]
 pub async fn package_export(
     project_path: String,
     dest_path: String,
@@ -3544,6 +3623,7 @@ mod tests {
             endpoint: "http://127.0.0.1:1234/v1".into(),
             model: "test-model".into(),
             api_key_env: None,
+            credential_account: None,
             timeout_secs: 10,
             max_response_bytes: 64 * 1024,
         }

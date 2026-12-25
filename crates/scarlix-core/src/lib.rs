@@ -5,6 +5,7 @@
 
 pub mod ai;
 pub mod ai_agent;
+pub mod ai_credentials;
 pub mod capture;
 pub mod catalog;
 pub mod display;
@@ -37,8 +38,9 @@ pub mod widget_layer;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use ai::{
-    AiCapabilities, AiError, AiProvider, AiProviderConfig, AiProviderKind, AiRequest,
-    AiRequestPreview, AiResponse, OpenAiCompatibleProvider, ThemeProposal,
+    endpoint_profiles, AiCapabilities, AiEndpointProfile, AiError, AiHealth, AiProvider,
+    AiProviderConfig, AiProviderKind, AiRequest, AiRequestPreview, AiResponse,
+    OpenAiCompatibleProvider, ThemeProposal,
 };
 pub use package::{
     InstallPlan, InstallReport, PackageExportOptions, PackageExportReport, PackageInspect,

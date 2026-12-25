@@ -16,6 +16,9 @@ import type {
   TokenMetadata,
   ValidationReport,
   AiCapabilities,
+  AiCredentialStatus,
+  AiEndpointProfile,
+  AiHealth,
   AiProviderConfig,
   AiRequestPreview,
   DoctorReport,
@@ -354,6 +357,36 @@ export function aiGenerateProposal(
     consent,
     consentHash,
   });
+}
+
+
+export function aiEndpointProfiles(): Promise<AiEndpointProfile[]> {
+  return invoke<AiEndpointProfile[]>("ai_endpoint_profiles", {});
+}
+
+export function aiHealthCheck(config: AiProviderConfig): Promise<AiHealth> {
+  return invoke<AiHealth>("ai_health_check", { config });
+}
+
+export function aiCredentialStatus(
+  account: string,
+): Promise<AiCredentialStatus> {
+  return invoke<AiCredentialStatus>("ai_credential_status", { account });
+}
+
+/** The secret goes once to the OS credential store; it is never
+ * read back into the frontend. */
+export function aiCredentialSet(
+  account: string,
+  secret: string,
+): Promise<AiCredentialStatus> {
+  return invoke<AiCredentialStatus>("ai_credential_set", { account, secret });
+}
+
+export function aiCredentialDelete(
+  account: string,
+): Promise<AiCredentialStatus> {
+  return invoke<AiCredentialStatus>("ai_credential_delete", { account });
 }
 
 export function packageExport(

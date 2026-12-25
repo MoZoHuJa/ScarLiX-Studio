@@ -379,6 +379,8 @@ export interface AiProviderConfig {
   endpoint: string;
   model: string;
   apiKeyEnv?: string;
+  /** OS credential-store account (primary key source). */
+  credentialAccount?: string;
   timeoutSecs: number;
   maxResponseBytes: number;
 }
@@ -392,7 +394,33 @@ export interface AiCapabilities {
   structuredJson: boolean;
   requiresConsent: boolean;
   apiKeyConfigured: boolean;
+  apiKeySource: string | null;
   warnings: string[];
+}
+
+export interface AiEndpointProfile {
+  id: string;
+  name: string;
+  tier: "local" | "home-server" | "cloud";
+  config: AiProviderConfig;
+  note: string;
+}
+
+export interface AiHealth {
+  providerId: string;
+  endpoint: string;
+  reachable: boolean;
+  models: string[];
+  configuredModelListed: boolean;
+  latencyMs: number;
+  apiKeySource: string | null;
+  warnings: string[];
+}
+
+export interface AiCredentialStatus {
+  account: string;
+  storeAvailable: boolean;
+  keyPresent: boolean;
 }
 
 /** Exact request preview shown before consent (guide section 13.3). */

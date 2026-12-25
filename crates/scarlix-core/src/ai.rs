@@ -89,6 +89,11 @@ pub struct AiProviderConfig {
     /// The key itself is never part of this struct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key_env: Option<String>,
+    /// Account name in the OS credential store (Secret Service).
+    /// Primary key source; `api_key_env` is the fallback. The key
+    /// itself is never part of this struct.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_account: Option<String>,
     #[serde(default = "default_timeout")]
     pub timeout_secs: u64,
     #[serde(default = "default_max_response")]
@@ -118,11 +123,17 @@ impl AiProviderConfig {
             }
             _ => {}
         }
-        if scheme == "http" && self.api_key_env.is_some() && !is_loopback_host(&host) {
+        if scheme == "http"
+            && (self.api_key_env.is_some() || self.credential_account.is_some())
+            && !is_loopback_host(&host)
+        {
             return Err(AiError::new(
                 "AI_INSECURE_ENDPOINT",
                 "refusing to send an API key over plain http to a non-loopback host",
             ));
+        }
+        if let Some(account) = &self.credential_account {
+            crate::ai_credentials::validate_account(account)?;
         }
         if let Some(env) = &self.api_key_env {
             if !is_secret_env_name(env) {
@@ -142,25 +153,49 @@ impl AiProviderConfig {
         Ok(())
     }
 
-    /// Whether the named key variable is currently set. The value is
-    /// never returned, logged or serialized.
+    /// Whether a key is available from the credential store or the
+    /// named environment variable. The value is never returned,
+    /// logged or serialized.
     pub fn api_key_configured(&self) -> bool {
-        match &self.api_key_env {
-            None => false,
-            Some(name) => std::env::var(name).map(|v| !v.is_empty()).unwrap_or(false),
-        }
+        self.key_source().is_some()
     }
 
-    fn api_key(&self) -> Result<Option<String>, AiError> {
-        match &self.api_key_env {
-            None => Ok(None),
-            Some(name) => match std::env::var(name) {
-                Ok(value) if !value.is_empty() => Ok(Some(value)),
-                _ => Err(AiError::new(
+    /// Where the key would come from: "keyring" or "environment".
+    pub fn key_source(&self) -> Option<&'static str> {
+        self.key_source_with(&crate::ai_credentials::SecretServiceStore)
+    }
+
+    pub fn key_source_with(
+        &self,
+        store: &dyn crate::ai_credentials::CredentialStore,
+    ) -> Option<&'static str> {
+        crate::ai_credentials::resolve_key(
+            store,
+            self.credential_account.as_deref(),
+            self.api_key_env.as_deref(),
+        )
+        .ok()
+        .flatten()
+        .map(|(_, source)| source)
+    }
+
+    fn api_key_with(
+        &self,
+        store: &dyn crate::ai_credentials::CredentialStore,
+    ) -> Result<Option<String>, AiError> {
+        match crate::ai_credentials::resolve_key(
+            store,
+            self.credential_account.as_deref(),
+            self.api_key_env.as_deref(),
+        )? {
+            Some((value, _)) => Ok(Some(value)),
+            None if self.api_key_env.is_some() || self.credential_account.is_some() => {
+                Err(AiError::new(
                     "AI_API_KEY_MISSING",
-                    format!("environment variable {name} is not set; the key is read from the environment only and is never stored"),
-                )),
-            },
+                    "no API key in the OS credential store or the named environment variable",
+                ))
+            }
+            None => Ok(None),
         }
     }
 }
@@ -245,6 +280,8 @@ pub struct AiCapabilities {
     /// shell asks for local endpoints too, this flags the hard rule.
     pub requires_consent: bool,
     pub api_key_configured: bool,
+    /// "keyring", "environment" or null. Never the key itself.
+    pub api_key_source: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -309,12 +346,24 @@ pub trait AiProvider: Send + Sync {
 /// (endpoint, model, key variable, consent rule) differs.
 pub struct OpenAiCompatibleProvider {
     config: AiProviderConfig,
+    store: Box<dyn crate::ai_credentials::CredentialStore>,
 }
 
 impl OpenAiCompatibleProvider {
     pub fn new(config: AiProviderConfig) -> Result<Self, AiError> {
+        Self::with_store(config, Box::new(crate::ai_credentials::SecretServiceStore))
+    }
+
+    pub fn with_store(
+        config: AiProviderConfig,
+        store: Box<dyn crate::ai_credentials::CredentialStore>,
+    ) -> Result<Self, AiError> {
         config.validate()?;
-        Ok(Self { config })
+        Ok(Self { config, store })
+    }
+
+    fn api_key(&self) -> Result<Option<String>, AiError> {
+        self.config.api_key_with(self.store.as_ref())
     }
 
     pub fn config(&self) -> &AiProviderConfig {
@@ -377,7 +426,7 @@ impl OpenAiCompatibleProvider {
     /// project data. Returns warnings (e.g. model not listed).
     pub fn probe(&self) -> Result<Vec<String>, AiError> {
         let mut request = self.agent().get(&self.url("/models"));
-        if let Some(key) = self.config.api_key()? {
+        if let Some(key) = self.api_key()? {
             request = request.header("Authorization", &format!("Bearer {key}"));
         }
         let response = request.call().map_err(map_ureq_error)?;
@@ -433,9 +482,12 @@ impl AiProvider for OpenAiCompatibleProvider {
                 "local endpoint uses plain http; keep it on loopback or a trusted network".into(),
             );
         }
-        if self.config.api_key_env.is_some() && !self.config.api_key_configured() {
+        let key_source = self.config.key_source_with(self.store.as_ref());
+        if (self.config.api_key_env.is_some() || self.config.credential_account.is_some())
+            && key_source.is_none()
+        {
             warnings.push(
-                "the named API key environment variable is not set in the app environment".into(),
+                "no API key in the OS credential store or the named environment variable".into(),
             );
         }
         AiCapabilities {
@@ -446,7 +498,8 @@ impl AiProvider for OpenAiCompatibleProvider {
             streaming: false,
             structured_json: true,
             requires_consent: self.config.kind == AiProviderKind::Cloud,
-            api_key_configured: self.config.api_key_configured(),
+            api_key_configured: key_source.is_some(),
+            api_key_source: key_source.map(str::to_string),
             warnings,
         }
     }
@@ -470,7 +523,7 @@ impl AiProvider for OpenAiCompatibleProvider {
             .agent()
             .post(&self.url("/chat/completions"))
             .header("Content-Type", "application/json");
-        if let Some(key) = self.config.api_key()? {
+        if let Some(key) = self.api_key()? {
             http = http.header("Authorization", &format!("Bearer {key}"));
         }
         let response = http.send_json(&body).map_err(map_ureq_error)?;
@@ -739,6 +792,139 @@ pub fn generate_theme_proposal_consented(
     Ok(proposal_from_response(&response, current_tokens))
 }
 
+// --- Endpoint profiles and health check (point 4) ---
+
+/// A named endpoint preset. Profiles carry no secret; cloud is
+/// opt-in and only ever contacted after explicit consent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiEndpointProfile {
+    pub id: String,
+    pub name: String,
+    /// "local", "home-server" or "cloud".
+    pub tier: String,
+    pub config: AiProviderConfig,
+    pub note: String,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn profile(
+    id: &str,
+    name: &str,
+    tier: &str,
+    kind: AiProviderKind,
+    endpoint: &str,
+    api_key_env: Option<&str>,
+    credential_account: Option<&str>,
+    note: &str,
+) -> AiEndpointProfile {
+    AiEndpointProfile {
+        id: id.into(),
+        name: name.into(),
+        tier: tier.into(),
+        config: AiProviderConfig {
+            id: id.into(),
+            kind,
+            endpoint: endpoint.into(),
+            model: String::new(),
+            api_key_env: api_key_env.map(str::to_string),
+            credential_account: credential_account.map(str::to_string),
+            timeout_secs: DEFAULT_TIMEOUT_SECS,
+            max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+        },
+        note: note.into(),
+    }
+}
+
+/// Built-in profiles: local llama.cpp / Ollama / LM Studio, a home
+/// server on the LAN, and cloud opt-in. Model is left empty on
+/// purpose; the health check lists what the endpoint offers.
+pub fn endpoint_profiles() -> Vec<AiEndpointProfile> {
+    vec![
+        profile("local-llama-cpp", "llama.cpp (local)", "local", AiProviderKind::Local,
+            "http://127.0.0.1:8080/v1", None, None,
+            "llama-server --port 8080; no key needed on loopback"),
+        profile("local-ollama", "Ollama (local)", "local", AiProviderKind::Local,
+            "http://127.0.0.1:11434/v1", None, None,
+            "Ollama OpenAI-compatible endpoint; no key needed"),
+        profile("local-lm-studio", "LM Studio (local)", "local", AiProviderKind::Local,
+            "http://127.0.0.1:1234/v1", None, None,
+            "LM Studio local server; no key needed"),
+        profile("home-server", "Home server (LAN)", "home-server", AiProviderKind::Local,
+            "http://192.168.1.10:8080/v1", None, Some("home-server"),
+            "Edit the address to your server; a key over plain http to a LAN host is refused, use https or no key on a trusted network"),
+        profile("cloud-openai", "Cloud API (opt-in)", "cloud", AiProviderKind::Cloud,
+            "https://api.openai.com/v1", Some("OPENAI_API_KEY"), Some("cloud-openai"),
+            "Opt-in only; key from the OS credential store or OPENAI_API_KEY; every request needs consent"),
+    ]
+}
+
+/// Health check result: reachability, offered models, latency.
+/// Sends no project data; only `GET /models`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiHealth {
+    pub provider_id: String,
+    pub endpoint: String,
+    pub reachable: bool,
+    pub models: Vec<String>,
+    pub configured_model_listed: bool,
+    pub latency_ms: u64,
+    pub api_key_source: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+impl OpenAiCompatibleProvider {
+    pub fn health(&self) -> Result<AiHealth, AiError> {
+        let started = std::time::Instant::now();
+        let mut request = self.agent().get(&self.url("/models"));
+        if let Some(key) = self.api_key()? {
+            request = request.header("Authorization", &format!("Bearer {key}"));
+        }
+        let response = request.call().map_err(map_ureq_error)?;
+        let body = self.read_response(response)?;
+        let value: serde_json::Value = serde_json::from_str(&body)
+            .map_err(|e| AiError::new("AI_RESPONSE_INVALID", format!("/models response: {e}")))?;
+        let mut models: Vec<String> = value
+            .get("data")
+            .and_then(|d| d.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|m| m.get("id").and_then(|id| id.as_str()))
+                    .take(256)
+                    .map(|id| id.chars().take(128).collect())
+                    .collect()
+            })
+            .unwrap_or_default();
+        models.sort();
+        models.dedup();
+        let listed = models.iter().any(|m| m == &self.config.model);
+        let mut warnings = Vec::new();
+        if models.is_empty() {
+            warnings.push("endpoint /models response has no model list".into());
+        } else if !self.config.model.is_empty() && !listed {
+            warnings.push(format!(
+                "model {:?} is not listed by the endpoint; it may still work, or the name may be wrong",
+                self.config.model
+            ));
+        }
+        Ok(AiHealth {
+            provider_id: self.config.id.clone(),
+            endpoint: self.config.endpoint.clone(),
+            reachable: true,
+            models,
+            configured_model_listed: listed,
+            latency_ms: started.elapsed().as_millis() as u64,
+            api_key_source: self
+                .config
+                .key_source_with(self.store.as_ref())
+                .map(str::to_string),
+            warnings,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -753,6 +939,7 @@ mod tests {
             endpoint: endpoint.into(),
             model: "test-model".into(),
             api_key_env: None,
+            credential_account: None,
             timeout_secs: 10,
             max_response_bytes: 64 * 1024,
         }
@@ -783,6 +970,7 @@ mod tests {
                 structured_json: true,
                 requires_consent: true,
                 api_key_configured: false,
+                api_key_source: None,
                 warnings: Vec::new(),
             }
         }
@@ -1075,5 +1263,49 @@ mod tests {
             })
             .unwrap_err();
         assert_eq!(err.code, "AI_API_KEY_MISSING");
+    }
+
+    #[test]
+    fn endpoint_profiles_cover_local_home_and_cloud() {
+        let profiles = endpoint_profiles();
+        assert_eq!(profiles.len(), 5);
+        let tiers: Vec<&str> = profiles.iter().map(|p| p.tier.as_str()).collect();
+        assert!(tiers.contains(&"local"));
+        assert!(tiers.contains(&"home-server"));
+        assert!(tiers.contains(&"cloud"));
+        for profile in &profiles {
+            assert!(profile.config.model.is_empty());
+            if profile.tier == "cloud" {
+                assert!(profile.config.endpoint.starts_with("https://"));
+                assert!(profile.config.credential_account.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn health_check_lists_models_from_mock_server() {
+        let body = serde_json::json!({
+            "data": [{"id": "zeta-model"}, {"id": "test-model"}, {"id": "test-model"}]
+        })
+        .to_string();
+        let (endpoint, rx) = mock_server(200, body);
+        let provider = OpenAiCompatibleProvider::new(config(&endpoint)).unwrap();
+        let health = provider.health().unwrap();
+        assert!(health.reachable);
+        assert_eq!(health.models, vec!["test-model", "zeta-model"]);
+        assert!(health.configured_model_listed);
+        assert!(health.warnings.is_empty());
+        let raw = rx.recv().unwrap();
+        assert!(raw.contains("GET /v1/models"), "{raw}");
+    }
+
+    #[test]
+    fn credential_account_counts_as_key_for_insecure_endpoint() {
+        let mut cfg = config("http://192.168.1.10:8080/v1");
+        cfg.credential_account = Some("home-server".into());
+        assert_eq!(cfg.validate().unwrap_err().code, "AI_INSECURE_ENDPOINT");
+        cfg.credential_account = Some("bad account".into());
+        cfg.endpoint = "https://example.com/v1".into();
+        assert!(cfg.validate().is_err());
     }
 }

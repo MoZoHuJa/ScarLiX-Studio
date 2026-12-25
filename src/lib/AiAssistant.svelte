@@ -5,6 +5,11 @@
   import {
     aiAgentInfo,
     aiApplyApproved,
+    aiCredentialDelete,
+    aiCredentialSet,
+    aiCredentialStatus,
+    aiEndpointProfiles,
+    aiHealthCheck,
     aiGenerateProposal,
     aiPreviewRequest,
     aiValidateProvider,
@@ -12,6 +17,9 @@
   } from "./api";
   import type {
     AiCapabilities,
+    AiCredentialStatus,
+    AiEndpointProfile,
+    AiHealth,
     AiProviderConfig,
     AiRequestPreview,
     CommandError,
@@ -36,6 +44,12 @@
   let endpoint = $state("http://127.0.0.1:1234/v1");
   let model = $state("");
   let apiKeyEnv = $state("");
+  let credentialAccount = $state("");
+  let profiles = $state<AiEndpointProfile[]>([]);
+  let profileId = $state("");
+  let health = $state<AiHealth | null>(null);
+  let credentialStatus = $state<AiCredentialStatus | null>(null);
+  let keyInput = $state("");
   let timeoutSecs = $state(60);
   let brief = $state("");
 
@@ -55,6 +69,9 @@
       endpoint: endpoint.trim(),
       model: model.trim(),
       apiKeyEnv: apiKeyEnv.trim() ? apiKeyEnv.trim() : undefined,
+      credentialAccount: credentialAccount.trim()
+        ? credentialAccount.trim()
+        : undefined,
       timeoutSecs,
       maxResponseBytes: 1048576,
     };
@@ -73,6 +90,56 @@
       return err.code ? `[${err.code}] ${err.message}` : err.message;
     }
     return String(e);
+  }
+
+  function useProfile(profile: AiEndpointProfile) {
+    profileId = profile.id;
+    kind = profile.config.kind;
+    endpoint = profile.config.endpoint;
+    apiKeyEnv = profile.config.apiKeyEnv ?? "";
+    credentialAccount = profile.config.credentialAccount ?? "";
+    health = null;
+    capabilities = null;
+    void refreshCredential();
+  }
+
+  async function refreshCredential() {
+    if (!inDesktopShell || !credentialAccount.trim()) {
+      credentialStatus = null;
+      return;
+    }
+    try {
+      credentialStatus = await aiCredentialStatus(credentialAccount.trim());
+    } catch {
+      credentialStatus = null;
+    }
+  }
+
+  function healthCheck() {
+    void run(async () => {
+      health = await aiHealthCheck(config());
+      notice = $t("ai.healthOk", {
+        ms: health.latencyMs,
+        count: health.models.length,
+      });
+    });
+  }
+
+  function storeKey() {
+    if (!keyInput || !credentialAccount.trim()) return;
+    void run(async () => {
+      credentialStatus = await aiCredentialSet(
+        credentialAccount.trim(),
+        keyInput,
+      );
+      keyInput = "";
+    });
+  }
+
+  function deleteKey() {
+    void run(async () => {
+      credentialStatus = await aiCredentialDelete(credentialAccount.trim());
+    });
   }
 
   function usePreset(next: "local" | "cloud") {
@@ -152,6 +219,11 @@
   onMount(async () => {
     if (!inDesktopShell) return;
     try {
+      profiles = await aiEndpointProfiles();
+    } catch {
+      profiles = [];
+    }
+    try {
       agentInfo = await aiAgentInfo();
     } catch {
       agentInfo = null;
@@ -224,6 +296,30 @@
         {$t("ai.cloudApi")}
       </button>
     </div>
+    {#if profiles.length > 0}
+      <label>
+        {$t("ai.profile")}
+        <select
+          value={profileId}
+          onchange={(e) => {
+            const profile = profiles.find(
+              (p) => p.id === (e.currentTarget as HTMLSelectElement).value,
+            );
+            if (profile) useProfile(profile);
+          }}
+        >
+          <option value="">—</option>
+          {#each profiles as profile (profile.id)}
+            <option value={profile.id}>{profile.name}</option>
+          {/each}
+        </select>
+      </label>
+      {#each profiles as profile (profile.id)}
+        {#if profile.id === profileId}
+          <p class="muted">{profile.note}</p>
+        {/if}
+      {/each}
+    {/if}
     <label>
       {$t("ai.endpointLabel")}
       <input bind:value={endpoint} autocomplete="off" spellcheck="false" />
@@ -236,8 +332,19 @@
         placeholder={kind === "local" ? $t("ai.modelNameServer") : $t("ai.modelName")}
         autocomplete="off"
         spellcheck="false"
+        list="ai-models"
       />
     </label>
+    {#if health && health.models.length > 0}
+      <datalist id="ai-models">
+        {#each health.models as offered (offered)}
+          <option value={offered}></option>
+        {/each}
+      </datalist>
+      <p class="muted">
+        {$t("ai.modelsOffered")}: {health.models.join(", ")}
+      </p>
+    {/if}
     <label>
       {$t("ai.apiKeyEnvLabel")}
       <input
@@ -247,6 +354,52 @@
         spellcheck="false"
       />
     </label>
+    <label>
+      {$t("ai.credentialAccount")}
+      <input
+        bind:value={credentialAccount}
+        placeholder="cloud-openai"
+        autocomplete="off"
+        spellcheck="false"
+        onchange={() => void refreshCredential()}
+      />
+    </label>
+    {#if credentialAccount.trim()}
+      <label>
+        {$t("ai.keyringKey")}
+        <input
+          type="password"
+          bind:value={keyInput}
+          placeholder={$t("ai.keyringPlaceholder")}
+          autocomplete="off"
+        />
+      </label>
+      <div class="preview-buttons">
+        <button
+          type="button"
+          disabled={busy || !inDesktopShell || !keyInput}
+          onclick={storeKey}
+        >
+          {$t("ai.keyringSet")}
+        </button>
+        <button
+          type="button"
+          disabled={busy || !inDesktopShell || !credentialStatus?.keyPresent}
+          onclick={deleteKey}
+        >
+          {$t("ai.keyringDelete")}
+        </button>
+      </div>
+      {#if credentialStatus}
+        <p class="muted">
+          {!credentialStatus.storeAvailable
+            ? $t("ai.keyringUnavailable")
+            : credentialStatus.keyPresent
+              ? $t("ai.keyringPresent")
+              : $t("ai.keyringAbsent")}
+        </p>
+      {/if}
+    {/if}
     <label>
       {$t("ai.timeout")}
       <input type="number" min="1" max="300" bind:value={timeoutSecs} />
@@ -266,7 +419,19 @@
       >
         {busy ? $t("common.working") : $t("ai.validateAndContact")}
       </button>
+      <button
+        type="button"
+        disabled={busy || !inDesktopShell}
+        onclick={healthCheck}
+      >
+        {$t("ai.healthCheck")}
+      </button>
     </div>
+    {#if health}
+      {#each health.warnings as warning (warning)}
+        <p class="status-warning" role="note">{warning}</p>
+      {/each}
+    {/if}
     {#if capabilities}
       <dl aria-label={$t("ai.providerCapabilities")}>
         <dt>{$t("ai.provider")}</dt>

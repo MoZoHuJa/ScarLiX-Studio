@@ -20,14 +20,24 @@ only configuration differs:
   `https://api.openai.com/v1`. HTTPS is required.
 
 Configuration is `endpoint`, `model`, `timeoutSecs` (1–300),
-`maxResponseBytes` (1 KiB–4 MiB) and optionally `apiKeyEnv`: the
-**name** of an environment variable holding the API key. The key
-itself is read from the environment at request time only. It is
-never stored in the project, the repository, UI state or logs, and
-there is deliberately no field anywhere that could hold it. OS
-credential-store integration is not implemented yet; until it is,
-environment-variable-only is the documented mechanism, so launch
-Studio from an environment that has the variable set.
+`maxResponseBytes` (1 KiB–4 MiB), optionally `apiKeyEnv` (the
+**name** of an environment variable holding the API key) and
+optionally `credentialAccount` (an account name in the OS
+credential store). The credential store — Linux Secret Service
+(GNOME Keyring / KWallet through libsecret's `secret-tool`) — is
+the primary key source; the environment variable is the fallback.
+The key is read at request time only, travels to `secret-tool`
+over stdin, and is never stored in the project, the repository,
+UI state or logs; the UI can set, delete and check existence of a
+stored key but can never read it back.
+
+Built-in endpoint profiles (`ai_endpoint_profiles`): llama.cpp
+(`127.0.0.1:8080`), Ollama (`127.0.0.1:11434`) and LM Studio
+(`127.0.0.1:1234`) locally, a home server on the LAN, and cloud
+opt-in over HTTPS. The health check (`ai_health_check`) contacts
+`GET /models`, lists the offered models with latency and sends no
+project data. A key over plain HTTP to a non-loopback host is
+refused regardless of its source.
 
 Endpoint URLs with userinfo (`https://user:pass@host`) or fragments
 are refused, so credentials cannot hide in a URL.

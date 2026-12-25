@@ -6,6 +6,23 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### AI endpoint profiles and credential store (2026-12-25, point 4)
+
+- OS credential store (Linux Secret Service via `secret-tool`) is
+  now the primary API-key source, the named environment variable
+  the fallback. Keys travel over stdin only, are never returned to
+  the UI or logged; the UI can set, delete and check existence.
+- Built-in endpoint profiles: llama.cpp, Ollama and LM Studio
+  (local), a home server on the LAN, and cloud opt-in (HTTPS,
+  consent per request). Health check lists models from
+  `GET /models` with latency; the model field offers them.
+- Verified against a local mock OpenAI-compatible server on
+  hugox (health check + model list). No real model server was
+  running on hugox, so behaviour against a real model remains
+  unverified; the muse-dev account has no login keyring
+  collection, so the Secret Service round-trip is unverified
+  there and needs a desktop session.
+
 ### GUI localization EN/SK (2026-12-25, point 11)
 
 - The whole Studio GUI is now localized in English and Slovak:
