@@ -1142,7 +1142,9 @@ fn decode_png(bytes: &[u8]) -> Result<ImagePalette, ProjectError> {
             }
             b"PLTE" => {
                 palette = data
-                    .as_chunks::<3>().0.iter()
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|c| Rgb {
                         r: c[0],
                         g: c[1],
