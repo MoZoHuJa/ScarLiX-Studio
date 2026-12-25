@@ -8,23 +8,22 @@
 //! generated palette restyles colors atomically without touching the
 //! rest of the theme.
 //!
-//! Image decoding is deliberately minimal and honest about its
-//! limits. The workspace has no image-decoder dependency in the core
-//! (`png` exists only transitively through Tauri), so this module
-//! decodes, by hand, the formats a wallpaper is most likely to use
-//! that can be decoded safely with what is already here:
+//! Image decoding is deliberately bounded and honest about its
+//! limits:
 //!
 //! - PNG (non-interlaced; gray, RGB, palette, gray+alpha, RGBA;
-//!   1/2/4/8/16-bit) using the existing `flate2` zlib decoder.
+//!   1/2/4/8/16-bit) decoded by hand using `flate2`.
 //!   Interlaced (Adam7) PNGs are refused, not guessed.
-//! - PPM (`P6` binary and `P3` ASCII).
-//! - BMP (uncompressed 24/32-bit).
+//! - PPM (`P6` binary and `P3` ASCII) and BMP (uncompressed
+//!   24/32-bit), decoded by hand.
+//! - JPEG via `zune-jpeg` (MIT OR Apache-2.0 OR Zlib) and WebP
+//!   (lossy, lossless and the first frame of animated files) via
+//!   `image-webp` (MIT OR Apache-2.0), both pure Rust.
 //!
-//! JPEG and WebP are *not* decoded (no decoder dependency); they are
-//! refused with `PALETTE_IMAGE_UNSUPPORTED` and the UI offers the
-//! dominant-color input instead. Nothing is downloaded and no
-//! external wallpaper or asset is bundled: offline palettes below
-//! are seed colors invented for Studio.
+//! Every format is capped by file size and pixel count before a
+//! full decode allocation. Nothing is downloaded and no external
+//! wallpaper or asset is bundled: offline palettes below are seed
+//! colors invented for Studio.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -761,8 +760,7 @@ fn generate_palette_inner(
     })
 }
 
-/// Generate from hand-entered dominant colors (equal shares). This
-/// is the path for image formats Studio does not decode (JPEG/WebP).
+/// Generate from hand-entered dominant colors (equal shares).
 pub fn generate_from_seed_colors(
     base: &ThemeTokens,
     hex_colors: &[String],
@@ -810,8 +808,8 @@ pub fn generate_from_offline(
     generate_palette_inner(base, &seeds, mode, &format!("offline:{}", palette.id), true)
 }
 
-/// Generate from wallpaper image bytes (PNG/PPM/BMP; see module
-/// docs for the honest format limits).
+/// Generate from wallpaper image bytes (PNG/PPM/BMP/JPEG/WebP;
+/// see module docs for the honest format limits).
 pub fn generate_from_image_bytes(
     base: &ThemeTokens,
     bytes: &[u8],
@@ -1053,21 +1051,118 @@ pub fn extract_image_palette(bytes: &[u8]) -> Result<ImagePalette, ProjectError>
     } else if bytes.starts_with(b"P6") || bytes.starts_with(b"P3") {
         decode_ppm(bytes)
     } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        Err(image_error(
-            "PALETTE_IMAGE_UNSUPPORTED",
-            "JPEG wallpapers are not decoded (Studio has no JPEG decoder dependency); convert the image to PNG, or enter its dominant colors manually",
-        ))
-    } else if bytes.starts_with(b"RIFF") {
-        Err(image_error(
-            "PALETTE_IMAGE_UNSUPPORTED",
-            "WebP wallpapers are not decoded (Studio has no WebP decoder dependency); convert the image to PNG, or enter its dominant colors manually",
-        ))
+        decode_jpeg(bytes)
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        decode_webp(bytes)
     } else {
         Err(image_error(
             "PALETTE_IMAGE_UNSUPPORTED",
-            "unrecognized image format; PNG, PPM and BMP wallpapers are supported, or enter dominant colors manually",
+            "unrecognized image format; PNG, PPM, BMP, JPEG and WebP wallpapers are supported, or enter dominant colors manually",
         ))
     }
+}
+
+fn sample_rgb_pixels(
+    format: &str,
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+    channels: usize,
+) -> Result<ImagePalette, ProjectError> {
+    let total = check_dimensions(width, height)?;
+    let expected = (total as usize)
+        .checked_mul(channels)
+        .ok_or_else(|| image_error("PALETTE_IMAGE_INVALID", "decoded image size overflow"))?;
+    if pixels.len() != expected {
+        return Err(image_error(
+            "PALETTE_IMAGE_INVALID",
+            format!(
+                "decoded {format} has {} bytes, expected {expected}",
+                pixels.len()
+            ),
+        ));
+    }
+    let stride = sample_stride(total);
+    let mut histogram = Histogram::new();
+    for (index, pixel) in pixels.chunks_exact(channels).enumerate() {
+        if !(index as u64).is_multiple_of(stride) {
+            continue;
+        }
+        let alpha = if channels == 4 { pixel[3] } else { 255 };
+        histogram.add(pixel[0], pixel[1], pixel[2], alpha);
+    }
+    finish_image(format, width, height, &histogram)
+}
+
+fn decode_jpeg(bytes: &[u8]) -> Result<ImagePalette, ProjectError> {
+    use zune_jpeg::zune_core::colorspace::ColorSpace;
+    use zune_jpeg::zune_core::options::DecoderOptions;
+    use zune_jpeg::JpegDecoder;
+
+    let options = DecoderOptions::default()
+        .set_max_width(16_384)
+        .set_max_height(16_384)
+        .jpeg_set_out_colorspace(ColorSpace::RGB);
+    let mut decoder = JpegDecoder::new_with_options(
+        zune_jpeg::zune_core::bytestream::ZCursor::new(bytes),
+        options,
+    );
+    decoder.decode_headers().map_err(|e| {
+        image_error(
+            "PALETTE_IMAGE_INVALID",
+            format!("invalid JPEG wallpaper: {e}"),
+        )
+    })?;
+    let info = decoder
+        .info()
+        .ok_or_else(|| image_error("PALETTE_IMAGE_INVALID", "JPEG headers carry no image info"))?;
+    let (width, height) = (u32::from(info.width), u32::from(info.height));
+    check_dimensions(width, height)?;
+    let size = decoder
+        .output_buffer_size()
+        .ok_or_else(|| image_error("PALETTE_IMAGE_INVALID", "JPEG output size overflow"))?;
+    let expected = (u64::from(width) * u64::from(height) * 3) as usize;
+    if size != expected {
+        return Err(image_error(
+            "PALETTE_IMAGE_INVALID",
+            "JPEG decoder output geometry mismatch",
+        ));
+    }
+    let mut pixels = vec![0u8; size];
+    decoder.decode_into(&mut pixels).map_err(|e| {
+        image_error(
+            "PALETTE_IMAGE_INVALID",
+            format!("invalid JPEG wallpaper: {e}"),
+        )
+    })?;
+    sample_rgb_pixels("jpeg", width, height, &pixels, 3)
+}
+
+fn decode_webp(bytes: &[u8]) -> Result<ImagePalette, ProjectError> {
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| {
+        image_error(
+            "PALETTE_IMAGE_INVALID",
+            format!("invalid WebP wallpaper: {e}"),
+        )
+    })?;
+    let (width, height) = decoder.dimensions();
+    check_dimensions(width, height)?;
+    // Bound decoder allocations to the decoded frame plus slack
+    // for its internal working buffers.
+    let frame_bytes = (u64::from(width) * u64::from(height) * 4) as usize;
+    decoder.set_memory_limit(frame_bytes.saturating_mul(4).max(1 << 20));
+    let size = decoder
+        .output_buffer_size()
+        .ok_or_else(|| image_error("PALETTE_IMAGE_INVALID", "WebP output size overflow"))?;
+    let channels = if decoder.has_alpha() { 4 } else { 3 };
+    let mut pixels = vec![0u8; size];
+    decoder.read_image(&mut pixels).map_err(|e| {
+        image_error(
+            "PALETTE_IMAGE_INVALID",
+            format!("invalid WebP wallpaper: {e}"),
+        )
+    })?;
+    sample_rgb_pixels("webp", width, height, &pixels, channels)
 }
 
 fn finish_image(
@@ -1742,16 +1837,16 @@ mod tests {
         assert_eq!(image.sampled_pixels, 2);
         assert!(image.seed_colors.iter().any(|s| s.hex == "#E68C28"));
 
-        // JPEG / WebP / interlaced PNG: refused with a named limit.
+        // Corrupt JPEG/WebP: refused as invalid, not unsupported.
         assert_eq!(
             extract_image_palette(&[0xFF, 0xD8, 0xFF, 0xE0])
                 .unwrap_err()
                 .code,
-            "PALETTE_IMAGE_UNSUPPORTED"
+            "PALETTE_IMAGE_INVALID"
         );
         assert_eq!(
             extract_image_palette(b"RIFFxxxxWEBP").unwrap_err().code,
-            "PALETTE_IMAGE_UNSUPPORTED"
+            "PALETTE_IMAGE_INVALID"
         );
         let raw = [0, 0, 0, 0];
         let err = extract_image_palette(&png_bytes(1, 1, 2, &raw, None, 1)).unwrap_err();
@@ -1761,5 +1856,82 @@ mod tests {
             extract_image_palette(b"not an image").unwrap_err().code,
             "PALETTE_IMAGE_UNSUPPORTED"
         );
+    }
+
+    #[test]
+    fn jpeg_and_webp_decode_to_palette() {
+        // Generated 16x16 samples: left half red, right half teal.
+        let jpeg: &[u8] = &[
+            255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 255, 219, 0,
+            67, 0, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 2, 2, 2, 2, 4, 3, 2, 2, 2, 2, 5, 4, 4, 3, 4, 6,
+            5, 6, 6, 6, 5, 6, 6, 6, 7, 9, 8, 6, 7, 9, 7, 6, 6, 8, 11, 8, 9, 10, 10, 10, 10, 10, 6,
+            8, 11, 12, 11, 10, 12, 9, 10, 10, 10, 255, 219, 0, 67, 1, 2, 2, 2, 2, 2, 2, 5, 3, 3, 5,
+            10, 7, 6, 7, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+            10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
+            10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 255, 192, 0, 17, 8, 0, 16, 0, 16, 3, 1, 34,
+            0, 2, 17, 1, 3, 17, 1, 255, 196, 0, 31, 0, 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+            0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 255, 196, 0, 181, 16, 0, 2, 1, 3, 3, 2, 4, 3,
+            5, 5, 4, 4, 0, 0, 1, 125, 1, 2, 3, 0, 4, 17, 5, 18, 33, 49, 65, 6, 19, 81, 97, 7, 34,
+            113, 20, 50, 129, 145, 161, 8, 35, 66, 177, 193, 21, 82, 209, 240, 36, 51, 98, 114,
+            130, 9, 10, 22, 23, 24, 25, 26, 37, 38, 39, 40, 41, 42, 52, 53, 54, 55, 56, 57, 58, 67,
+            68, 69, 70, 71, 72, 73, 74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100, 101, 102, 103,
+            104, 105, 106, 115, 116, 117, 118, 119, 120, 121, 122, 131, 132, 133, 134, 135, 136,
+            137, 138, 146, 147, 148, 149, 150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167,
+            168, 169, 170, 178, 179, 180, 181, 182, 183, 184, 185, 186, 194, 195, 196, 197, 198,
+            199, 200, 201, 202, 210, 211, 212, 213, 214, 215, 216, 217, 218, 225, 226, 227, 228,
+            229, 230, 231, 232, 233, 234, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 255,
+            196, 0, 31, 1, 0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7,
+            8, 9, 10, 11, 255, 196, 0, 181, 17, 0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119,
+            0, 1, 2, 3, 17, 4, 5, 33, 49, 6, 18, 65, 81, 7, 97, 113, 19, 34, 50, 129, 8, 20, 66,
+            145, 161, 177, 193, 9, 35, 51, 82, 240, 21, 98, 114, 209, 10, 22, 36, 52, 225, 37, 241,
+            23, 24, 25, 26, 38, 39, 40, 41, 42, 53, 54, 55, 56, 57, 58, 67, 68, 69, 70, 71, 72, 73,
+            74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100, 101, 102, 103, 104, 105, 106, 115, 116,
+            117, 118, 119, 120, 121, 122, 130, 131, 132, 133, 134, 135, 136, 137, 138, 146, 147,
+            148, 149, 150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167, 168, 169, 170, 178,
+            179, 180, 181, 182, 183, 184, 185, 186, 194, 195, 196, 197, 198, 199, 200, 201, 202,
+            210, 211, 212, 213, 214, 215, 216, 217, 218, 226, 227, 228, 229, 230, 231, 232, 233,
+            234, 242, 243, 244, 245, 246, 247, 248, 249, 250, 255, 218, 0, 12, 3, 1, 0, 2, 17, 3,
+            17, 0, 63, 0, 249, 254, 189, 226, 188, 30, 189, 226, 184, 124, 6, 255, 0, 153, 143,
+            253, 193, 255, 0, 220, 167, 103, 237, 81, 255, 0, 154, 67, 254, 234, 31, 251, 164, 127,
+            255, 217,
+        ];
+        let image = extract_image_palette(jpeg).unwrap();
+        assert_eq!(image.format, "jpeg");
+        assert_eq!((image.width, image.height), (16, 16));
+        assert_eq!(image.sampled_pixels, 256);
+        assert!(image.seed_colors.iter().any(|c| c.share > 0.3));
+
+        for webp in [
+            &[
+                82, 73, 70, 70, 42, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 29, 0, 0, 0, 47, 15,
+                192, 3, 0, 15, 112, 20, 198, 107, 152, 223, 195, 114, 254, 67, 11, 98, 193, 100,
+                254, 210, 221, 25, 68, 244, 63, 116, 1, 0,
+            ][..],
+            &[
+                82, 73, 70, 70, 66, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 32, 54, 0, 0, 0, 16, 2, 0,
+                157, 1, 42, 16, 0, 16, 0, 0, 128, 8, 37, 160, 2, 116, 186, 1, 248, 1, 250, 0, 3,
+                200, 0, 254, 241, 175, 255, 254, 24, 167, 255, 244, 1, 92, 140, 149, 191, 225, 77,
+                127, 252, 88, 78, 34, 198, 220, 127, 247, 234, 224, 0,
+            ][..],
+        ] {
+            let image = extract_image_palette(webp).unwrap();
+            assert_eq!(image.format, "webp");
+            assert_eq!((image.width, image.height), (16, 16));
+            assert!(image.seed_colors.iter().any(|c| c.share > 0.3));
+        }
+
+        // Truncated samples are invalid, never a panic or guess.
+        assert_eq!(
+            extract_image_palette(&jpeg[..jpeg.len() / 2])
+                .unwrap_err()
+                .code,
+            "PALETTE_IMAGE_INVALID"
+        );
+        let webp: &[u8] = &[
+            82, 73, 70, 70, 42, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 29, 0, 0, 0, 47, 15, 192,
+            3, 0, 15, 112, 20, 198, 107, 152, 223, 195, 114, 254, 67, 11, 98, 193, 100, 254, 210,
+            221, 25, 68, 244, 63, 116, 1, 0,
+        ];
+        assert!(extract_image_palette(&webp[..webp.len() - 5]).is_err());
     }
 }

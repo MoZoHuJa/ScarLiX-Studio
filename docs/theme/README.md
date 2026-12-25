@@ -62,9 +62,9 @@ the theme through their adapters/formats, installed manually.
 
 ### Image decoding limits (honest)
 
-The core has no image-decoder dependency (`png` exists only
-transitively through Tauri), so `palette.rs` contains an own
-minimal decoder using the existing `flate2` zlib support:
+`palette.rs` contains own minimal decoders using the existing
+`flate2` zlib support, plus two pure-Rust permissive decoder
+crates for JPEG and WebP:
 
 - **PNG**: non-interlaced; gray, RGB, palette, gray+alpha and
   RGBA at 1/2/4/8/16-bit. Interlaced (Adam7) PNGs are refused
@@ -72,10 +72,12 @@ minimal decoder using the existing `flate2` zlib support:
   the zlib stream checksum covers the pixel data.
 - **PPM**: `P6` binary and `P3` ASCII, maxval up to 65535.
 - **BMP**: uncompressed 24/32-bit.
-- **JPEG and WebP are not decoded** (no decoder dependency) and
-  are refused with a named error pointing at the dominant-color
-  input. Adding a decoder crate is a future dependency decision
-  for the owner, not a silent addition.
+- **JPEG**: decoded via `zune-jpeg` 0.5 (MIT OR Apache-2.0 OR
+  Zlib), output forced to RGB, dimensions checked from the
+  headers before the full decode allocation.
+- **WebP**: decoded via `image-webp` 0.2 (MIT OR Apache-2.0);
+  lossy, lossless and the first frame of animated files, with a
+  decoder memory limit derived from the frame size.
 
 Caps: 64 MiB file, 100M pixels; oversized or truncated images
 are refused, never partially sampled.

@@ -85,7 +85,8 @@ see `docs/i18n.md`.
 > still await owner verification in his session. Milestone J adds
 > the Theme Engine runtime: palette generation from a wallpaper
 > (own minimal PNG/PPM/BMP decoder over the existing flate2 —
-> JPEG/WebP and interlaced PNG are refused with a named limit,
+> JPEG/WebP wallpapers decode for palettes; interlaced PNG is
+> refused with a named limit,
 > dominant-color input is the fallback), six offline seed
 > palettes and five named modes (Midnight, Daylight, Vivid,
 > Velvet, Porcelain), split before/after preview with contrast

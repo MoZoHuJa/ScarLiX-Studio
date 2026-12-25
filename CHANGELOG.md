@@ -6,6 +6,19 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### JPEG/WebP wallpaper decoding (2026-12-25, point 5)
+
+- Wallpaper palette extraction now decodes JPEG (`zune-jpeg`,
+  MIT OR Apache-2.0 OR Zlib) and WebP (`image-webp`, MIT OR
+  Apache-2.0; lossy, lossless, first frame of animated) in
+  addition to PNG/PPM/BMP. Both decoders are pure Rust.
+- Dimensions are checked from headers before the full decode
+  allocation; the existing 64 MiB file and 100M pixel caps
+  apply, WebP gets a decoder memory limit, and corrupt or
+  truncated files are refused as `PALETTE_IMAGE_INVALID`.
+- Tests use generated 16x16 samples (JPEG, WebP lossless and
+  lossy) plus truncation cases. Interlaced PNG remains refused.
+
 ### AI endpoint profiles and credential store (2026-12-25, point 4)
 
 - OS credential store (Linux Secret Service via `secret-tool`) is

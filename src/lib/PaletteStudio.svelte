@@ -372,7 +372,7 @@
         <input
           bind:value={wallpaperPath}
           required
-          placeholder="~/Pictures/wallpaper.png"
+          placeholder="~/Pictures/wallpaper.jpg"
           autocomplete="off"
         />
       </label>

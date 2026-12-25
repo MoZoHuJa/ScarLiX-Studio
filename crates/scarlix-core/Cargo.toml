@@ -16,3 +16,7 @@ ureq = { version = "3", default-features = false, features = ["rustls", "json"] 
 # Milestone F: deterministic .tar.gz packages.
 tar = "0.4"
 flate2 = "1"
+# Point 5: JPEG/WebP wallpaper decoding, pure Rust, permissive
+# licences (zune-jpeg MIT/Apache/Zlib, image-webp MIT/Apache).
+zune-jpeg = "0.5"
+image-webp = "0.2"
