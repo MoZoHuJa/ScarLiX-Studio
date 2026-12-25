@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import type { ThemeTokens } from "./types";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
 
@@ -40,12 +41,12 @@
     <span class="preview-muted">12:30</span>
   </div>
   <div class="preview-card">
-    <p class="preview-card-title">A calm desktop</p>
-    <p class="preview-muted">Panels, text and one clear accent.</p>
+    <p class="preview-card-title">{$t("preview.calmDesktop")}</p>
+    <p class="preview-muted">{$t("preview.panelsText")}</p>
     <div class="preview-buttons">
-      <span class="preview-btn preview-btn-primary">Apply</span>
-      <span class="preview-btn preview-btn-secondary">Preview</span>
-      <span class="preview-btn preview-btn-accent">Accent</span>
+      <span class="preview-btn preview-btn-primary">{$t("common.apply")}</span>
+      <span class="preview-btn preview-btn-secondary">{$t("common.preview")}</span>
+      <span class="preview-btn preview-btn-accent">{$t("theme.accent")}</span>
     </div>
     <div class="preview-swatches" aria-hidden="true">
       <span style="background: {safeColor(tokens.colors.primary)}"></span>

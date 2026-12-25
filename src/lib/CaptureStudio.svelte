@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -86,8 +87,8 @@
         : null;
       notice =
         Object.keys(captured.colors).length > 0
-          ? `Captured “${captured.label}” (${captured.variant}) from ${captured.source}. Nothing was written.`
-          : "Live appearance is unknown from verified sources — see the notes. Nothing was guessed.";
+          ? $t("capture.capturedNotice", { label: captured.label, variant: captured.variant, source: captured.source })
+          : $t("capture.liveUnknown");
     });
   }
 
@@ -115,7 +116,7 @@
         capture,
         profileTokens,
       );
-      notice = `Snapshot saved as project “${view.summary.name}”. License is unset — choose one before packaging.`;
+      notice = $t("capture.snapshotSaved", { name: view.summary.name });
       onSnapshot(view);
     });
   }
@@ -128,13 +129,9 @@
 </script>
 
 <section aria-labelledby="capture-heading">
-  <h2 id="capture-heading">Capture — theme from my desktop</h2>
+  <h2 id="capture-heading">{$t("capture.title")}</h2>
   <p class="muted">
-    Reads only verified Noctalia sources (your config directory and a
-    custom palette file), read-only. Built-in, community and
-    wallpaper palettes have no verified on-disk colors, so capture
-    reports them as <em>unknown</em> instead of guessing. A manual
-    change on your desktop shows up here as a proposal, not an error.
+    {$t("capture.intro")}
   </p>
   {#if error}<p class="status-error" role="alert">{error}</p>{/if}
   {#if notice}<p class="status-ok" aria-live="polite">{notice}</p>{/if}
@@ -145,17 +142,17 @@
     disabled={busy || !inDesktopShell}
     onclick={captureLive}
   >
-    {busy ? "Capturing…" : "Capture live appearance"}
+    {busy ? $t("capture.capturing") : $t("capture.captureLive")}
   </button>
 
   {#if captured}
     <dl>
-      <dt>Source</dt>
+      <dt>{$t("common.source")}</dt>
       <dd>{captured.source} — {captured.label} ({captured.variant})</dd>
-      <dt>Colors captured</dt>
+      <dt>{$t("capture.colorsCaptured")}</dt>
       <dd>{Object.keys(captured.colors).length} / 12</dd>
       {#if captured.unknownRoles && captured.unknownRoles.length > 0}
-        <dt>Unmapped roles</dt>
+        <dt>{$t("capture.unmappedRoles")}</dt>
         <dd>{captured.unknownRoles.join(", ")}</dd>
       {/if}
     </dl>
@@ -166,11 +163,11 @@
     {#if capturedTokens && profileTokens}
       <div class="split-preview">
         <figure class="split-side">
-          <figcaption>Your profile</figcaption>
-          <ThemePreview tokens={profileTokens} label="Profile" />
+          <figcaption>{$t("capture.yourProfile")}</figcaption>
+          <ThemePreview tokens={profileTokens} label={$t("capture.profile")} />
         </figure>
         <figure class="split-side">
-          <figcaption>Captured desktop</figcaption>
+          <figcaption>{$t("capture.capturedDesktop")}</figcaption>
           <ThemePreview tokens={capturedTokens} label={captured.label} />
         </figure>
       </div>
@@ -179,7 +176,7 @@
     {/if}
 
     {#if diff}
-      <h3>Diff against your profile ({diff.changedCount} changed)</h3>
+      <h3>{$t("capture.diffTitle", { count: diff.changedCount })}</h3>
       <ul class="capture-diff">
         {#each diff.entries as entry (entry.token)}
           <li class={entry.status === "changed" ? "changed" : ""}>
@@ -195,7 +192,7 @@
             ></span>
             <code>{entry.token}</code>
             <span class="muted">
-              {entry.profileValue ?? "—"} → {entry.capturedValue ?? "unknown"}
+              {entry.profileValue ?? "—"} → {entry.capturedValue ?? $t("common.unknown")}
               ({entry.status})
             </span>
           </li>
@@ -210,7 +207,7 @@
           disabled={busy}
           onclick={() => capturedTokens && onUseCaptured(capturedTokens)}
         >
-          Use captured colors in draft
+          {$t("capture.useColors")}
         </button>
       </div>
       <form
@@ -219,34 +216,32 @@
           snapshot();
         }}
       >
-        <h3>Snapshot into a SUDP project</h3>
+        <h3>{$t("capture.snapshotTitle")}</h3>
         <label>
-          Name
+          {$t("common.name")}
           <input bind:value={snapshotName} required autocomplete="off" />
         </label>
         <label>
-          Project id (reverse domain)
+          {$t("project.idLabel")}
           <input bind:value={snapshotId} required autocomplete="off" />
         </label>
         <label>
-          Directory (must be empty or not exist yet)
+          {$t("project.dirLabel")}
           <input bind:value={snapshotPath} required autocomplete="off" />
         </label>
         <button type="submit" disabled={busy || !inDesktopShell}>
-          {busy ? "Working…" : "Snapshot capture"}
+          {busy ? $t("common.working") : $t("capture.snapshot")}
         </button>
       </form>
     {/if}
   {/if}
 
-  <h3>Import check — appearance only, no commands</h3>
+  <h3>{$t("capture.importCheck")}</h3>
   <p class="muted">
-    Paste a theme document to check it before importing:
-    command/exec/script/autostart keys and secrets anywhere in it
-    are rejected.
+    {$t("capture.importCheckIntro")}
   </p>
   <label>
-    Theme JSON
+    {$t("capture.themeJson")}
     <textarea bind:value={importJson} rows="5" spellcheck="false"></textarea>
   </label>
   <button
@@ -254,12 +249,12 @@
     disabled={busy || !inDesktopShell || !importJson.trim()}
     onclick={validateImport}
   >
-    Validate import
+    {$t("capture.validateImport")}
   </button>
   {#if importReport}
     {#if importReport.valid}
       <p class="status-ok" aria-live="polite">
-        Appearance only — safe to import.
+        {$t("capture.appearanceOnlySafe")}
       </p>
     {:else}
       <ul>
@@ -273,7 +268,7 @@
   {/if}
 
   {#if checklist.length > 0}
-    <h3>What is never tracked or exported</h3>
+    <h3>{$t("capture.neverTracked")}</h3>
     <ul class="checklist">
       {#each checklist as item (item.id)}
         <li class="check-pass">

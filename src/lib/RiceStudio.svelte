@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount, untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -160,7 +161,7 @@
 
   async function createDraft() {
     if (!tokens) {
-      error = "Open a project or load the sample theme first — a rice needs theme tokens.";
+      error = $t("rice.needsTokens");
       return;
     }
     busy = true;
@@ -172,7 +173,7 @@
       const created = await riceCreateFromTemplate(templateId, riceName, clone(tokens));
       base = clone(created);
       draft = clone(created);
-      notice = `Draft “${created.name}” created from template. Nothing on your desktop changed.`;
+      notice = $t("rice.draftCreated", { name: created.name });
       await refreshChecks();
     } catch (e) {
       error = errorMessage(e);
@@ -185,7 +186,7 @@
     if (!base) return;
     draft = clone(base);
     plan = null;
-    notice = "Draft reverted to the template/base state.";
+    notice = $t("rice.draftReverted");
     void refreshChecks();
   }
 
@@ -372,7 +373,7 @@
   function syncThemeTokens() {
     if (!draft || !tokens) return;
     draft.theme.tokens = clone(tokens);
-    notice = "Theme layer synced from the current project tokens (one source of truth).";
+    notice = $t("rice.themeSynced");
     touch();
   }
 
@@ -416,7 +417,7 @@
     try {
       applyReport = await riceApplyExport(clone(plan), approveOverwrite);
       base = draft ? clone(draft) : base;
-      notice = "Export applied transactionally. Installing into the live config stays a manual step.";
+      notice = $t("rice.exportApplied");
       await refreshChecks();
     } catch (e) {
       error = errorMessage(e);
@@ -428,7 +429,7 @@
   // --- Targets & import (Milestone R) ---
   async function importDotfiles() {
     if (!tokens) {
-      error = "Open a project or load the sample theme first — import needs fallback tokens.";
+      error = $t("rice.importNeedsTokens");
       return;
     }
     busy = true;
@@ -441,7 +442,7 @@
       target = importReport.detectedTarget;
       plan = null;
       applyReport = null;
-      notice = `Imported “${importReport.rice.name}” as a draft (detected target: ${importReport.detectedTarget}). Source dotfiles unchanged; desktop unchanged.`;
+      notice = $t("rice.importedNotice", { name: importReport.rice.name, target: importReport.detectedTarget });
       await refreshChecks();
     } catch (e) {
       error = errorMessage(e);
@@ -475,15 +476,14 @@
 <section aria-labelledby="rice-heading" class="rice-studio">
   <div class="rice-head">
     <div>
-      <h2 id="rice-heading"><span class="dot"></span>Shell / Rice Studio</h2>
+      <h2 id="rice-heading"><span class="dot"></span>{$t("rice.title")}</h2>
       <p class="muted">
-        Compose a whole desktop — shell, compositor, theme, apps — as a draft.
-        Your live desktop changes only after Apply, with backup and undo.
+        {$t("rice.intro")}
       </p>
     </div>
     <div class="rice-create">
       <label>
-        Template
+        {$t("rice.template")}
         <select bind:value={templateId} disabled={!inDesktopShell || busy}>
           {#each templates as template (template.id)}
             <option value={template.id}>{template.name}</option>
@@ -491,11 +491,11 @@
         </select>
       </label>
       <label>
-        Name
+        {$t("common.name")}
         <input bind:value={riceName} disabled={!inDesktopShell || busy} />
       </label>
       <button class="primary" onclick={createDraft} disabled={!inDesktopShell || busy || !tokens}>
-        New rice draft
+        {$t("rice.newDraft")}
       </button>
     </div>
   </div>
@@ -508,9 +508,9 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if notice}<p class="notice">{notice}</p>{/if}
   {#if !inDesktopShell}
-    <p class="muted">Rice editing needs the desktop shell; this preview is read-only.</p>
+    <p class="muted">{$t("rice.needsShell")}</p>
   {:else if !draft}
-    <p class="muted">Create a draft from a template to start editing the bar and widgets.</p>
+    <p class="muted">{$t("rice.createToStart")}</p>
   {:else}
     <div class="rice-layout">
       <!-- Live plate -->
@@ -519,7 +519,7 @@
           class="plate"
           bind:this={plateEl}
           role="application"
-          aria-label="Rice live preview plate"
+          aria-label={$t("rice.plateLabel")}
           style="background: linear-gradient(140deg, {safeColor(colors.background, '#10131c')}, {safeColor(colors.surface, '#191e2b')} 55%, color-mix(in srgb, {safeColor(colors.primary, '#9b87ff')} 34%, {safeColor(colors.background, '#10131c')})); border-radius: {safeNumber(draft.compositor.cornerRadius, 0, 128, 0)}px"
           onpointermove={platePointerMove}
           onpointerup={platePointerUp}
@@ -553,7 +553,7 @@
               onpointerdown={() => (dragWidget = widget.id)}
               onmouseenter={() => (highlight = widget.id)}
               onmouseleave={() => (highlight = "")}
-              title="Drag to move · {widget.kind} · anchor {widget.anchor}"
+              title={$t("rice.dragToMove", { kind: widget.kind, anchor: widget.anchor })}
             >
               <strong>{widget.label}</strong>
               <small>{widget.kind === "clock" ? "21:47" : widget.kind}</small>
@@ -564,18 +564,18 @@
             <span style="background: {safeColor(colors.secondary)}"></span>
             <span style="background: {safeColor(colors.accent)}"></span>
             <span style="background: {safeColor(colors.danger)}"></span>
-            <em>{chapter === "lock" ? "Lock screen" : "Desktop"} · {draft.name}</em>
+            <em>{chapter === "lock" ? $t("rice.lockScreen") : $t("env.desktop")} · {draft.name}</em>
           </div>
         </div>
 
         <div class="plate-meta">
-          <span class="chip">{draft.shell.target} shell</span>
-          <span class="chip">{draft.compositor.target} compositor</span>
-          <span class="chip">{draft.theme.variant} theme</span>
-          {#if dirty}<span class="chip chip-warning">draft changed</span>{/if}
+          <span class="chip">{$t("rice.shellChip", { target: draft.shell.target })}</span>
+          <span class="chip">{$t("rice.compositorChip", { target: draft.compositor.target })}</span>
+          <span class="chip">{$t("rice.themeChip", { variant: draft.theme.variant })}</span>
+          {#if dirty}<span class="chip chip-warning">{$t("rice.draftChanged")}</span>{/if}
           {#if validation}
             <span class="chip {!validation.valid ? 'chip-warning' : ''}">
-              {validation.valid ? "valid" : `${validation.errors.length} issue(s)`}
+              {validation.valid ? $t("common.valid") : $t("rice.issuesCount", { count: validation.errors.length })}
             </span>
           {/if}
         </div>
@@ -588,7 +588,7 @@
         {/if}
         {#if diff.length}
           <details class="diff-box">
-            <summary>Draft diff vs base ({diff.length})</summary>
+            <summary>{$t("rice.draftDiff", { count: diff.length })}</summary>
             <ul>
               {#each diff.slice(0, 24) as entry}
                 <li><code>{entry.path}</code> {entry.change}</li>
@@ -600,57 +600,57 @@
 
       <!-- Chapters -->
       <div class="chapters">
-        <nav class="chapter-tabs" aria-label="Rice chapters">
-          {#each [["bar", "Bar"], ["desktop", "Desktop"], ["lock", "Lock"], ["compositor", "Compositor"], ["theme", "Theme"], ["system", "System"], ["preset", "Preset & Gallery"], ["targets", "Targets & Import"]] as [id, label]}
+        <nav class="chapter-tabs" aria-label={$t("rice.chaptersLabel")}>
+          {#each ["bar", "desktop", "lock", "compositor", "theme", "system", "preset", "targets"] as id}
             <button
               class={chapter === id ? "active" : ""}
               onclick={() => (chapter = id as Chapter)}
               onmouseenter={() => (highlight = id === "bar" ? "bar" : "")}
               onmouseleave={() => (highlight = "")}
             >
-              {label}
+              {$t(`rice.chapter.${id}`)}
             </button>
           {/each}
         </nav>
 
         {#if chapter === "bar"}
           <div class="grid-2">
-            <label>Position
+            <label>{$t("display.position")}
               <select bind:value={draft.shell.bar.position} onchange={touch}>
-                <option value="top">Top</option><option value="bottom">Bottom</option>
-                <option value="left">Left</option><option value="right">Right</option>
+                <option value="top">{$t("rice.top")}</option><option value="bottom">{$t("rice.bottom")}</option>
+                <option value="left">{$t("rice.left")}</option><option value="right">{$t("rice.right")}</option>
               </select>
             </label>
-            <label>Form
+            <label>{$t("rice.form")}
               <select bind:value={draft.shell.bar.form} onchange={touch}>
-                <option value="strip">Strip</option><option value="floating">Floating</option>
-                <option value="pills">Pills</option><option value="framed">Framed</option>
+                <option value="strip">{$t("rice.strip")}</option><option value="floating">{$t("rice.floating")}</option>
+                <option value="pills">{$t("rice.pills")}</option><option value="framed">{$t("rice.framed")}</option>
               </select>
             </label>
-            <label>Thickness {safeNumber(draft.shell.bar.thickness, 0, 256, 32)}px
+            <label>{$t("rice.thickness")} {safeNumber(draft.shell.bar.thickness, 0, 256, 32)}px
               <input type="range" min="16" max="80" step="1" bind:value={draft.shell.bar.thickness} onchange={touch} />
             </label>
-            <label>Widget spacing {safeNumber(draft.shell.bar.widgetSpacing, 0, 128, 0)}px
+            <label>{$t("rice.widgetSpacing")} {safeNumber(draft.shell.bar.widgetSpacing, 0, 128, 0)}px
               <input type="range" min="0" max="32" step="1" bind:value={draft.shell.bar.widgetSpacing} onchange={touch} />
             </label>
-            <label>Margin ends {draft.shell.bar.marginEnds}px
+            <label>{$t("rice.marginEnds")} {draft.shell.bar.marginEnds}px
               <input type="range" min="0" max="600" step="4" bind:value={draft.shell.bar.marginEnds} onchange={touch} />
             </label>
-            <label>Margin edge {safeNumber(draft.shell.bar.marginEdge, 0, 256, 0)}px
+            <label>{$t("rice.marginEdge")} {safeNumber(draft.shell.bar.marginEdge, 0, 256, 0)}px
               <input type="range" min="0" max="64" step="1" bind:value={draft.shell.bar.marginEdge} onchange={touch} />
             </label>
-            <label>Radius {safeNumber(draft.shell.bar.radius, 0, 128, 0)}px
+            <label>{$t("rice.radius")} {safeNumber(draft.shell.bar.radius, 0, 128, 0)}px
               <input type="range" min="0" max="40" step="1" bind:value={draft.shell.bar.radius} onchange={touch} />
             </label>
-            <label>Opacity {safeNumber(draft.shell.bar.backgroundOpacity, 0, 1, 1)}
+            <label>{$t("rice.opacity")} {safeNumber(draft.shell.bar.backgroundOpacity, 0, 1, 1)}
               <input type="range" min="0" max="1" step="0.02" bind:value={draft.shell.bar.backgroundOpacity} onchange={touch} />
             </label>
-            <label class="check"><input type="checkbox" bind:checked={draft.shell.bar.enabled} onchange={touch} /> Bar enabled</label>
-            <label class="check"><input type="checkbox" bind:checked={draft.shell.bar.capsule} onchange={touch} /> Capsules</label>
+            <label class="check"><input type="checkbox" bind:checked={draft.shell.bar.enabled} onchange={touch} /> {$t("rice.barEnabled")}</label>
+            <label class="check"><input type="checkbox" bind:checked={draft.shell.bar.capsule} onchange={touch} /> {$t("rice.capsules")}</label>
           </div>
 
           {#each ["start", "center", "end"] as lane (lane)}
-            <h3 class="lane-title">{lane}</h3>
+            <h3 class="lane-title">{$t(`rice.lane.${lane}`)}</h3>
             <ul
               class="lane-list"
               ondragover={(e) => e.preventDefault()}
@@ -675,24 +675,24 @@
                   <span class="grip" aria-hidden="true">⠿</span>
                   <strong>{item.label}</strong>
                   <code>{item.kind}</code>
-                  <label class="check"><input type="checkbox" bind:checked={item.enabled} onchange={touch} /> on</label>
-                  <button onclick={() => moveItem(lane as Lane, item.id, lane === "start" ? "center" : "start", null)} title="Move lane">⇄</button>
-                  <button onclick={() => removeBarItem(lane as Lane, item.id)} title="Remove">✕</button>
+                  <label class="check"><input type="checkbox" bind:checked={item.enabled} onchange={touch} /> {$t("common.onLower")}</label>
+                  <button onclick={() => moveItem(lane as Lane, item.id, lane === "start" ? "center" : "start", null)} title={$t("rice.moveLane")}>⇄</button>
+                  <button onclick={() => removeBarItem(lane as Lane, item.id)} title={$t("common.remove")}>✕</button>
                 </li>
               {/each}
               {#if draft.shell.bar[lane as Lane].length === 0}
-                <li class="muted">Drop widgets here</li>
+                <li class="muted">{$t("rice.dropWidgets")}</li>
               {/if}
             </ul>
           {/each}
           <div class="row">
-            <select bind:value={addBarKind} aria-label="Bar widget kind">
-              {#each BAR_CATALOG as [kind, label]}<option value={kind}>{label}</option>{/each}
+            <select bind:value={addBarKind} aria-label={$t("rice.barWidgetKind")}>
+              {#each BAR_CATALOG as [kind]}<option value={kind}>{$t(`rice.bar.${kind}`)}</option>{/each}
             </select>
-            <button onclick={addBarItem}>Add to end lane</button>
+            <button onclick={addBarItem}>{$t("rice.addToEndLane")}</button>
           </div>
         {:else if chapter === "desktop" || chapter === "lock"}
-          <p class="muted small">Drag widgets on the plate, or anchor them precisely.</p>
+          <p class="muted small">{$t("rice.dragWidgets")}</p>
           {#each widgetList() as widget (widget.id)}
             <div
               class="widget-card {highlight === widget.id ? 'highlight' : ''}"
@@ -703,10 +703,10 @@
             >
               <div class="row spread">
                 <strong>{widget.label}</strong><code>{widget.kind}</code>
-                <label class="check"><input type="checkbox" bind:checked={widget.enabled} onchange={touch} /> on</label>
-                <button onclick={() => removeWidget(widget.id)}>Remove</button>
+                <label class="check"><input type="checkbox" bind:checked={widget.enabled} onchange={touch} /> {$t("common.onLower")}</label>
+                <button onclick={() => removeWidget(widget.id)}>{$t("common.remove")}</button>
               </div>
-              <div class="anchor-grid" aria-label="Anchor for {widget.label}">
+              <div class="anchor-grid" aria-label={$t("rice.anchorFor", { label: widget.label })}>
                 {#each ANCHORS as anchor}
                   <button
                     class={widget.anchor === anchor ? "active" : ""}
@@ -722,128 +722,126 @@
                 <label>Y {widget.cy}
                   <input type="range" min="0" max={draft.plateHeight} step="4" bind:value={widget.cy} onchange={touch} />
                 </label>
-                <label>Rotation {safeNumber(widget.rotationDegrees, -360, 360, 0)}°
+                <label>{$t("display.rotation")} {safeNumber(widget.rotationDegrees, -360, 360, 0)}°
                   <input type="range" min="-45" max="45" step="1" bind:value={widget.rotationDegrees} onchange={touch} />
                 </label>
               </div>
             </div>
           {/each}
           <div class="row">
-            <select bind:value={addWidgetKind} aria-label="Desktop widget kind">
-              {#each DESKTOP_CATALOG as [kind, label]}<option value={kind}>{label}</option>{/each}
+            <select bind:value={addWidgetKind} aria-label={$t("rice.desktopWidgetKind")}>
+              {#each DESKTOP_CATALOG as [kind]}<option value={kind}>{["clock", "volume"].includes(kind) ? $t(`rice.bar.${kind}`) : $t(`rice.desktop.${kind}`)}</option>{/each}
             </select>
-            <button onclick={addWidget}>Add widget</button>
+            <button onclick={addWidget}>{$t("rice.addWidget")}</button>
           </div>
         {:else if chapter === "compositor"}
           <p class="muted small">
-            Keybinds, window rules and layout for
-            <strong>{draft.compositor.target}</strong>
-            {#if compositorInfo}(verified {compositorInfo.testedNiriVersion}){/if}.
-            Your binds (origin “user”) survive theme and shell changes.
-            Shell commands are not representable — launch binds carry a
-            declared application name only.
+            {$t("rice.compositorIntro", {
+              target: draft.compositor.target,
+              version: compositorInfo?.testedNiriVersion ?? "",
+            })}
           </p>
           <div class="grid-2">
-            <label>Gaps {draft.compositor.gaps}px
+            <label>{$t("rice.gaps")} {draft.compositor.gaps}px
               <input type="range" min="0" max="48" step="1" bind:value={draft.compositor.gaps} onchange={touch} />
             </label>
-            <label>Border {safeNumber(draft.compositor.borderWidth, 0, 32, 1)}px
+            <label>{$t("rice.border")} {safeNumber(draft.compositor.borderWidth, 0, 32, 1)}px
               <input type="range" min="0" max="8" step="1" bind:value={draft.compositor.borderWidth} onchange={touch} />
             </label>
-            <label>Focus ring {safeNumber(draft.compositor.focusRingWidth, 0, 32, 1)}px
+            <label>{$t("rice.focusRing")} {safeNumber(draft.compositor.focusRingWidth, 0, 32, 1)}px
               <input type="range" min="0" max="12" step="1" bind:value={draft.compositor.focusRingWidth} onchange={touch} />
             </label>
-            <label>Corner radius {safeNumber(draft.compositor.cornerRadius, 0, 128, 0)}px
+            <label>{$t("rice.cornerRadius")} {safeNumber(draft.compositor.cornerRadius, 0, 128, 0)}px
               <input type="range" min="0" max="40" step="1" bind:value={draft.compositor.cornerRadius} onchange={touch} />
             </label>
-            <label>Center focused column
+            <label>{$t("rice.centerFocused")}
               <select bind:value={draft.compositor.centerFocusedColumn} onchange={touch}>
-                <option value="never">Never</option>
-                <option value="always">Always</option>
-                <option value="on-overflow">On overflow</option>
+                <option value="never">{$t("rice.never")}</option>
+                <option value="always">{$t("rice.always")}</option>
+                <option value="on-overflow">{$t("rice.onOverflow")}</option>
               </select>
             </label>
-            <label>Default column width {Math.round((draft.compositor.defaultColumnProportion ?? 0.5) * 100)}%
+            <label>{$t("rice.defaultColumnWidth")} {Math.round((draft.compositor.defaultColumnProportion ?? 0.5) * 100)}%
               <input type="range" min="0.1" max="1" step="0.05" bind:value={draft.compositor.defaultColumnProportion} onchange={touch} />
             </label>
-            <label class="check"><input type="checkbox" bind:checked={draft.compositor.blur} onchange={touch} /> Blur intent (not generated for niri — unknown)</label>
+            <label class="check"><input type="checkbox" bind:checked={draft.compositor.blur} onchange={touch} /> {$t("rice.blurIntent")}</label>
           </div>
 
-          <h3 class="lane-title">Keybinds</h3>
+          <h3 class="lane-title">{$t("shell.keybinds")}</h3>
           {#if conflictIds.size}
-            <p class="error" role="alert">Keybind conflict: duplicate enabled chords are highlighted.</p>
+            <p class="error" role="alert">{$t("rice.keybindConflict")}</p>
           {/if}
-          <div class="bind-table" role="table" aria-label="Keybinds">
+          <div class="bind-table" role="table" aria-label={$t("shell.keybinds")}>
             {#each draft.compositor.keybinds as bind (bind.id)}
               <div class="bind-row {conflictIds.has(bind.id) ? 'conflict' : ''}" role="row">
-                <input class="chord" bind:value={bind.chord} onchange={() => markUserBind(bind)} aria-label="Chord" />
-                <select bind:value={bind.action} onchange={() => markUserBind(bind)} aria-label="Action">
+                <input class="chord" bind:value={bind.chord} onchange={() => markUserBind(bind)} aria-label={$t("rice.chord")} />
+                <select bind:value={bind.action} onchange={() => markUserBind(bind)} aria-label={$t("rice.action")}>
                   {#each compositorInfo?.actions ?? [{ id: bind.action, label: bind.action, argument: "none" }] as action (action.id)}
                     <option value={action.id}>{action.label}</option>
                   {/each}
                 </select>
                 {#if actionArgumentKind(bind.action) === "app"}
-                  <input bind:value={bind.app} onchange={() => markUserBind(bind)} placeholder="app name" aria-label="Application name" />
+                  <input bind:value={bind.app} onchange={() => markUserBind(bind)} placeholder={$t("rice.appNamePlaceholder")} aria-label={$t("rice.applicationName")} />
                 {:else if actionArgumentKind(bind.action) !== "none"}
-                  <input bind:value={bind.argument} onchange={() => markUserBind(bind)} placeholder="argument" aria-label="Argument" />
+                  <input bind:value={bind.argument} onchange={() => markUserBind(bind)} placeholder={$t("rice.argumentPlaceholder")} aria-label={$t("rice.argument")} />
                 {/if}
                 <span class="chip">{bind.origin}</span>
-                <label class="check"><input type="checkbox" bind:checked={bind.enabled} onchange={touch} /> on</label>
-                <button onclick={() => removeKeybind(bind.id)} title="Remove bind">✕</button>
+                <label class="check"><input type="checkbox" bind:checked={bind.enabled} onchange={touch} /> {$t("common.onLower")}</label>
+                <button onclick={() => removeKeybind(bind.id)} title={$t("rice.removeBind")}>✕</button>
               </div>
             {/each}
           </div>
           <div class="row">
-            <input bind:value={newChord} aria-label="New chord" placeholder="Mod+Return" />
-            <select bind:value={newAction} aria-label="New bind action">
+            <input bind:value={newChord} aria-label={$t("rice.newChord")} placeholder="Mod+Return" />
+            <select bind:value={newAction} aria-label={$t("rice.newBindAction")}>
               {#each compositorInfo?.actions ?? [] as action (action.id)}
                 <option value={action.id}>{action.label}</option>
               {/each}
             </select>
-            <button onclick={addKeybind}>Add keybind</button>
+            <button onclick={addKeybind}>{$t("rice.addKeybind")}</button>
           </div>
 
-          <h3 class="lane-title">Window rules</h3>
+          <h3 class="lane-title">{$t("rice.windowRules")}</h3>
           {#each draft.compositor.windowRules as rule (rule.id)}
             <div class="widget-card" role="group" aria-label={rule.label}>
               <div class="row spread">
-                <input bind:value={rule.label} onchange={touch} aria-label="Rule label" />
-                <label class="check"><input type="checkbox" bind:checked={rule.enabled} onchange={touch} /> on</label>
-                <button onclick={() => removeWindowRule(rule.id)}>Remove</button>
+                <input bind:value={rule.label} onchange={touch} aria-label={$t("rice.ruleLabel")} />
+                <label class="check"><input type="checkbox" bind:checked={rule.enabled} onchange={touch} /> {$t("common.onLower")}</label>
+                <button onclick={() => removeWindowRule(rule.id)}>{$t("common.remove")}</button>
               </div>
               <div class="grid-2">
-                <label>Match app-id (regex)
+                <label>{$t("rice.matchAppId")}
                   <input bind:value={rule.matchAppId} onchange={touch} placeholder="firefox$" />
                 </label>
-                <label>Match title (regex)
+                <label>{$t("rice.matchTitle")}
                   <input bind:value={rule.matchTitle} onchange={touch} placeholder="^Picture-in-Picture$" />
                 </label>
-                <label>Open on workspace
+                <label>{$t("rice.openOnWorkspace")}
                   <input bind:value={rule.openOnWorkspace} onchange={touch} placeholder="chat" />
                 </label>
-                <label>Opacity {rule.opacity ?? "—"}
+                <label>{$t("rice.opacity")} {rule.opacity ?? "—"}
                   <input type="range" min="0" max="1" step="0.05" value={rule.opacity ?? 1}
                     oninput={(e) => { rule.opacity = Number((e.target as HTMLInputElement).value); }}
                     onchange={touch} />
                 </label>
                 <label class="check"><input type="checkbox" checked={rule.openFloating ?? false}
-                  onchange={(e) => { rule.openFloating = (e.target as HTMLInputElement).checked; touch(); }} /> Open floating</label>
+                  onchange={(e) => { rule.openFloating = (e.target as HTMLInputElement).checked; touch(); }} /> {$t("rice.openFloating")}</label>
                 <label class="check"><input type="checkbox" checked={rule.openMaximized ?? false}
-                  onchange={(e) => { rule.openMaximized = (e.target as HTMLInputElement).checked; touch(); }} /> Open maximized</label>
+                  onchange={(e) => { rule.openMaximized = (e.target as HTMLInputElement).checked; touch(); }} /> {$t("rice.openMaximized")}</label>
                 <label class="check"><input type="checkbox" checked={rule.openFullscreen ?? false}
-                  onchange={(e) => { rule.openFullscreen = (e.target as HTMLInputElement).checked; touch(); }} /> Open fullscreen</label>
+                  onchange={(e) => { rule.openFullscreen = (e.target as HTMLInputElement).checked; touch(); }} /> {$t("rice.openFullscreen")}</label>
                 <label class="check"><input type="checkbox" checked={rule.clipToGeometry ?? false}
-                  onchange={(e) => { rule.clipToGeometry = (e.target as HTMLInputElement).checked; touch(); }} /> Clip to geometry</label>
+                  onchange={(e) => { rule.clipToGeometry = (e.target as HTMLInputElement).checked; touch(); }} /> {$t("rice.clipToGeometry")}</label>
               </div>
             </div>
           {/each}
-          <div class="row"><button onclick={addWindowRule}>Add window rule</button></div>
+          <div class="row"><button onclick={addWindowRule}>{$t("rice.addWindowRule")}</button></div>
 
           {#if compositorInfo}
-            <h3 class="lane-title">Capability matrix</h3>
-            <div class="cap-table" role="table" aria-label="Compositor capability matrix">
+            <h3 class="lane-title">{$t("rice.capabilityMatrix")}</h3>
+            <div class="cap-table" role="table" aria-label={$t("rice.capabilityMatrixLabel")}>
               <div class="cap-row cap-head" role="row">
-                <span>Feature</span><span>niri {compositorInfo.testedNiriVersion}</span><span>Hyprland</span><span>Other</span>
+                <span>{$t("rice.feature")}</span><span>niri {compositorInfo.testedNiriVersion}</span><span>Hyprland</span><span>{$t("rice.other")}</span>
               </div>
               {#each compositorInfo.capabilities as cap (cap.feature)}
                 <div class="cap-row" role="row" title={cap.note}>
@@ -855,17 +853,14 @@
               {/each}
             </div>
             <p class="muted small">
-              Hyprland stays unknown: it is not installed on the tested
-              machine and its conf-vs-Lua config transition is unverified
-              there, so Studio generates no Hyprland file.
+              {$t("rice.hyprlandUnknown")}
             </p>
             <p class="muted small">
-              Install (manual, once): export target “niri”, copy
-              <code>{compositorInfo.kdlPath}</code> to
-              <code>~/.config/niri/scarlix-rice.kdl</code> and add one line
-              at the end of <code>~/.config/niri/config.kdl</code>:
-              <code>{compositorInfo.includeLine}</code>
-              Studio never edits your own config.
+              {$t("rice.installManual", {
+                from: compositorInfo.kdlPath,
+                line: compositorInfo.includeLine,
+              })}
+              {$t("rice.neverEditsConfig")}
             </p>
           {/if}
         {:else if chapter === "theme"}
@@ -875,28 +870,26 @@
             {/each}
           </div>
           <div class="grid-2">
-            <label>Variant
+            <label>{$t("catalog.variant")}
               <select bind:value={draft.theme.variant} onchange={touch}>
-                <option value="both">Dark + light</option>
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
+                <option value="both">{$t("preset.darkPlusLight")}</option>
+                <option value="dark">{$t("palette.dark")}</option>
+                <option value="light">{$t("palette.light")}</option>
               </select>
             </label>
-            <label>Palette name
+            <label>{$t("rice.paletteName")}
               <input bind:value={draft.theme.paletteName} onchange={touch} />
             </label>
           </div>
           <button onclick={syncThemeTokens} disabled={!tokens}>
-            Sync tokens from current project theme
+            {$t("rice.syncTokens")}
           </button>
           <p class="muted small">
-            One source of truth: the rice theme tokens render the palette and
-            every adapter output. Edit colors in Theme Studio, then sync here.
+            {$t("rice.oneSourceTruth")}
           </p>
         {:else if chapter === "targets"}
           <p class="muted small">
-            One rice, many shells. Pick an export target — partial and
-            unknown targets say so plainly instead of guessing.
+            {$t("rice.oneRiceManyShells")}
           </p>
           <ul class="target-list">
             {#each targetsInfo as info (info.id)}
@@ -909,18 +902,16 @@
               </li>
             {/each}
           </ul>
-          <h3>Import existing rice / dotfiles</h3>
+          <h3>{$t("rice.importExisting")}</h3>
           <p class="muted small">
-            Read-only rebuild from declarative configs (Waybar, Caelestia,
-            niri, Studio rice). Programmable shells (Quickshell QML) and
-            unverified schemas (DMS) are reported unknown — never executed.
+            {$t("rice.importIntro")}
           </p>
           <div class="row">
-            <label class="grow">Dotfiles directory
+            <label class="grow">{$t("import.dotfilesDirectory")}
               <input bind:value={importDir} disabled={!inDesktopShell || busy} />
             </label>
             <button onclick={importDotfiles} disabled={!inDesktopShell || busy || !tokens}>
-              Import as draft
+              {$t("rice.importAsDraft")}
             </button>
           </div>
           {#if importReport}
@@ -944,36 +935,34 @@
               base = clone(rice);
               draft = clone(rice);
               plan = null;
-              notice = `Trying preset “${rice.name}” as a draft. Desktop unchanged.`;
+              notice = $t("rice.tryingPreset", { name: rice.name });
               void refreshChecks();
             }}
           />
         {:else}
           <div class="grid-2">
-            <label>Terminal (name only)
+            <label>{$t("rice.terminalNameOnly")}
               <input bind:value={draft.apps.terminal} onchange={touch} placeholder="alacritty" />
             </label>
-            <label>Launcher (name only)
+            <label>{$t("rice.launcherNameOnly")}
               <input bind:value={draft.apps.launcher} onchange={touch} placeholder="fuzzel" />
             </label>
-            <label>Font family
+            <label>{$t("rice.fontFamily")}
               <input bind:value={draft.apps.fontFamily} onchange={touch} placeholder="Inter" />
             </label>
           </div>
           <p class="muted small">
-            Application names only — never command lines. Compositor
-            settings live in the Compositor chapter; export target
-            “niri” renders them as a verified KDL include file.
+            {$t("rice.appNamesOnly")}
           </p>
         {/if}
 
         <div class="export-box">
-          <h3>Export draft</h3>
+          <h3>{$t("rice.exportDraft")}</h3>
           <div class="row">
-            <label class="grow">Destination
+            <label class="grow">{$t("rice.destination")}
               <input bind:value={destDir} />
             </label>
-            <label>Target
+            <label>{$t("common.target")}
               <select value={target} onchange={(e) => chooseTarget((e.target as HTMLSelectElement).value)}>
                 {#if targetsInfo.length}
                   {#each targetsInfo as info (info.id)}
@@ -982,19 +971,19 @@
                 {:else}
                   <option value="noctalia">Noctalia 5.8.0 (shell)</option>
                   <option value="niri">niri 26.04 (compositor)</option>
-                  <option value="universal">Universal rice</option>
+                  <option value="universal">{$t("rice.universalRice")}</option>
                 {/if}
               </select>
             </label>
           </div>
           <div class="row">
-            <button onclick={revertDraft} disabled={!dirty || busy}>Revert draft</button>
+            <button onclick={revertDraft} disabled={!dirty || busy}>{$t("rice.revertDraft")}</button>
             <button onclick={planExport} disabled={busy || validation?.valid === false}>
-              Plan export
+              {$t("common.planExport")}
             </button>
             {#if plan}
               <button class="primary apply" onclick={applyExport} disabled={busy || (needsApproval && !approveOverwrite)}>
-                Apply
+                {$t("common.apply")}
               </button>
             {/if}
           </div>
@@ -1010,17 +999,20 @@
             {#if needsApproval}
               <label class="check">
                 <input type="checkbox" bind:checked={approveOverwrite} />
-                Replace existing files (backup + undo stay available)
+                {$t("preset.replaceFiles")}
               </label>
             {/if}
             <details>
-              <summary>Generated config preview</summary>
-              <pre>{plan.files.find((f) => /\.(toml|kdl|jsonc|css|qml)$/.test(f.relativePath) || f.relativePath.endsWith("shell.json"))?.content ?? "Universal export: rice/rice.json + theme/tokens.json"}</pre>
+              <summary>{$t("rice.generatedPreview")}</summary>
+              <pre>{plan.files.find((f) => /\.(toml|kdl|jsonc|css|qml)$/.test(f.relativePath) || f.relativePath.endsWith("shell.json"))?.content ?? $t("rice.universalExportNote")}</pre>
             </details>
           {/if}
           {#if applyReport}
             <p class="notice">
-              Wrote {applyReport.written.length} file(s) to {applyReport.destDir}.
+              {$t("rice.wroteFiles", {
+                count: applyReport.written.length,
+                path: applyReport.destDir,
+              })}
             </p>
             <ApplyTransaction
               destDir={applyReport.destDir}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { untrack } from "svelte";
   import { importApply, importPlan, importScan } from "./api";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
@@ -91,7 +92,7 @@
     error = "";
     try {
       const applied = await importApply(plan, approveOverwrite);
-      notice = `Imported into the project: ${applied.written.join(", ")}. Live configuration was not touched.`;
+      notice = $t("import.importedNotice", { files: applied.written.join(", ") });
       plan = null;
     } catch (e) {
       error = errorMessage(e);
@@ -102,38 +103,35 @@
 </script>
 
 <section aria-labelledby="import-heading">
-  <h2 id="import-heading">Import Dotfiles</h2>
+  <h2 id="import-heading">{$t("import.title")}</h2>
   <p class="muted">
-    Stow, dotdrop, presets.json, Nix modules and Chezmoi. Scanning only reads:
-    scripts are excluded, the license is audited, machine-specific values are
-    highlighted, and import lands in a project — never in live configuration.
+    {$t("import.intro")}
   </p>
 
   {#if !inDesktopShell}
-    <p class="muted">Open in the desktop shell to import dotfiles.</p>
+    <p class="muted">{$t("import.openInShell")}</p>
   {:else}
     <div class="row">
       <input
-        placeholder="Dotfiles directory, e.g. ~/dotfiles"
+        placeholder={$t("import.dotfilesDirPlaceholder")}
         bind:value={sourcePath}
-        aria-label="Dotfiles directory"
+        aria-label={$t("import.dotfilesDirectory")}
       />
       <button type="button" disabled={busy || !sourcePath.trim()} onclick={scan}>
-        Scan (read-only)
+        {$t("import.scanReadOnly")}
       </button>
     </div>
 
     {#if report}
       <h3>
-        Format: {report.format}
-        <span class="muted">({report.fileCount} files)</span>
+        {$t("import.formatLine", { format: report.format, count: report.fileCount })}
       </h3>
       <ul>
         {#each report.formatEvidence as evidence}<li>{evidence}</li>{/each}
       </ul>
 
       <p>
-        <strong>License:</strong>
+        <strong>{$t("import.licenseLabel")}</strong>
         {report.license.spdx ?? report.license.status}
         {#if report.license.file}({report.license.file}){/if}
         — {report.license.note}
@@ -141,11 +139,11 @@
 
       {#if report.extractedRoles.length}
         <p>
-          Extracted color roles: {report.extractedRoles.join(", ")}
-          <span class="muted">(the rest comes from the fallback theme)</span>
+          {$t("import.extractedRoles", { roles: report.extractedRoles.join(", ") })}
+          <span class="muted">{$t("import.restFallback")}</span>
         </p>
         {#if report.tokens}
-          <div class="swatches" aria-label="Extracted colors">
+          <div class="swatches" aria-label={$t("import.extractedColors")}>
             {#each report.extractedRoles as role}
               <span
                 class="swatch"
@@ -155,13 +153,13 @@
             {/each}
           </div>
           <button type="button" onclick={() => report?.tokens && onUseTokens(report.tokens)}>
-            Use as theme draft
+            {$t("import.useAsDraft")}
           </button>
         {/if}
       {/if}
 
       {#if report.highlights.length}
-        <h4>Machine-specific values</h4>
+        <h4>{$t("import.machineValues")}</h4>
         <ul class="highlights">
           {#each report.highlights.slice(0, 20) as highlight}
             <li>
@@ -171,14 +169,13 @@
           {/each}
         </ul>
         {#if report.highlights.length > 20}
-          <p class="muted">…and {report.highlights.length - 20} more.</p>
+          <p class="muted">{$t("import.andMore", { count: report.highlights.length - 20 })}</p>
         {/if}
       {/if}
 
       {#if report.excludedFiles.length}
         <p>
-          Excluded (scripts / not appearance-only, never run):
-          {report.excludedFiles.join(", ")}
+          {$t("import.excluded", { files: report.excludedFiles.join(", ") })}
         </p>
       {/if}
       {#each report.warnings as warning}
@@ -187,33 +184,35 @@
 
       <div class="row">
         <input
-          placeholder="Project directory to import into"
+          placeholder={$t("import.projectDirPlaceholder")}
           bind:value={destPath}
-          aria-label="Project directory"
+          aria-label={$t("project.directory")}
         />
         <button
           type="button"
           disabled={busy || !destPath.trim() || !report.tokens}
           onclick={makePlan}
         >
-          Plan import into project
+          {$t("import.planIntoProject")}
         </button>
       </div>
 
       {#if plan}
         <p>
-          Plan: {plan.files
-            .map((f) => `${f.relativePath} (${f.action})`)
-            .join(", ")}
+          {$t("import.planLine", {
+            files: plan.files
+              .map((f) => `${f.relativePath} (${f.action})`)
+              .join(", "),
+          })}
         </p>
         {#if plan.files.some((f) => f.action === "replace")}
           <label>
             <input type="checkbox" bind:checked={approveOverwrite} />
-            I approve replacing existing files (backed up, undo available)
+            {$t("import.approveReplace")}
           </label>
         {/if}
         <button type="button" disabled={busy} onclick={apply}>
-          Apply import
+          {$t("import.apply")}
         </button>
       {/if}
     {/if}

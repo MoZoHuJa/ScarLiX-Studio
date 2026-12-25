@@ -6,6 +6,27 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### GUI localization EN/SK (2026-12-25, point 11)
+
+- The whole Studio GUI is now localized in English and Slovak:
+  859 message keys covering navigation, every section/chapter
+  heading, buttons, form labels, statuses, notices and the
+  explanatory text of all sections, including Shell / Rice
+  Studio with its chapters and widget catalogs.
+- Language switcher (EN/SK) in the top bar; the choice persists
+  in localStorage and the first start follows the system
+  language (Slovak systems start in Slovak). Switching
+  re-renders immediately, no restart.
+- `src/lib/i18n.js` (+ `.d.ts`) implements catalogs, fallback to
+  English, `{name}` interpolation, system-language detection and
+  persistence as a Svelte-contract store, unit-tested in
+  `tests/i18n.test.mjs` (key completeness SK vs EN, placeholder
+  parity, fallback, detection, persistence).
+- Backend error codes/messages and backend-sent data (adapter
+  manifests, token metadata, findings, warnings, status/action
+  codes) deliberately stay as sent; see `docs/i18n.md` for the
+  exact boundary.
+
 ### Technical debt (2026-12-25, point 10)
 
 - All 115 Tauri commands are now async wrappers running their

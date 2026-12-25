@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -207,11 +208,11 @@
     try {
       const report = await themeApplyFormatExport(formatPlan, formatApprove);
       formatNotice =
-        `Exported to ${report.destDir}: ` +
+        $t("common.exportedToPrefix", { path: report.destDir }) +
         (report.written.length
-          ? `wrote ${report.written.join(", ")}`
-          : "nothing to write") +
-        (report.transactionId ? `; transaction ${report.transactionId}` : "") +
+          ? $t("common.wroteFiles", { files: report.written.join(", ") })
+          : $t("common.nothingToWrite")) +
+        (report.transactionId ? $t("common.transactionSuffix", { id: report.transactionId }) : "") +
         ".";
       lastFormatApply = report;
       formatPlan = null;
@@ -255,29 +256,22 @@
 </script>
 
 <section aria-labelledby="palette-studio-heading">
-  <h2 id="palette-studio-heading">Palette &amp; Variants</h2>
+  <h2 id="palette-studio-heading">{$t("nav.paletteVariants")}</h2>
   <p>
-    Generate a palette from a wallpaper, an offline palette or dominant
-    colors, switch the whole token set between dark and light, and
-    export declarative formats. Applying here only replaces the draft —
-    saving and exporting still go through the reviewed plan/apply
-    pipeline, and Studio restyles itself from the draft immediately.
+    {$t("palette.intro")}
   </p>
   {#if catalogError}
     <p class="status-error" role="alert">Palette catalog unavailable: {catalogError}</p>
   {/if}
 
-  <h3>Dark / light</h3>
+  <h3>{$t("palette.darkLight")}</h3>
   <p>
-    One switch specialises every color atomically; typography, shape,
-    spacing and effects stay untouched. The variant you are on is kept
-    verbatim — the other side of the split is derived from its accent
-    hues.
+    {$t("palette.variantIntro")}
   </p>
   {#if variantError}
     <p class="status-error" role="alert">{variantError}</p>
   {/if}
-  <div class="segmented segmented-large" role="group" aria-label="Theme variant">
+  <div class="segmented segmented-large" role="group" aria-label={$t("palette.themeVariant")}>
     <button
       type="button"
       class={{ active: currentVariant === "dark" }}
@@ -285,7 +279,7 @@
       disabled={!inDesktopShell || variantBusy}
       onclick={() => void switchVariant("dark")}
     >
-      Dark
+      {$t("palette.dark")}
     </button>
     <button
       type="button"
@@ -294,29 +288,29 @@
       disabled={!inDesktopShell || variantBusy}
       onclick={() => void switchVariant("light")}
     >
-      Light
+      {$t("palette.light")}
     </button>
   </div>
   {#if pair}
     <div class="split-preview palette-split">
       <figure class="split-side">
         <figcaption>
-          Dark{pair.sourceVariant === "dark" ? " — yours" : " — derived"}
+          Dark{pair.sourceVariant === "dark" ? $t("palette.yoursSuffix") : $t("palette.derivedSuffix")}
         </figcaption>
-        <ThemePreview tokens={pair.dark} label="Dark variant" />
+        <ThemePreview tokens={pair.dark} label={$t("palette.darkVariant")} />
       </figure>
       <figure class="split-side">
         <figcaption>
-          Light{pair.sourceVariant === "light" ? " — yours" : " — derived"}
+          Light{pair.sourceVariant === "light" ? $t("palette.yoursSuffix") : $t("palette.derivedSuffix")}
         </figcaption>
-        <ThemePreview tokens={pair.light} label="Light variant" />
+        <ThemePreview tokens={pair.light} label={$t("palette.lightVariant")} />
       </figure>
     </div>
   {/if}
 
-  <h3>Generate from…</h3>
+  <h3>{$t("palette.generateFrom")}</h3>
   {#if catalog}
-    <div class="mode-grid" role="radiogroup" aria-label="Palette generation mode">
+    <div class="mode-grid" role="radiogroup" aria-label={$t("palette.generationMode")}>
       {#each catalog.modes as item (item.id)}
         <button
           type="button"
@@ -333,14 +327,14 @@
     </div>
   {/if}
 
-  <div class="segmented" role="group" aria-label="Palette source">
+  <div class="segmented" role="group" aria-label={$t("palette.source")}>
     <button
       type="button"
       class={{ active: source === "wallpaper" }}
       aria-pressed={source === "wallpaper"}
       onclick={() => (source = "wallpaper")}
     >
-      Wallpaper
+      {$t("palette.wallpaper")}
     </button>
     <button
       type="button"
@@ -348,7 +342,7 @@
       aria-pressed={source === "offline"}
       onclick={() => (source = "offline")}
     >
-      Offline palettes
+      {$t("palette.offlinePalettes")}
     </button>
     <button
       type="button"
@@ -356,7 +350,7 @@
       aria-pressed={source === "seeds"}
       onclick={() => (source = "seeds")}
     >
-      Dominant colors
+      {$t("palette.dominantColors")}
     </button>
   </div>
 
@@ -374,7 +368,7 @@
       }}
     >
       <label>
-        Wallpaper image path (read-only; never copied into the project)
+        {$t("palette.wallpaperPath")}
         <input
           bind:value={wallpaperPath}
           required
@@ -386,7 +380,7 @@
         <p class="muted">{catalog.imageLimits}</p>
       {/if}
       <button type="submit" disabled={generateBusy || !inDesktopShell}>
-        {generateBusy ? "Sampling…" : "Generate palette"}
+        {generateBusy ? $t("palette.sampling") : $t("palette.generate")}
       </button>
     </form>
   {:else if source === "offline"}
@@ -413,8 +407,7 @@
         {/each}
       </div>
       <p class="muted">
-        Built-in seed colors, invented for Studio — no downloads, no
-        external assets, works fully offline.
+        {$t("palette.seedIntro")}
       </p>
     {/if}
   {:else}
@@ -440,13 +433,13 @@
                 value={/^#[0-9a-fA-F]{6}$/.test(seedInputs[index])
                   ? seedInputs[index]
                   : "#000000"}
-                aria-label="Seed color {index + 1} picker"
+                aria-label={$t("palette.seedPickerLabel", { index: index + 1 })}
                 oninput={(e) => (seedInputs[index] = e.currentTarget.value)}
               />
               <input
                 type="text"
                 bind:value={seedInputs[index]}
-                aria-label="Seed color {index + 1} hex value"
+                aria-label={$t("palette.seedHexLabel", { index: index + 1 })}
                 autocomplete="off"
                 spellcheck="false"
               />
@@ -455,11 +448,10 @@
         {/each}
       </div>
       <p class="muted">
-        The path for JPEG/WebP wallpapers Studio does not decode: enter
-        the image's dominant colors and generate from them.
+        {$t("palette.dominantIntro")}
       </p>
       <button type="submit" disabled={generateBusy || !inDesktopShell}>
-        {generateBusy ? "Generating…" : "Generate palette"}
+        {generateBusy ? $t("palette.generating") : $t("palette.generate")}
       </button>
     </form>
   {/if}
@@ -469,7 +461,7 @@
       {generated.modeLabel} palette
       <span class="muted">from {generated.source}</span>
     </h4>
-    <div class="seed-strip seed-strip-large" aria-label="Seed colors">
+    <div class="seed-strip seed-strip-large" aria-label={$t("palette.seedColors")}>
       {#each generated.seedColors as seed (seed.hex)}
         <span
           style="background: {safeColor(seed.hex)}; flex-grow: {safeNumber(seed.share, 0.04, 1, 0.04)}"
@@ -489,42 +481,38 @@
     {/each}
     <div class="split-preview palette-split">
       <figure class="split-side">
-        <figcaption>Before — current draft</figcaption>
-        <ThemePreview {tokens} label="Before" />
+        <figcaption>{$t("palette.beforeDraft")}</figcaption>
+        <ThemePreview {tokens} label={$t("common.before")} />
       </figure>
       <figure class="split-side">
-        <figcaption>After — {generated.modeLabel}</figcaption>
-        <ThemePreview tokens={generated.tokens} label="After" />
+        <figcaption>{$t("common.after")} — {generated.modeLabel}</figcaption>
+        <ThemePreview tokens={generated.tokens} label={$t("common.after")} />
       </figure>
     </div>
-    <ul class="contrast-list" aria-label="Contrast checks">
+    <ul class="contrast-list" aria-label={$t("palette.contrastChecks")}>
       {#each generated.contrast as check (check.pair)}
         <li>
           <code>{check.pair}</code> {check.ratio.toFixed(2)}:1
           <span class={check.passesAa ? "status-ok" : "muted"}>
-            {check.passesAa ? "AA" : "below AA (large/UI role)"}
+            {check.passesAa ? "AA" : $t("palette.belowAa")}
           </span>
         </li>
       {/each}
     </ul>
     <div class="capture-actions">
       <button type="button" class="btn-apply" onclick={useGenerated}>
-        Use this palette
+        {$t("palette.usePalette")}
       </button>
-      <button type="button" onclick={() => (generated = null)}>Discard</button>
+      <button type="button" onclick={() => (generated = null)}>{$t("common.discard")}</button>
     </div>
     <p class="muted">
-      Using it restyles Studio and every adapter export from the new
-      draft; nothing is written until you save the project or apply an
-      export plan.
+      {$t("palette.useIntro")}
     </p>
   {/if}
 
-  <h3>Export formats</h3>
+  <h3>{$t("palette.exportFormats")}</h3>
   <p>
-    Declarative interchange files rendered from all 29 tokens, written
-    only into a directory you choose through the transactional
-    pipeline.
+    {$t("palette.formatsIntro")}
   </p>
   {#if formats.length > 0}
     <ul class="format-list">
@@ -573,7 +561,7 @@
     }}
   >
     <label>
-      Export directory
+      {$t("common.exportDirectory")}
       <input
         bind:value={formatDest}
         required
@@ -582,15 +570,15 @@
       />
     </label>
     <button type="submit" disabled={formatBusy || !inDesktopShell}>
-      {formatBusy ? "Working…" : "Plan format export"}
+      {formatBusy ? $t("common.working") : $t("palette.planFormatExport")}
     </button>
   </form>
   {#if formatPlan}
-    <h4>Export plan for <code>{formatPlan.destDir}</code></h4>
+    <h4>{$t("common.exportPlanFor", { path: formatPlan.destDir })}</h4>
     {#each formatPlan.warnings ?? [] as warning (warning)}
       <p class="status-warning" role="note">{warning}</p>
     {/each}
-    <ul aria-label="Planned format export files">
+    <ul aria-label={$t("palette.plannedFormatFiles")}>
       {#each formatPlan.files as file (file.relativePath)}
         <li>
           <code>{file.relativePath}</code> — {file.action}
@@ -600,14 +588,13 @@
     </ul>
     {#if formatPlanStale}
       <p class="status-warning" role="alert">
-        Tokens or destination changed since planning — plan again before
-        applying.
+        {$t("palette.planStale")}
       </p>
     {/if}
     {#if formatNeedsApproval}
       <label class="approve">
         <input type="checkbox" bind:checked={formatApprove} />
-        I approve replacing the existing files listed above.
+        {$t("common.approveReplace")}
       </label>
     {/if}
     <button
@@ -618,18 +605,13 @@
         (formatNeedsApproval && !formatApprove)}
       onclick={() => void applyFormat()}
     >
-      {formatBusy ? "Applying…" : "Apply format export"}
+      {formatBusy ? $t("common.applying") : $t("palette.applyFormatExport")}
     </button>
   {/if}
 
-  <h3>Import theme</h3>
-  <p>
-    Paste a <code>presets.json</code>, <code>colors.json</code> or base16
-    scheme. Imports are appearance only — documents carrying commands
-    are refused — and missing tokens are filled from the current draft
-    and reported.
-  </p>
-  <div class="segmented" role="group" aria-label="Import format">
+  <h3>{$t("palette.importTheme")}</h3>
+  <p>{$t("palette.importIntro")}</p>
+  <div class="segmented" role="group" aria-label={$t("palette.importFormat")}>
     <button
       type="button"
       class={{ active: importKind === "presets" }}
@@ -665,7 +647,7 @@
     }}
   >
     <label>
-      {importKind === "base16" ? "Scheme YAML" : "Document JSON"}
+      {importKind === "base16" ? $t("palette.schemeYaml") : $t("palette.documentJson")}
       <textarea
         bind:value={importText}
         required
@@ -677,7 +659,7 @@
       ></textarea>
     </label>
     <button type="submit" disabled={importBusy || !inDesktopShell}>
-      {importBusy ? "Reading…" : "Read import"}
+      {importBusy ? $t("common.reading") : $t("palette.readImport")}
     </button>
   </form>
   {#each imported as theme, index (index)}
@@ -696,16 +678,16 @@
       {/each}
       <div class="split-preview palette-split">
         <figure class="split-side">
-          <figcaption>Current draft</figcaption>
-          <ThemePreview {tokens} label="Current draft" />
+          <figcaption>{$t("common.currentDraft")}</figcaption>
+          <ThemePreview {tokens} label={$t("common.currentDraft")} />
         </figure>
         <figure class="split-side">
-          <figcaption>{theme.name ?? "Imported"}</figcaption>
-          <ThemePreview tokens={theme.tokens} label="Imported theme" />
+          <figcaption>{theme.name ?? $t("palette.imported")}</figcaption>
+          <ThemePreview tokens={theme.tokens} label={$t("palette.importedTheme")} />
         </figure>
       </div>
       <button type="button" class="btn-apply" onclick={() => useImported(theme)}>
-        Use this theme
+        {$t("palette.useTheme")}
       </button>
     </article>
   {/each}

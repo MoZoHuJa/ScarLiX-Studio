@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { locale, setLocale, t } from "./lib/i18n";
   import { onMount } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./lib/cssSafe";
   import {
@@ -203,14 +204,14 @@
   function createProject() {
     void runProjectAction(async () => {
       const view = await projectCreate(newPath.trim(), newName.trim(), newId.trim());
-      adoptProject(view, `Project “${view.summary.name}” created at ${view.path}.`);
+      adoptProject(view, $t("project.created", { name: view.summary.name, path: view.path }));
     });
   }
 
   function openProject(path: string) {
     void runProjectAction(async () => {
       const view = await projectOpen(path.trim());
-      adoptProject(view, `Project “${view.summary.name}” opened.`);
+      adoptProject(view, $t("project.opened", { name: view.summary.name }));
     });
   }
 
@@ -228,7 +229,7 @@
         },
       };
       const saved = await projectSave(view.path, manifest, tokenDraft);
-      adoptProject(saved, "Project saved.");
+      adoptProject(saved, $t("project.saved"));
     });
   }
 
@@ -296,15 +297,14 @@
       <div>
         <h1>ScarLiX Studio</h1>
         <p class="subtitle">
-          Desktop customization platform — universal SUDP projects, native
-          output via adapters.
+          {$t("app.subtitle")}
         </p>
       </div>
     </div>
-    <div class="topbar-chips" aria-label="Session summary">
+    <div class="topbar-chips" aria-label={$t("app.sessionSummary")}>
       {#if environment.status === "ready"}
         <span class="chip">{environment.value.os} / {environment.value.arch}</span>
-        <span class="chip">{environment.value.sessionType ?? "session unknown"}</span>
+        <span class="chip">{environment.value.sessionType ?? $t("env.sessionUnknown")}</span>
         <span class="chip">v{environment.value.appVersion}</span>
       {/if}
       {#if current}
@@ -315,60 +315,68 @@
           type="button"
           class="chip chip-button"
           disabled={!inDesktopShell || variantBusy}
-          aria-label="Switch theme variant"
+          aria-label={$t("app.switchVariant")}
           onclick={() => void toggleVariant()}
         >
-          {draftVariant === "dark" ? "Dark → Light" : "Light → Dark"}
+          {draftVariant === "dark" ? $t("app.darkToLight") : $t("app.lightToDark")}
         </button>
       {/if}
-      {#if dirty}<span class="chip chip-warning">● unsaved</span>{/if}
+      <select
+        class="chip chip-button"
+        aria-label={$t("app.language")}
+        value={$locale}
+        onchange={(e) => setLocale(e.currentTarget.value)}
+      >
+        <option value="en">EN</option>
+        <option value="sk">SK</option>
+      </select>
+      {#if dirty}<span class="chip chip-warning">{$t("app.unsaved")}</span>{/if}
     </div>
   </header>
 
   <div class="layout">
-    <nav class="rail" aria-label="Studio sections">
-      <a href="#env-heading">Environment</a>
-      <a href="#project-heading">Project</a>
-      <a href="#theme-studio-heading">Theme Studio</a>
-      <a href="#palette-studio-heading">Palette &amp; Variants</a>
-      <a href="#adapter-heading">Adapters</a>
-      <a href="#capture-heading">Capture</a>
-      <a href="#catalog-heading">Catalog</a>
-      <a href="#rice-heading">Shell / Rice</a>
-      <a href="#studios-heading">Widget &amp; Plugin</a>
-      <a href="#palette-heading">Midnight</a>
+    <nav class="rail" aria-label={$t("app.sections")}>
+      <a href="#env-heading">{$t("nav.environment")}</a>
+      <a href="#project-heading">{$t("nav.project")}</a>
+      <a href="#theme-studio-heading">{$t("nav.themeStudio")}</a>
+      <a href="#palette-studio-heading">{$t("nav.paletteVariants")}</a>
+      <a href="#adapter-heading">{$t("nav.adapters")}</a>
+      <a href="#capture-heading">{$t("nav.capture")}</a>
+      <a href="#catalog-heading">{$t("nav.catalog")}</a>
+      <a href="#rice-heading">{$t("nav.shellRice")}</a>
+      <a href="#studios-heading">{$t("nav.widgetPlugin")}</a>
+      <a href="#palette-heading">{$t("nav.midnight")}</a>
     </nav>
     <main class="content">
 
   {#if !inDesktopShell}
     <p role="note">
-      Running outside the Tauri desktop shell: backend diagnostics are
-      unavailable in this preview.
+      {$t("app.outsideShell")}
     </p>
   {/if}
 
   <section aria-labelledby="env-heading">
-    <h2 id="env-heading">Environment</h2>
+    <h2 id="env-heading">{$t("nav.environment")}</h2>
     {#if environment.status === "loading"}
-      <p aria-live="polite">Loading environment diagnostics…</p>
+      <p aria-live="polite">{$t("env.loading")}</p>
     {:else if environment.status === "error"}
       <p class="status-error" role="alert">
-        Environment unavailable: {environment.message}
+        {$t("env.unavailable", { message: environment.message })}
       </p>
     {:else}
       <dl>
-        <dt>App version</dt>
+        <dt>{$t("env.appVersion")}</dt>
         <dd>{environment.value.appVersion}</dd>
-        <dt>Core version</dt>
+        <dt>{$t("env.coreVersion")}</dt>
         <dd>{environment.value.coreVersion}</dd>
-        <dt>OS / arch</dt>
+        <dt>{$t("env.osArch")}</dt>
         <dd>{environment.value.os} / {environment.value.arch}</dd>
-        <dt>Session type</dt>
-        <dd>{environment.value.sessionType ?? "unknown"}</dd>
-        <dt>Desktop</dt>
-        <dd>{environment.value.currentDesktop ?? "unknown"}</dd>
-        <dt>Wayland display</dt>
-        <dd>{environment.value.waylandDisplay ?? "none"}</dd>
+        <dt>{$t("env.sessionType")}</dt>
+        <dd>{environment.value.sessionType ?? $t("common.unknown")}</dd>
+        <dt>{$t("env.desktop")}</dt>
+        <dd>{environment.value.currentDesktop ?? $t("common.unknown")}</dd>
+        <dt>{$t("env.waylandDisplay")}</dt>
+        <dd>{environment.value.waylandDisplay ?? $t("common.none")}</dd>
       </dl>
     {/if}
   </section>
@@ -376,7 +384,7 @@
   <section aria-labelledby="project-heading">
     <h2 id="project-heading">
       Project
-      {#if dirty}<span class="dirty" aria-label="Unsaved changes">● unsaved changes</span>{/if}
+      {#if dirty}<span class="dirty" aria-label={$t("app.unsavedChangesLabel")}>{$t("project.unsavedChanges")}</span>{/if}
     </h2>
 
     {#if projectError}
@@ -392,21 +400,21 @@
         createProject();
       }}
     >
-      <h3>New project</h3>
+      <h3>{$t("project.new")}</h3>
       <label>
-        Name
+        {$t("common.name")}
         <input bind:value={newName} required autocomplete="off" />
       </label>
       <label>
-        Project id (reverse domain)
+        {$t("project.idLabel")}
         <input bind:value={newId} required placeholder="org.example.my-theme" autocomplete="off" />
       </label>
       <label>
-        Directory (must be empty or not exist yet)
+        {$t("project.dirLabel")}
         <input bind:value={newPath} required placeholder="~/projects/my-theme" autocomplete="off" />
       </label>
       <button type="submit" disabled={projectBusy || !inDesktopShell}>
-        {projectBusy ? "Working…" : "Create project"}
+        {projectBusy ? $t("common.working") : $t("project.create")}
       </button>
     </form>
 
@@ -416,19 +424,19 @@
         openProject(openPath);
       }}
     >
-      <h3>Open project</h3>
+      <h3>{$t("project.open")}</h3>
       <label>
-        Project directory
+        {$t("project.directory")}
         <input bind:value={openPath} required placeholder="~/projects/my-theme" autocomplete="off" />
       </label>
       <button type="submit" disabled={projectBusy || !inDesktopShell}>
-        {projectBusy ? "Working…" : "Open project"}
+        {projectBusy ? $t("common.working") : $t("project.open")}
       </button>
     </form>
 
     {#if recent.length > 0}
-      <h3>Recent projects</h3>
-      <ul aria-label="Recent projects">
+      <h3>{$t("project.recent")}</h3>
+      <ul aria-label={$t("project.recent")}>
         {#each recent as item (item.path)}
           <li>
             <button
@@ -444,16 +452,16 @@
     {/if}
 
     {#if current}
-      <h3>Current project</h3>
+      <h3>{$t("project.current")}</h3>
       <dl>
-        <dt>Path</dt>
+        <dt>{$t("common.path")}</dt>
         <dd><code>{current.path}</code></dd>
-        <dt>Id</dt>
+        <dt>{$t("common.id")}</dt>
         <dd><code>{current.summary.id}</code></dd>
-        <dt>Type / format</dt>
+        <dt>{$t("project.typeFormat")}</dt>
         <dd>{current.summary.type} / SUDP {current.summary.formatVersion}</dd>
-        <dt>Theme colors</dt>
-        <dd>{current.summary.hasTheme ? current.summary.colorCount : "no theme"}</dd>
+        <dt>{$t("project.themeColors")}</dt>
+        <dd>{current.summary.hasTheme ? current.summary.colorCount : $t("project.noTheme")}</dd>
       </dl>
       <form
         onsubmit={(e) => {
@@ -462,21 +470,21 @@
         }}
       >
         <label>
-          Name
+          {$t("common.name")}
           <input bind:value={draft.name} required autocomplete="off" />
         </label>
         <label>
-          Description
+          {$t("common.description")}
           <input bind:value={draft.description} autocomplete="off" />
         </label>
         <label>
-          Version
+          {$t("common.version")}
           <input bind:value={draft.version} required autocomplete="off" />
         </label>
         <button type="submit" disabled={projectBusy || !dirty}>
-          {projectBusy ? "Saving…" : "Save project"}
+          {projectBusy ? $t("common.saving") : $t("project.save")}
         </button>
-        {#if dirty}<span aria-live="polite">You have unsaved changes.</span>{/if}
+        {#if dirty}<span aria-live="polite">{$t("project.youHaveUnsaved")}</span>{/if}
       </form>
     {/if}
   </section>
@@ -484,14 +492,14 @@
   {#if current && tokenDraft && draftManifest}
     {#if tokenMetadata.status === "loading"}
       <section aria-labelledby="theme-studio-loading">
-        <h2 id="theme-studio-loading">Theme Studio</h2>
-        <p aria-live="polite">Loading token metadata…</p>
+        <h2 id="theme-studio-loading">{$t("nav.themeStudio")}</h2>
+        <p aria-live="polite">{$t("app.loadingTokenMetadata")}</p>
       </section>
     {:else if tokenMetadata.status === "error"}
       <section aria-labelledby="theme-studio-error">
-        <h2 id="theme-studio-error">Theme Studio</h2>
+        <h2 id="theme-studio-error">{$t("nav.themeStudio")}</h2>
         <p class="status-error" role="alert">
-          Token metadata unavailable: {tokenMetadata.message}
+          {$t("app.tokenMetadataUnavailable", { message: tokenMetadata.message })}
         </p>
       </section>
     {:else}
@@ -541,7 +549,7 @@
   <CaptureStudio
     profileTokens={tokenDraft}
     {inDesktopShell}
-    onSnapshot={(view) => adoptProject(view, `Captured project “${view.summary.name}” opened.`)}
+    onSnapshot={(view) => adoptProject(view, $t("project.capturedOpened", { name: view.summary.name }))}
     onUseCaptured={(tokens) => {
       tokenDraft = tokens;
     }}
@@ -560,68 +568,67 @@
   <PackageLibrary projectPath={current?.path ?? null} {inDesktopShell} />
 
   <section aria-labelledby="studios-heading">
-    <h2 id="studios-heading">Widget &amp; Plugin Studio</h2>
+    <h2 id="studios-heading">{$t("app.widgetPluginStudio")}</h2>
     <p class="muted">
-      Editors load on demand (Monaco is not in the initial bundle). Plugin
-      code is never executed, installed or enabled by Studio.
+      {$t("app.editorsOnDemand")}
     </p>
     <button
       type="button"
       aria-expanded={showWidgetStudio}
       onclick={() => (showWidgetStudio = !showWidgetStudio)}
     >
-      {showWidgetStudio ? "Hide" : "Open"} Widget Studio
+      {$t(showWidgetStudio ? "app.hideWidgetStudio" : "app.openWidgetStudio")}
     </button>
     <button
       type="button"
       aria-expanded={showPluginStudio}
       onclick={() => (showPluginStudio = !showPluginStudio)}
     >
-      {showPluginStudio ? "Hide" : "Open"} Plugin Studio
+      {$t(showPluginStudio ? "app.hidePluginStudio" : "app.openPluginStudio")}
     </button>
   </section>
 
   {#if showPluginStudio}
     {#await import("./lib/PluginStudio.svelte")}
-      <p aria-live="polite">Loading Plugin Studio…</p>
+      <p aria-live="polite">{$t("app.loadingPluginStudio")}</p>
     {:then { default: PluginStudio }}
       <PluginStudio {inDesktopShell} bind:pluginJson />
     {:catch e}
       <p class="status-error" role="alert">
-        Plugin Studio failed to load: {errorMessage(e)}
+        {$t("app.pluginLoadFailed", { message: errorMessage(e) })}
       </p>
     {/await}
   {/if}
 
   {#if showWidgetStudio}
     {#await import("./lib/WidgetStudio.svelte")}
-      <p aria-live="polite">Loading Widget Studio…</p>
+      <p aria-live="polite">{$t("app.loadingWidgetStudio")}</p>
     {:then { default: WidgetStudio }}
       <WidgetStudio {inDesktopShell} {pluginJson} tokens={tokenDraft} />
     {:catch e}
       <p class="status-error" role="alert">
-        Widget Studio failed to load: {errorMessage(e)}
+        {$t("app.widgetLoadFailed", { message: errorMessage(e) })}
       </p>
     {/await}
   {/if}
 
   <section aria-labelledby="palette-heading">
-    <h2 id="palette-heading">Sample theme: Midnight</h2>
+    <h2 id="palette-heading">{$t("app.sampleTheme")}</h2>
     {#if tokens.status === "loading"}
-      <p aria-live="polite">Loading sample tokens…</p>
+      <p aria-live="polite">{$t("app.loadingSampleTokens")}</p>
     {:else if tokens.status === "error"}
       <p class="status-error" role="alert">
-        Sample tokens unavailable: {tokens.message}
+        {$t("app.sampleTokensUnavailable", { message: tokens.message })}
       </p>
     {:else}
-      <ul class="palette" aria-label="Midnight color palette">
+      <ul class="palette" aria-label={$t("app.midnightPalette")}>
         {#each Object.entries(tokens.value.colors) as [name, hex] (name)}
           <li class="swatch">
             <div
               class="swatch-color"
               style="background-color: {safeColor(hex)}"
               role="img"
-              aria-label="{name} color {hex}"
+              aria-label={$t("common.colorLabel", { name, hex })}
             ></div>
             <div class="swatch-label">{name} <code>{hex}</code></div>
           </li>
@@ -631,19 +638,19 @@
   </section>
 
   <section aria-labelledby="validation-heading">
-    <h2 id="validation-heading">Sample project validation</h2>
+    <h2 id="validation-heading">{$t("app.sampleValidation")}</h2>
     {#if validation.status === "loading"}
-      <p aria-live="polite">Validating sample SUDP manifest…</p>
+      <p aria-live="polite">{$t("app.validatingSample")}</p>
     {:else if validation.status === "error"}
       <p class="status-error" role="alert">
-        Validation unavailable: {validation.message}
+        {$t("app.validationUnavailable", { message: validation.message })}
       </p>
     {:else if validation.value.valid}
       <p class="status-ok" aria-live="polite">
-        Midnight sample manifest is a valid SUDP project.
+        {$t("app.sampleValid")}
       </p>
     {:else}
-      <p class="status-error" role="alert">Sample manifest is invalid:</p>
+      <p class="status-error" role="alert">{$t("app.sampleInvalid")}</p>
       <ul>
         {#each validation.value.errors as issue (issue.path + issue.message)}
           <li><code>{issue.path}</code>: {issue.message}</li>

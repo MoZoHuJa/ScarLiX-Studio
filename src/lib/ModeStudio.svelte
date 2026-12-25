@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount } from "svelte";
   import { modeEnter, modeLeave, modeList, modePlan } from "./api";
   import type {
@@ -76,7 +77,7 @@
   function addAction() {
     const pid = Number(actionPid);
     if (!actionLabel.trim() || !Number.isInteger(pid) || pid <= 1) {
-      error = "Give the process a label and its exact PID (> 1).";
+      error = $t("modes.giveLabelPid");
       return;
     }
     customActions = [
@@ -136,17 +137,15 @@
 </script>
 
 <section aria-labelledby="modes-heading">
-  <h2 id="modes-heading">Desktop Modes</h2>
+  <h2 id="modes-heading">{$t("modes.title")}</h2>
   <p class="muted">
-    Gaming, Focus and Presentation profiles. Entering a mode writes only
-    Studio's overlay file (your main config is never edited) and freezes —
-    never stops — only the exact processes you add yourself.
+    {$t("modes.intro")}
   </p>
 
   {#if !inDesktopShell}
-    <p class="muted">Open in the desktop shell to use desktop modes.</p>
+    <p class="muted">{$t("modes.openInShell")}</p>
   {:else if view}
-    <div class="cards" role="group" aria-label="Desktop modes">
+    <div class="cards" role="group" aria-label={$t("modes.titleLabel")}>
       {#each view.modes as mode}
         <button
           type="button"
@@ -155,37 +154,40 @@
           onclick={() => select(mode.id)}
         >
           <strong>{mode.name}</strong>
-          {#if view.activeModeId === mode.id}<span class="pill">active</span>{/if}
+          {#if view.activeModeId === mode.id}<span class="pill">{$t("common.active")}</span>{/if}
           <span class="muted">{mode.description}</span>
           <span class="effects">
-            animations {mode.effects.animations === undefined
-              ? "unchanged"
-              : mode.effects.animations
-                ? "on"
-                : "off"} · gaps {mode.effects.gaps ?? "unchanged"} ·
-            notifications {mode.effects.notifications} · shell {mode.effects.shell}
+            {$t("modes.effectsLine", {
+              animations:
+                mode.effects.animations === undefined
+                  ? $t("common.unchanged")
+                  : mode.effects.animations
+                    ? $t("common.onLower")
+                    : $t("common.offLower"),
+              gaps: mode.effects.gaps ?? $t("common.unchanged"),
+              notifications: mode.effects.notifications,
+              shell: mode.effects.shell,
+            })}
           </span>
         </button>
       {/each}
     </div>
 
     <details class="setup">
-      <summary>One-time overlay setup</summary>
+      <summary>{$t("modes.overlaySetup")}</summary>
       <p>
-        Add this line at the end of <code>~/.config/niri/config.kdl</code> once.
-        Studio then writes only <code>{view.overlayPath}</code>; emptying it
-        (leaving the mode) returns you to your own config, live-reloaded.
+        {$t("modes.overlaySetupIntro", {
+          config: "~/.config/niri/config.kdl",
+          overlay: view.overlayPath,
+        })}
       </p>
       <pre>{view.overlayIncludeLine}</pre>
     </details>
 
     <fieldset>
-      <legend>Process actions (optional, exact PID only)</legend>
+      <legend>{$t("modes.processActions")}</legend>
       <p class="muted">
-        <strong>Freeze</strong> pauses a process and resumes it exactly where it
-        was when the mode ends — nothing is lost. <strong>Stop</strong> asks it
-        to exit; unsaved state may be lost and Studio cannot restart it.
-        Nothing is ever killed by name.
+        {$t("modes.freezeStopIntro")}
       </p>
       {#each customActions as action}
         <p>
@@ -202,27 +204,27 @@
                     : confirmedStops.filter((p) => p !== action.pid);
                 }}
               />
-              I explicitly confirm stopping it
+              {$t("modes.confirmStopping")}
             </label>
           {/if}
           <button type="button" onclick={() => removeAction(action.pid)}>
-            Remove
+            {$t("common.remove")}
           </button>
         </p>
       {/each}
       <div class="add">
-        <input placeholder="Label (e.g. browser)" bind:value={actionLabel} />
-        <input placeholder="Exact PID" inputmode="numeric" bind:value={actionPid} />
-        <select bind:value={actionKind} aria-label="Action kind">
-          <option value="freeze">Freeze (reversible)</option>
-          <option value="stop">Stop (may lose state)</option>
+        <input placeholder={$t("modes.labelPlaceholder")} bind:value={actionLabel} />
+        <input placeholder={$t("modes.exactPid")} inputmode="numeric" bind:value={actionPid} />
+        <select bind:value={actionKind} aria-label={$t("modes.actionKind")}>
+          <option value="freeze">{$t("modes.freezeReversible")}</option>
+          <option value="stop">{$t("modes.stopMayLose")}</option>
         </select>
-        <button type="button" onclick={addAction}>Add</button>
+        <button type="button" onclick={addAction}>{$t("common.add")}</button>
       </div>
     </fieldset>
 
     {#if planView}
-      <h3>Plan</h3>
+      <h3>{$t("common.plan")}</h3>
       {#if planView.plan.blockers.length}
         <ul class="error">
           {#each planView.plan.blockers as blocker}<li>{blocker}</li>{/each}
@@ -232,7 +234,7 @@
         {#each planView.plan.steps as step}
           <li>
             {step.description}
-            {#if step.binding === "unknown"}<em>(unknown binding — not executed)</em>{/if}
+            {#if step.binding === "unknown"}<em>{$t("modes.unknownBinding")}</em>{/if}
           </li>
         {/each}
       </ol>
@@ -240,18 +242,17 @@
         <p class="muted">{warning}</p>
       {/each}
       <details>
-        <summary>Overlay file preview</summary>
+        <summary>{$t("modes.overlayPreview")}</summary>
         <pre>{planView.overlayKdl}</pre>
       </details>
       <p class="muted">
-        Leaving the mode reverses this: thaw frozen processes, empty the
-        overlay, clear state.
+        {$t("modes.leavingReverses")}
       </p>
     {/if}
 
     <label>
       <input type="checkbox" bind:checked={confirmedEnter} />
-      I confirm entering {selected?.name} mode
+      {$t("modes.confirmEntering", { name: selected?.name ?? "" })}
     </label>
     <div class="actions">
       <button
@@ -259,21 +260,21 @@
         disabled={busy || !confirmedEnter || (planView?.plan.blockers.length ?? 1) > 0}
         onclick={enter}
       >
-        Enter {selected?.name}
+        {$t("modes.enter", { name: selected?.name ?? "" })}
       </button>
       <button type="button" disabled={busy || !view.activeModeId} onclick={leave}>
-        Leave mode (clean teardown)
+        {$t("modes.leave")}
       </button>
     </div>
 
     {#if report}
       <p role="status">
-        Executed: {report.executed.join(", ") || "nothing"}
+        {$t("shell.executed", { steps: report.executed.join(", ") || $t("common.nothing") })}
         {#if report.skippedUnknown.length}
-          · skipped (unknown binding): {report.skippedUnknown.join(", ")}
+          {$t("modes.skippedUnknown", { items: report.skippedUnknown.join(", ") })}
         {/if}
         {#if report.failures.length}
-          · failures: {report.failures.join("; ")}
+          {$t("modes.failures", { items: report.failures.join("; ") })}
         {/if}
       </p>
     {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { untrack } from "svelte";
   import {
     componentDiscard,
@@ -150,7 +151,7 @@
         channel = first.channel;
       }
       notice =
-        "Built-in source definition loaded. It is metadata only — nothing has been downloaded.";
+        $t("source.builtInLoaded");
     });
   }
 
@@ -159,7 +160,7 @@
       catalog = await sourceReadCatalog(source, localRoot);
       selected = {};
       componentPlan = null;
-      notice = `Catalog read offline from ${catalog.root} (${catalog.plugins.length} plugins, ${catalog.readFrom}${catalog.commit ? `, commit ${catalog.commit.slice(0, 12)}…` : ", no git commit"}). Nothing was downloaded or executed.`;
+      notice = $t("source.catalogReadNotice", { path: catalog.root, count: catalog.plugins.length, readFrom: catalog.readFrom, commit: catalog.commit ? $t("source.commitSuffix", { commit: catalog.commit.slice(0, 12) }) : $t("source.noGitCommitSuffix") });
     });
   }
 
@@ -167,8 +168,8 @@
     void run(async () => {
       const report = await sourceRefresh(source, cacheRoot.trim(), approveNetwork);
       notice = report.networkUsed
-        ? `Source refreshed over the network into ${report.root} (${report.pluginCount} plugins${report.commit ? `, commit ${report.commit.slice(0, 12)}…` : ""}).`
-        : `Local source read from ${report.root} (${report.pluginCount} plugins). No network used.`;
+        ? $t("source.refreshedNotice", { path: report.root, count: report.pluginCount, commit: report.commit ? $t("source.commitSuffix", { commit: report.commit.slice(0, 12) }) : "" })
+        : $t("source.localReadNotice", { path: report.root, count: report.pluginCount });
       approveNetwork = false;
       catalog = await sourceReadCatalog(source, localRoot);
     });
@@ -201,8 +202,8 @@
       );
       notice =
         report.state === "try"
-          ? `${report.namespaceId} staged for inspection in ${report.installDir}. Nothing is enabled or executed — promote it explicitly, or discard it.`
-          : `${report.namespaceId} installed into your Studio library (${report.installDir}). Studio did not enable it in Noctalia.`;
+          ? $t("source.stagedNotice", { id: report.namespaceId, path: report.installDir })
+          : $t("source.installedNotice", { id: report.namespaceId, path: report.installDir });
       if (report.state === "try") {
         staged = {
           namespaceId: report.namespaceId,
@@ -229,7 +230,7 @@
         approveComponentOverwrite,
         acknowledgeUnsandboxed,
       );
-      notice = `${report.namespaceId} promoted into your Studio library (${report.installDir}). Enabling it in Noctalia is still your explicit step there.`;
+      notice = $t("source.promotedNotice", { id: report.namespaceId, path: report.installDir });
       lastTransaction = {
         installDir: report.installDir,
         transactionId: report.transactionId,
@@ -249,7 +250,7 @@
         current.version,
         false,
       );
-      notice = `Staged ${current.namespaceId} discarded (${deleted.length} recorded files deleted).`;
+      notice = $t("source.discardedNotice", { id: current.namespaceId, count: deleted.length });
       staged = null;
     });
   }
@@ -266,7 +267,7 @@
       );
       onLockfile(lockfile);
       lockfileCheck = await sourceCheckLockfile(lockfile, currentCatalog);
-      notice = `Lockfile built: ${lockfile.components.length} component(s) pinned to exact commits on the ${lockfile.channel} channel. It will be embedded in the next package export.`;
+      notice = $t("source.lockfileBuiltNotice", { count: lockfile.components.length, channel: lockfile.channel });
     });
   }
 
@@ -274,8 +275,8 @@
     void run(async () => {
       doctor = await packageDoctor(installRoot.trim());
       notice = doctor.healthy
-        ? "Doctor: every Studio-installed file matches its install record."
-        : "Doctor: some installed files are missing or modified — see below.";
+        ? $t("source.doctorAllOk")
+        : $t("source.doctorSomeBad");
     });
   }
 
@@ -291,7 +292,7 @@
     const plan = rollbackPlan;
     void run(async () => {
       const report = await packageRollbackApply(plan, approveRollbackModified);
-      notice = `Rolled back to the pre-Studio state: ${report.removedComponents.length} component(s), ${report.deletedFiles} recorded files deleted. Unmanaged files and backups were left untouched.`;
+      notice = $t("source.rolledBackNotice", { components: report.removedComponents.length, files: report.deletedFiles });
       rollbackPlan = null;
       doctor = await packageDoctor(installRoot.trim());
     });
@@ -299,16 +300,9 @@
 </script>
 
 <fieldset>
-  <legend>Plugin sources, lockfile and trust</legend>
+  <legend>{$t("source.title")}</legend>
   <p class="muted">
-    A source is a git repository or local directory with a
-    <code>catalog.toml</code> index and one <code>plugin.toml</code> per
-    plugin. The built-in community source is a definition only —
-    Studio downloads nothing automatically. Refreshing is the only
-    network step and needs your explicit approval; reading a catalog
-    is offline. Installing copies files into your Studio library
-    only: Studio never enables a plugin in Noctalia and never
-    executes plugin code.
+    {$t("source.intro")}
   </p>
 
   {#if error}
@@ -328,64 +322,61 @@
 
   <div class="seed-inputs">
     <label>
-      Source id
+      {$t("source.sourceId")}
       <input bind:value={sourceId} autocomplete="off" spellcheck="false" />
     </label>
     <label>
-      Source name
+      {$t("source.sourceName")}
       <input bind:value={sourceName} autocomplete="off" />
     </label>
     <label>
-      Kind
+      {$t("source.kind")}
       <select bind:value={sourceKind}>
-        <option value="git">git (HTTPS)</option>
-        <option value="local-directory">local directory</option>
+        <option value="git">{$t("source.gitHttps")}</option>
+        <option value="local-directory">{$t("source.localDirectoryOption")}</option>
       </select>
     </label>
     <label>
-      Channel
+      {$t("source.channel")}
       <select bind:value={channel}>
-        <option value="stable">stable — pinned commits</option>
-        <option value="rolling">rolling — follow source head</option>
+        <option value="stable">{$t("source.stableChannel")}</option>
+        <option value="rolling">{$t("source.rollingChannel")}</option>
       </select>
     </label>
   </div>
   <label>
-    {sourceKind === "git" ? "Git URL (HTTPS, no embedded credentials)" : "Local directory"}
+    {sourceKind === "git" ? $t("source.gitUrlLabel") : $t("source.localDirectory")}
     <input bind:value={sourceLocation} autocomplete="off" spellcheck="false" />
   </label>
   {#if sourceKind === "git"}
     <label>
-      Source cache root
+      {$t("source.cacheRoot")}
       <input bind:value={cacheRoot} autocomplete="off" spellcheck="false" />
     </label>
     <label class="approve">
       <input type="checkbox" bind:checked={approveNetwork} />
       <span>
-        I explicitly approve downloading/updating this source over the
-        network now (git clone/fetch into the cache above)
+        {$t("source.approveNetwork")}
       </span>
     </label>
   {/if}
   <div class="preview-buttons">
     <button type="button" disabled={busy || !inDesktopShell} onclick={loadDefaultSource}>
-      Load built-in source definition
+      {$t("source.loadBuiltIn")}
     </button>
     <button
       type="button"
       disabled={busy || !inDesktopShell || (sourceKind === "git" && !approveNetwork)}
       onclick={refreshSource}
     >
-      {sourceKind === "git" ? "Refresh source (network)" : "Read local source"}
+      {sourceKind === "git" ? $t("source.refreshNetwork") : $t("source.readLocal")}
     </button>
     <button type="button" disabled={busy || !inDesktopShell} onclick={readCatalog}>
-      Read catalog offline
+      {$t("source.readCatalogOffline")}
     </button>
   </div>
   <p class="muted">
-    Catalog root: <code>{localRoot}</code>. Stable pins exact commits
-    and only reports updates; rolling follows the source head, but
-    every install still records the exact commit in the lockfile.
+    {$t("source.catalogRootLine", { path: localRoot })}
   </p>
 
   {#if catalog}
@@ -394,25 +385,25 @@
     {/each}
     <div class="catalog-filters">
       <label>
-        Search plugins
-        <input bind:value={search} placeholder="name, author, license, tag…" autocomplete="off" />
+        {$t("source.searchPlugins")}
+        <input bind:value={search} placeholder={$t("source.searchPlaceholder")} autocomplete="off" />
       </label>
       <label>
-        Trust level for install
+        {$t("source.trustLevel")}
         <select bind:value={trustLevel}>
-          <option value="try-then-promote">try-then-promote (inspect first)</option>
-          <option value="native">native (trusted as-is)</option>
-          <option value="sandboxed">sandboxed (data only — refused for code)</option>
+          <option value="try-then-promote">{$t("source.tryThenPromote")}</option>
+          <option value="native">{$t("source.nativeTrust")}</option>
+          <option value="sandboxed">{$t("source.sandboxedTrust")}</option>
         </select>
       </label>
     </div>
 
-    <div class="source-grid" aria-label="Source plugins">
+    <div class="source-grid" aria-label={$t("source.sourcePlugins")}>
       {#each visiblePlugins as plugin (plugin.namespaceId)}
         <article class="source-card">
           <h3>
             {plugin.name}
-            <span class="format-status">{plugin.version ?? "version unknown"}</span>
+            <span class="format-status">{plugin.version ?? $t("source.versionUnknown")}</span>
           </h3>
           <p class="muted catalog-meta">
             <code>{plugin.id}</code> → <code>{plugin.namespaceId}</code>
@@ -422,21 +413,21 @@
             <p class="muted">{plugin.description}</p>
           {/if}
           <dl>
-            <dt>Author</dt>
-            <dd>{plugin.author ?? "unknown"}</dd>
-            <dt>License (per plugin)</dt>
+            <dt>{$t("catalog.author")}</dt>
+            <dd>{plugin.author ?? $t("common.unknown")}</dd>
+            <dt>{$t("source.licensePerPlugin")}</dt>
             <dd>
               {plugin.license ??
-                "not declared — unknown, not assumed MIT"}
+                $t("source.licenseNotDeclared")}
             </dd>
-            <dt>Dependencies</dt>
+            <dt>{$t("source.dependencies")}</dt>
             <dd>
               {plugin.dependencies.length
                 ? plugin.dependencies.join(", ")
-                : "none declared"}
+                : $t("adapter.noneDeclared")}
             </dd>
             {#if plugin.tags.length}
-              <dt>Tags</dt>
+              <dt>{$t("source.tags")}</dt>
               <dd>{plugin.tags.join(", ")}</dd>
             {/if}
           </dl>
@@ -455,21 +446,21 @@
                   };
                 }}
               />
-              <span>Pin in lockfile</span>
+              <span>{$t("source.pinInLockfile")}</span>
             </label>
             <button
               type="button"
               disabled={busy || !inDesktopShell}
               onclick={() => planComponent(plugin)}
             >
-              Plan install
+              {$t("common.planInstall")}
             </button>
           </div>
         </article>
       {/each}
     </div>
     {#if visiblePlugins.length === 0}
-      <p class="muted">No plugins match the search.</p>
+      <p class="muted">{$t("source.noPluginsMatch")}</p>
     {/if}
 
     <div class="preview-buttons">
@@ -478,20 +469,21 @@
         disabled={busy || !inDesktopShell || selectedIds.length === 0 || !catalog.commit}
         onclick={buildLockfile}
       >
-        Build lockfile from {selectedIds.length} selected
+        {$t("source.buildLockfile", { count: selectedIds.length })}
       </button>
     </div>
     {#if !catalog.commit}
       <p class="status-warning" role="note">
-        This catalog has no exact git commit, so a lockfile cannot pin
-        it. Refresh the source first.
+        {$t("source.noCommit")}
       </p>
     {/if}
     {#if lockfile}
-      <div class="import-card" aria-label="Lockfile">
+      <div class="import-card" aria-label={$t("package.lockfile")}>
         <h4>
-          Lockfile — {lockfile.channel} channel,
-          {lockfile.components.length} component(s)
+          {$t("source.lockfileTitle", {
+            channel: lockfile.channel,
+            count: lockfile.components.length,
+          })}
         </h4>
         <ul>
           {#each lockfile.components as component (component.namespaceId)}
@@ -499,7 +491,7 @@
               <code>{component.namespaceId}</code>
               {component.version ?? ""} @
               <code>{component.commit.slice(0, 12)}…</code>
-              ({component.license ?? "license unknown"})
+              ({component.license ?? $t("source.licenseUnknown")})
             </li>
           {/each}
         </ul>
@@ -513,56 +505,58 @@
           </ul>
         {/if}
         <p class="muted">
-          The lockfile is embedded in the next package export above.
-          Updates are never automatic on either channel.
+          {$t("source.lockfileEmbedded")}
         </p>
       </div>
     {/if}
   {/if}
 
   {#if componentPlan}
-    <div class="import-card" aria-label="Component install plan">
+    <div class="import-card" aria-label={$t("source.componentPlanLabel")}>
       <h4>
-        Install plan — {componentPlan.plugin.name}
-        ({componentPlan.trustLevel}, {componentPlan.state})
+        {$t("source.installPlanTitle", {
+          name: componentPlan.plugin.name,
+          trust: componentPlan.trustLevel,
+          state: componentPlan.state,
+        })}
       </h4>
       <p>
         <code>{componentPlan.plugin.id}</code> →
         <code>{componentPlan.installDir}</code>
         {#if componentPlan.commit}
-          at commit <code>{componentPlan.commit.slice(0, 12)}…</code>
+          {$t("source.atCommit", { commit: componentPlan.commit.slice(0, 12) })}
         {/if}
       </p>
       <p class="muted">
-        License: {componentPlan.plugin.license ?? "not declared (unknown)"}
-        · Dependencies:
-        {componentPlan.plugin.dependencies.length
-          ? componentPlan.plugin.dependencies.join(", ")
-          : "none declared"}
-        · Sandbox available: {componentPlan.trust.sandboxAvailable
-          ? "yes (data only)"
-          : "no — code cannot be sandboxed by Studio"}
+        {$t("source.planMeta", {
+          license: componentPlan.plugin.license ?? $t("source.notDeclaredUnknown"),
+          dependencies: componentPlan.plugin.dependencies.length
+            ? componentPlan.plugin.dependencies.join(", ")
+            : $t("adapter.noneDeclared"),
+          sandbox: componentPlan.trust.sandboxAvailable
+            ? $t("source.sandboxYes")
+            : $t("source.sandboxNo"),
+        })}
       </p>
       {#each componentPlan.warnings ?? [] as warning (warning)}
         <p class="status-warning" role="note">{warning}</p>
       {/each}
-      <ul aria-label="Planned component files">
+      <ul aria-label={$t("source.plannedComponentFiles")}>
         {#each componentPlan.files as file (file.path)}
-          <li><code>{file.path}</code>: {file.action} ({file.size} bytes)</li>
+          <li><code>{file.path}</code>: {file.action} {$t("common.sizeBytes", { size: file.size })}</li>
         {/each}
       </ul>
       {#if componentPlan.needsOverwriteApproval}
         <label class="approve">
           <input type="checkbox" bind:checked={approveComponentOverwrite} />
-          <span>I approve replacing the existing installed files above</span>
+          <span>{$t("package.approveReplaceInstalled")}</span>
         </label>
       {/if}
       {#if componentPlan.trustLevel === "native" && componentPlan.trust.hasCode}
         <label class="approve">
           <input type="checkbox" bind:checked={acknowledgeUnsandboxed} />
           <span>
-            I understand this plugin is trusted, unsandboxed Luau code
-            once I enable it in Noctalia, and I trust its author
+            {$t("source.understandTrusted")}
           </span>
         </label>
       {/if}
@@ -577,51 +571,49 @@
         onclick={applyComponent}
       >
         {componentPlan.state === "try"
-          ? "Stage for inspection (try)"
-          : "Apply install into library"}
+          ? $t("source.stageForInspection")
+          : $t("source.applyInstallLibrary")}
       </button>
     </div>
   {/if}
 
   {#if staged}
-    <div class="try-banner" aria-label="Staged component">
+    <div class="try-banner" aria-label={$t("source.stagedComponent")}>
       <span>
-        <strong>{staged.namespaceId} {staged.version}</strong> is staged
-        for inspection. Nothing is enabled or executed.
+        {$t("source.stagedBanner", {
+          id: staged.namespaceId,
+          version: staged.version,
+        })}
       </span>
       <label class="approve">
         <input type="checkbox" bind:checked={acknowledgeUnsandboxed} />
         <span>
-          I understand promoting grants trust: unsandboxed Luau code
-          once enabled in Noctalia
+          {$t("source.understandPromoting")}
         </span>
       </label>
       <button type="button" disabled={busy || !acknowledgeUnsandboxed} onclick={promoteStaged}>
-        Promote to library
+        {$t("source.promote")}
       </button>
       <button type="button" disabled={busy} onclick={discardStaged}>
-        Discard staged copy
+        {$t("source.discardStaged")}
       </button>
     </div>
   {/if}
 
-  <h3>Doctor and rollback to the pre-Studio state</h3>
+  <h3>{$t("source.doctorRollback")}</h3>
   <p class="muted">
-    Doctor checks everything Studio installed under
-    <code>{installRoot}</code> against its install records (read-only).
-    Rollback removes exactly those recorded files — unmanaged files
-    stay, and each removal is backed up by the transaction pipeline.
+    {$t("source.doctorIntro", { path: installRoot })}
   </p>
   <div class="preview-buttons">
     <button type="button" disabled={busy || !inDesktopShell} onclick={runDoctor}>
-      Run doctor
+      {$t("source.runDoctor")}
     </button>
     <button type="button" disabled={busy || !inDesktopShell} onclick={planRollback}>
-      Plan pre-Studio rollback
+      {$t("source.planRollback")}
     </button>
   </div>
   {#if doctor}
-    <div aria-label="Install doctor report">
+    <div aria-label={$t("source.doctorReportLabel")}>
       {#each doctor.warnings as warning (warning)}
         <p class="status-warning" role="note">{warning}</p>
       {/each}
@@ -632,8 +624,10 @@
             ({component.kind}{component.trustLevel
               ? `, ${component.trustLevel}`
               : ""}{component.state ? `, ${component.state}` : ""}) —
-            {component.files.filter((f) => f.status === "ok").length}/{component
-              .files.length} files ok
+            {$t("source.filesOk", {
+              ok: component.files.filter((f) => f.status === "ok").length,
+              total: component.files.length,
+            })}
             {#each component.files.filter((f) => f.status !== "ok") as file (file.path)}
               <span class="status-warning">
                 {file.path}: {file.status}
@@ -644,15 +638,14 @@
       </ul>
       {#if doctor.unmanaged.length}
         <p class="muted">
-          Unmanaged (not installed by Studio, never touched):
-          {doctor.unmanaged.join(", ")}
+          {$t("source.unmanaged", { files: doctor.unmanaged.join(", ") })}
         </p>
       {/if}
     </div>
   {/if}
   {#if rollbackPlan}
-    <div class="import-card" aria-label="Pre-Studio rollback plan">
-      <h4>Rollback plan — {rollbackPlan.components.length} component(s)</h4>
+    <div class="import-card" aria-label={$t("source.rollbackPlanLabel")}>
+      <h4>{$t("source.rollbackPlanTitle", { count: rollbackPlan.components.length })}</h4>
       {#each rollbackPlan.warnings ?? [] as warning (warning)}
         <p class="status-warning" role="note">{warning}</p>
       {/each}
@@ -660,14 +653,14 @@
         {#each rollbackPlan.components as component (component.installDir)}
           <li>
             <code>{component.id} {component.version}</code> —
-            {component.files.length} recorded files
+            {$t("source.recordedFiles", { count: component.files.length })}
           </li>
         {/each}
       </ul>
       {#if rollbackPlan.needsModifiedApproval}
         <label class="approve">
           <input type="checkbox" bind:checked={approveRollbackModified} />
-          <span>I approve deleting files modified since install</span>
+          <span>{$t("source.approveDeleteModified")}</span>
         </label>
       {/if}
       <button
@@ -677,7 +670,7 @@
           (rollbackPlan.needsModifiedApproval && !approveRollbackModified)}
         onclick={applyRollback}
       >
-        Apply rollback to pre-Studio state
+        {$t("source.applyRollback")}
       </button>
     </div>
   {/if}

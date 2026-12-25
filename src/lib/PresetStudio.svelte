@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -132,7 +133,7 @@
 
   async function run(action: () => Promise<void>) {
     if (!inDesktopShell) {
-      error = "Preset actions need the desktop shell.";
+      error = $t("preset.needsShell");
       return;
     }
     busy = true;
@@ -149,7 +150,7 @@
 
   function exportPreset() {
     void run(async () => {
-      if (!tokens) throw new Error("Load theme tokens first.");
+      if (!tokens) throw new Error($t("preset.loadTokensFirst"));
       const report = await presetExport(
         currentMeta(),
         clone(draft),
@@ -158,7 +159,7 @@
         approvePresetOverwrite,
         signAs.trim() || null,
       );
-      notice = `Preset exported to ${report.archivePath} (${report.archiveSize} bytes, allowlist validation passed, license: ${report.validation.licenseAudit}).`;
+      notice = $t("preset.exportedNotice", { path: report.archivePath, size: report.archiveSize, license: report.validation.licenseAudit });
     });
   }
 
@@ -168,7 +169,7 @@
       const scan = await presetGalleryScan(sources);
       cards = scan.cards;
       galleryWarnings = scan.warnings;
-      notice = `Gallery: ${scan.cards.length} preset(s) found locally. Nothing was downloaded.`;
+      notice = $t("preset.galleryFound", { count: scan.cards.length });
     });
   }
 
@@ -184,14 +185,14 @@
     void run(async () => {
       const imported = await presetImport(card.sourcePath);
       onTry(imported.rice, imported.tokens);
-      notice = `Trying “${imported.meta.name}” as a draft. Your desktop did not change; revert from the draft controls.`;
+      notice = $t("preset.tryingNotice", { name: imported.meta.name });
     });
   }
 
   function planInstall(card: PresetCard) {
     void run(async () => {
       installPlan = await presetInstallPlan(card.sourcePath, installRoot);
-      notice = `Install plan ready for ${installPlan.manifest.name} → ${installPlan.installDir}.`;
+      notice = $t("preset.installPlanReady", { name: installPlan.manifest.name, path: installPlan.installDir });
     });
   }
 
@@ -199,14 +200,14 @@
     void run(async () => {
       if (!installPlan) return;
       const report = await presetInstallApply(clone(installPlan), approveInstallOverwrite);
-      notice = `Installed into ${report.installDir} (${report.written.length} file(s), transactional).`;
+      notice = $t("preset.installedInto", { path: report.installDir, count: report.written.length });
       installPlan = null;
     });
   }
 
   function planDotfiles() {
     void run(async () => {
-      if (!tokens) throw new Error("Load theme tokens first.");
+      if (!tokens) throw new Error($t("preset.loadTokensFirst"));
       dotPlan = await dotfilesPlan(
         currentMeta(),
         clone(draft),
@@ -220,7 +221,7 @@
 
   function applyDotfiles() {
     void run(async () => {
-      if (!tokens) throw new Error("Load theme tokens first.");
+      if (!tokens) throw new Error($t("preset.loadTokensFirst"));
       dotReport = await dotfilesApply(
         currentMeta(),
         clone(draft),
@@ -229,64 +230,60 @@
         approveDotfilesOverwrite,
         gitInit,
       );
-      notice = `Dotfiles written: ${dotReport.written.length} file(s)${dotReport.gitInitialized ? ", git initialized locally (no commit, no push)" : ""}.`;
+      notice = $t("preset.dotfilesWritten", { count: dotReport.written.length, git: dotReport.gitInitialized ? $t("preset.gitInitialized") : "" });
     });
   }
 </script>
 
 <div class="preset-studio">
-  <h3>Preset package</h3>
+  <h3>{$t("preset.package")}</h3>
   <p class="muted small">
-    Share this rice as data only — no code, no scripts, no personal paths.
-    Export is sanitized and must pass the allowlist validator; a license is
-    required. Signing is optional (HMAC key from the environment, never stored).
+    {$t("preset.intro")}
   </p>
   <div class="grid-2">
-    <label>Name <input bind:value={metaName} /></label>
-    <label>Id (reverse domain) <input bind:value={metaId} /></label>
-    <label>Version <input bind:value={metaVersion} /></label>
-    <label>Author <input bind:value={metaAuthor} placeholder="Your name" /></label>
-    <label>License (SPDX) <input bind:value={metaLicense} placeholder="MIT" /></label>
-    <label>Sign as (optional) <input bind:value={signAs} placeholder="signer label" /></label>
+    <label>{$t("common.name")} <input bind:value={metaName} /></label>
+    <label>{$t("preset.idLabel")} <input bind:value={metaId} /></label>
+    <label>{$t("common.version")} <input bind:value={metaVersion} /></label>
+    <label>{$t("catalog.author")} <input bind:value={metaAuthor} placeholder={$t("preset.yourName")} /></label>
+    <label>{$t("preset.licenseSpdx")} <input bind:value={metaLicense} placeholder="MIT" /></label>
+    <label>{$t("preset.signAs")} <input bind:value={signAs} placeholder={$t("preset.signerPlaceholder")} /></label>
   </div>
-  <label>Description <input bind:value={metaDescription} /></label>
-  <label>Destination file <input bind:value={presetDest} /></label>
+  <label>{$t("common.description")} <input bind:value={metaDescription} /></label>
+  <label>{$t("preset.destinationFile")} <input bind:value={presetDest} /></label>
   <div class="row">
-    <button class="primary apply" onclick={exportPreset} disabled={busy}>Export preset</button>
+    <button class="primary apply" onclick={exportPreset} disabled={busy}>{$t("preset.export")}</button>
     <label class="check">
-      <input type="checkbox" bind:checked={approvePresetOverwrite} /> Replace existing file
+      <input type="checkbox" bind:checked={approvePresetOverwrite} /> {$t("preset.replaceFile")}
     </label>
   </div>
 
-  <h3>Gallery</h3>
+  <h3>{$t("preset.gallery")}</h3>
   <p class="muted small">
-    Local preset packages only — nothing is downloaded. Preview cards on your
-    own wallpaper (read locally, never uploaded). Try loads a draft; Install
-    validates first and writes transactionally into a library folder.
+    {$t("preset.galleryIntro")}
   </p>
   <div class="row">
-    <label class="grow">Sources (comma-separated folders/files)
+    <label class="grow">{$t("preset.sourcesLabel")}
       <input bind:value={gallerySources} />
     </label>
-    <button onclick={scanGallery} disabled={busy}>Scan gallery</button>
+    <button onclick={scanGallery} disabled={busy}>{$t("preset.scanGallery")}</button>
   </div>
   <div class="row">
-    <label class="grow">Search <input bind:value={query} placeholder="name, author, license…" /></label>
-    <label>Color
+    <label class="grow">{$t("common.search")} <input bind:value={query} placeholder={$t("preset.searchPlaceholder")} /></label>
+    <label>{$t("preset.color")}
       <select bind:value={hueFamily}>
-        <option value="">All colors</option>
+        <option value="">{$t("preset.allColors")}</option>
         {#each HUE_FAMILIES as hue}<option value={hue}>{hue}</option>{/each}
       </select>
     </label>
-    <label>Variant
+    <label>{$t("catalog.variant")}
       <select bind:value={darkness}>
-        <option value="">Dark + light</option>
-        <option value="dark">Dark</option>
-        <option value="light">Light</option>
+        <option value="">{$t("preset.darkPlusLight")}</option>
+        <option value="dark">{$t("palette.dark")}</option>
+        <option value="light">{$t("palette.light")}</option>
       </select>
     </label>
-    <label class="check"><input type="checkbox" bind:checked={validOnly} /> Valid only</label>
-    <label>Wallpaper preview
+    <label class="check"><input type="checkbox" bind:checked={validOnly} /> {$t("preset.validOnly")}</label>
+    <label>{$t("preset.wallpaperPreview")}
       <input type="file" accept="image/*" onchange={onWallpaper} />
     </label>
   </div>
@@ -313,8 +310,8 @@
         <h4>{card.meta.name} <small>{card.meta.version}</small></h4>
         <p class="muted small">
           {card.meta.author} · {card.meta.license} ({card.licenseAudit}) ·
-          {card.meta.isDark === null ? "variant unknown" : card.meta.isDark ? "dark" : "light"} ·
-          {card.widgetCount} widgets · {card.keybindCount} keybinds · trust: {card.trust}
+          {card.meta.isDark === null ? $t("preset.variantUnknown") : card.meta.isDark ? $t("common.darkLower") : $t("common.lightLower")} ·
+          {$t("preset.cardMeta", { widgets: card.widgetCount, keybinds: card.keybindCount, trust: card.trust })}
         </p>
         {#if card.meta.description}<p class="small">{card.meta.description}</p>{/if}
         {#each card.findings.filter((f) => f.severity !== "info") as finding}
@@ -323,16 +320,16 @@
           </p>
         {/each}
         <div class="row">
-          <button onclick={() => tryCard(card)} disabled={busy || !card.valid}>Try draft</button>
-          <button onclick={() => planInstall(card)} disabled={busy || !card.valid}>Install…</button>
+          <button onclick={() => tryCard(card)} disabled={busy || !card.valid}>{$t("preset.tryDraft")}</button>
+          <button onclick={() => planInstall(card)} disabled={busy || !card.valid}>{$t("preset.installEllipsis")}</button>
         </div>
       </article>
     {/each}
   </div>
   {#if cards.length > 0 && visibleCards.length === 0}
-    <p class="muted small">No presets match the filter.</p>
+    <p class="muted small">{$t("preset.noMatch")}</p>
   {/if}
-  <label>Install library folder <input bind:value={installRoot} /></label>
+  <label>{$t("preset.installFolder")} <input bind:value={installRoot} /></label>
   {#if installPlan}
     <ul class="plan-files">
       {#each installPlan.files as file}
@@ -340,32 +337,29 @@
       {/each}
     </ul>
     <div class="row">
-      <button class="primary apply" onclick={applyInstall} disabled={busy}>Apply install</button>
+      <button class="primary apply" onclick={applyInstall} disabled={busy}>{$t("common.applyInstall")}</button>
       <label class="check">
         <input type="checkbox" bind:checked={approveInstallOverwrite} />
-        Replace existing files (backup + undo stay available)
+        {$t("preset.replaceFiles")}
       </label>
     </div>
   {/if}
 
-  <h3>Export to dotfiles</h3>
+  <h3>{$t("preset.exportDotfiles")}</h3>
   <p class="muted small">
-    Generates a local dotfiles folder (rice model, tokens, preset metadata,
-    Noctalia TOML, niri KDL, README with include lines). Differing files are
-    written as <code>.new</code> unless overwrite is approved. Git init is
-    explicit and local only — never a commit or push.
+    {$t("preset.dotfilesIntro")}
   </p>
-  <label>Destination folder <input bind:value={dotfilesDest} /></label>
+  <label>{$t("preset.destinationFolder")} <input bind:value={dotfilesDest} /></label>
   <div class="row">
-    <button onclick={planDotfiles} disabled={busy}>Plan dotfiles</button>
+    <button onclick={planDotfiles} disabled={busy}>{$t("preset.planDotfiles")}</button>
     {#if dotPlan}
-      <button class="primary apply" onclick={applyDotfiles} disabled={busy}>Apply dotfiles</button>
+      <button class="primary apply" onclick={applyDotfiles} disabled={busy}>{$t("preset.applyDotfiles")}</button>
     {/if}
     <label class="check">
-      <input type="checkbox" bind:checked={approveDotfilesOverwrite} /> Overwrite differing files
+      <input type="checkbox" bind:checked={approveDotfilesOverwrite} /> {$t("preset.overwriteDiffering")}
     </label>
     <label class="check">
-      <input type="checkbox" bind:checked={gitInit} /> git init (local only)
+      <input type="checkbox" bind:checked={gitInit} /> {$t("preset.gitInit")}
     </label>
   </div>
   {#if dotPlan}
@@ -378,8 +372,11 @@
   {/if}
   {#if dotReport}
     <p class="notice">
-      Wrote {dotReport.written.length} file(s) to {dotReport.destDir}
-      ({dotReport.unchanged.length} unchanged).
+      {$t("preset.wroteFiles", {
+        count: dotReport.written.length,
+        path: dotReport.destDir,
+        unchanged: dotReport.unchanged.length,
+      })}
     </p>
     <ApplyTransaction
       destDir={dotReport.destDir}

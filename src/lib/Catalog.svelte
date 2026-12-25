@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount, untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -161,7 +162,7 @@
     const plan = installPlan;
     void run(async () => {
       const report = await packageInstallApply(plan, approveOverwrite);
-      notice = `Installed to ${report.installDir} (${report.written.length} written, ${report.unchanged.length} unchanged).`;
+      notice = $t("common.installedTo", { path: report.installDir, written: report.written.length, unchanged: report.unchanged.length });
       lastTransaction = {
         installDir: report.installDir,
         transactionId: report.transactionId,
@@ -184,13 +185,9 @@
 </script>
 
 <section aria-labelledby="catalog-heading">
-  <h2 id="catalog-heading">Catalog — try before you install</h2>
+  <h2 id="catalog-heading">{$t("catalog.title")}</h2>
   <p class="muted">
-    Only themes already on this machine: your projects, local
-    packages and the bundled sample. Studio never downloads foreign
-    themes or plugins automatically. <strong>Try</strong> restyles
-    Studio itself and writes nothing — revert any time.
-    <strong>Install</strong> is the separate, planned package flow.
+    {$t("catalog.intro")}
   </p>
   {#if error}<p class="status-error" role="alert">{error}</p>{/if}
   {#if notice}<p class="status-ok" aria-live="polite">{notice}</p>{/if}
@@ -201,37 +198,35 @@
   {#if tryingName}
     <div class="try-banner" role="status">
       <span>
-        Trying <strong>{tryingName}</strong> live in Studio — nothing
-        has been written or installed.
+        {$t("catalog.tryingBanner", { name: tryingName })}
       </span>
-      <button type="button" onclick={onRevert}>Revert</button>
-      <button type="button" onclick={onKeep}>Keep as draft</button>
+      <button type="button" onclick={onRevert}>{$t("common.revert")}</button>
+      <button type="button" onclick={onKeep}>{$t("catalog.keepAsDraft")}</button>
     </div>
   {/if}
 
   <label>
-    Local sources (one per line: project directory, library
-    directory, or .tar.gz package)
+    {$t("catalog.localSources")}
     <textarea bind:value={sourcesText} rows="3" spellcheck="false"></textarea>
   </label>
   <button type="button" disabled={busy || !inDesktopShell} onclick={scan}>
-    {busy ? "Scanning…" : "Scan local catalog"}
+    {busy ? $t("common.scanning") : $t("catalog.scanLocal")}
   </button>
 
   <div class="catalog-filters">
     <label>
-      Search
-      <input bind:value={query} type="search" placeholder="name, author…" />
+      {$t("common.search")}
+      <input bind:value={query} type="search" placeholder={$t("catalog.searchPlaceholder")} />
     </label>
     <label>
-      Dominant color
+      {$t("catalog.dominantColor")}
       <select bind:value={hue}>
         {#each hues as h (h)}
-          <option value={h}>{h === "all" ? "all colors" : h}</option>
+          <option value={h}>{h === "all" ? $t("catalog.allColors") : h}</option>
         {/each}
       </select>
     </label>
-    <div class="segmented" role="group" aria-label="Dark or light">
+    <div class="segmented" role="group" aria-label={$t("catalog.darkOrLight")}>
       {#each ["all", "dark", "light"] as mode (mode)}
         <button
           type="button"
@@ -239,7 +234,7 @@
           aria-pressed={darkness === mode}
           onclick={() => (darkness = mode as typeof darkness)}
         >
-          {mode}
+          {$t(`catalog.mode.${mode}`)}
         </button>
       {/each}
     </div>
@@ -247,8 +242,7 @@
 
   {#if filtered.length === 0}
     <p class="muted">
-      No themes match. Add a local project or package above and scan
-      again.
+      {$t("catalog.noMatch")}
     </p>
   {/if}
 
@@ -258,8 +252,8 @@
         {#if entry.tokens && currentTokens}
           <div class="split-preview catalog-split">
             <figure class="split-side">
-              <figcaption>Current</figcaption>
-              <ThemePreview tokens={currentTokens} label="Current" />
+              <figcaption>{$t("common.current")}</figcaption>
+              <ThemePreview tokens={currentTokens} label={$t("common.current")} />
             </figure>
             <figure class="split-side">
               <figcaption>{entry.name}</figcaption>
@@ -288,37 +282,37 @@
               <span
                 class="dominant-dot"
                 style="background: {safeColor(entry.dominantColor)}"
-                title="Dominant color {entry.dominantColor}"
-                aria-label="Dominant color {entry.dominantColor}"
+                title={$t("catalog.dominantColorLabel", { color: entry.dominantColor })}
+                aria-label={$t("catalog.dominantColorLabel", { color: entry.dominantColor })}
               ></span>
             {/if}
           </h3>
           {#if entry.description}<p class="muted">{entry.description}</p>{/if}
           <dl class="catalog-meta">
-            <dt>Author</dt>
-            <dd>{entry.author ?? "unknown"}</dd>
-            <dt>License</dt>
-            <dd>{entry.license ?? "not declared"}</dd>
-            <dt>Variant</dt>
+            <dt>{$t("catalog.author")}</dt>
+            <dd>{entry.author ?? $t("common.unknown")}</dd>
+            <dt>{$t("common.license")}</dt>
+            <dd>{entry.license ?? $t("catalog.notDeclared")}</dd>
+            <dt>{$t("catalog.variant")}</dt>
             <dd>
               {entry.isDark === null
-                ? "unknown"
+                ? $t("common.unknown")
                 : entry.isDark
                   ? "dark"
                   : "light"}
               {#if entry.hueFamily}· {entry.hueFamily}{/if}
             </dd>
-            <dt>Depends on</dt>
+            <dt>{$t("catalog.dependsOn")}</dt>
             <dd>
               {entry.dependencies.length > 0
                 ? entry.dependencies.join(", ")
                 : "—"}
             </dd>
             {#if entry.permissions.length > 0}
-              <dt>Permissions</dt>
+              <dt>{$t("adapter.permissions")}</dt>
               <dd>{entry.permissions.join(", ")}</dd>
             {/if}
-            <dt>Trust</dt>
+            <dt>{$t("adapter.trust")}</dt>
             <dd>{trustLabel(entry)}</dd>
           </dl>
           {#each entry.warnings as warning (warning)}
@@ -332,7 +326,7 @@
               disabled={!entry.tokens || tryingName === entry.name}
               onclick={() => onTry(entry)}
             >
-              {tryingName === entry.name ? "Trying…" : "Try live"}
+              {tryingName === entry.name ? $t("catalog.trying") : $t("catalog.tryLive")}
             </button>
             {#if entry.sourceKind === "local-package" && entry.sourcePath}
               <button
@@ -340,7 +334,7 @@
                 disabled={busy || !inDesktopShell}
                 onclick={() => planInstall(entry)}
               >
-                Plan install
+                {$t("common.planInstall")}
               </button>
             {/if}
           </div>
@@ -348,20 +342,22 @@
           {#if installPlan && installFor === entry.id}
             <div class="install-plan">
               <p>
-                Install to <code>{installPlan.installDir}</code> —
-                {installPlan.files.length} file(s).
+                {$t("catalog.installTo", {
+                  path: installPlan.installDir,
+                  count: installPlan.files.length,
+                })}
                 {#if installPlan.needsOverwriteApproval}
-                  Replacing existing files needs your approval.
+                  {$t("catalog.replaceNeedsApproval")}
                 {/if}
               </p>
               <label>
-                Install root
+                {$t("catalog.installRoot")}
                 <input bind:value={installRoot} autocomplete="off" />
               </label>
               {#if installPlan.needsOverwriteApproval}
                 <label class="approve">
                   <input type="checkbox" bind:checked={approveOverwrite} />
-                  I approve replacing the existing files
+                  {$t("catalog.approveReplace")}
                 </label>
               {/if}
               <button
@@ -370,7 +366,7 @@
                   (installPlan.needsOverwriteApproval && !approveOverwrite)}
                 onclick={applyInstall}
               >
-                Install package
+                {$t("common.installPackage")}
               </button>
             </div>
           {/if}

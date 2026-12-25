@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount } from "svelte";
   import { safeNumber } from "./cssSafe";
   import { displayPlan, displaySample } from "./api";
@@ -178,7 +179,7 @@
     if (plan.needsAutoRevert) {
       revertCountdown = 15;
       notice =
-        "Risky change: on a real apply the previous profile would be restored automatically unless you confirm within 15 s.";
+        $t("display.riskyChange");
       stopRevertTimerOnly();
       revertTimer = setInterval(() => {
         if (revertCountdown === null) return;
@@ -186,12 +187,12 @@
         if (revertCountdown <= 0) {
           stopRevert();
           reset();
-          notice = "Auto-revert: not confirmed in time, previous profile restored.";
+          notice = $t("display.autoReverted");
         }
       }, 1000);
     } else {
       notice =
-        "Plan is valid. Export the KDL below into your niri config (or the Studio overlay) to make it persistent.";
+        $t("display.planValid");
     }
   }
   function stopRevertTimerOnly() {
@@ -201,7 +202,7 @@
   function confirmKeep() {
     stopRevert();
     notice =
-      "Confirmed. Export the KDL below to persist this profile; temporary niri msg changes are forgotten when the config changes.";
+      $t("display.confirmed");
     if (draft) current = JSON.parse(JSON.stringify(draft)) as DisplayProfile;
     void refreshPlan().catch((e) => (error = errorMessage(e)));
   }
@@ -217,26 +218,26 @@
       aria-pressed={identify}
       onclick={() => (identify = !identify)}
     >
-      <span class="ring" aria-hidden="true"></span> IDENTIFY
+      <span class="ring" aria-hidden="true"></span> {$t("display.identify")}
     </button>
-    <h2 id="display-deck-heading"><span class="dot" aria-hidden="true"></span>DISPLAY DECK</h2>
-    <span class="active-count">{activeCount}/{draft?.outputs.length ?? 0} active</span>
+    <h2 id="display-deck-heading"><span class="dot" aria-hidden="true"></span>{$t("display.title")}</h2>
+    <span class="active-count">{$t("display.activeCount", { active: activeCount, total: draft?.outputs.length ?? 0 })}</span>
   </header>
 
   {#if !inDesktopShell}
-    <p class="muted">Open in the desktop shell to edit display profiles.</p>
+    <p class="muted">{$t("display.openInShell")}</p>
   {:else if error}
     <p class="error" role="alert">{error}</p>
   {:else if draft && transform}
     <div class="deck-body">
       <div class="canvas-wrap">
         <div class="canvas-tools">
-          <span class="layout-label">LAYOUT</span>
+          <span class="layout-label">{$t("display.layout")}</span>
           <span class="spacer"></span>
-          <button type="button" onclick={center}>◎ CENTER</button>
-          <button type="button" onclick={reset}>↺ RESET</button>
+          <button type="button" onclick={center}>{$t("display.center")}</button>
+          <button type="button" onclick={reset}>{$t("display.reset")}</button>
         </div>
-        <div class="canvas" role="application" aria-label="Display layout canvas">
+        <div class="canvas" role="application" aria-label={$t("display.canvasLabel")}>
           {#each draft.outputs as output, index (output.name)}
             <button
               type="button"
@@ -254,7 +255,7 @@
               onpointerdown={(e) => onPointerDown(e, output)}
               onpointermove={onPointerMove}
               onpointerup={onPointerUp}
-              aria-label={`Select ${output.name}`}
+              aria-label={$t("display.selectOutput", { name: output.name })}
             >
               {#if identify}
                 <span class="badge">{index + 1}</span>
@@ -266,27 +267,26 @@
         </div>
         {#if overlap.length}
           <p class="error" role="alert">
-            Overlap: {overlap.map(([a, b]) => `${a} × ${b}`).join(", ")} — the
-            compositor would move these automatically.
+            {$t("display.overlap", {
+              pairs: overlap.map(([a, b]) => `${a} × ${b}`).join(", "),
+            })}
           </p>
         {/if}
         <p class="muted small">
-          Sample profile. Live output discovery is unverified, so nothing here
-          changes your real displays; APPLY validates the plan and shows the
-          persistent KDL export.
+          {$t("display.sampleNote")}
         </p>
       </div>
 
       {#if selected}
-        <aside class="panel" aria-label="Selected output settings">
+        <aside class="panel" aria-label={$t("display.selectedSettings")}>
           <h3>
             {selected.name}
-            {#if selected.enabled}<span class="pill">ACTIVE</span>{/if}
+            {#if selected.enabled}<span class="pill">{$t("display.active")}</span>{/if}
           </h3>
-          <p class="muted">{selected.label ?? "Unknown display"}</p>
+          <p class="muted">{selected.label ?? $t("display.unknownDisplay")}</p>
 
           <label class="row">
-            <span>Enabled</span>
+            <span>{$t("common.enabled")}</span>
             <input
               type="checkbox"
               class="switch"
@@ -299,7 +299,7 @@
           </label>
 
           <label class="row">
-            <span>Resolution</span>
+            <span>{$t("display.resolution")}</span>
             <select
               value={String(
                 (selected.availableModes ?? [selected.mode]).findIndex(
@@ -318,7 +318,7 @@
           </label>
 
           <label class="row">
-            <span>Refresh</span>
+            <span>{$t("display.refresh")}</span>
             <select
               value={String(selected.mode.refreshMhz)}
               onchange={(e) =>
@@ -340,7 +340,7 @@
           </label>
 
           <label class="row">
-            <span>Scale</span>
+            <span>{$t("display.scale")}</span>
             <select
               value={String(selected.scaleMilli)}
               onchange={(e) =>
@@ -357,7 +357,7 @@
           </label>
 
           <label class="row">
-            <span>Rotation</span>
+            <span>{$t("display.rotation")}</span>
             <select
               value={selected.transform}
               onchange={(e) =>
@@ -369,12 +369,12 @@
               <option value="rotate-90">90° ↺</option>
               <option value="rotate-180">180°</option>
               <option value="rotate-270">270° ↺</option>
-              <option value="flipped">Flipped</option>
+              <option value="flipped">{$t("display.flipped")}</option>
             </select>
           </label>
 
           <div class="row">
-            <span>Position</span>
+            <span>{$t("display.position")}</span>
             <span class="position">
               <label>
                 X
@@ -412,15 +412,15 @@
                     .value as OutputConfig["vrr"],
                 })}
             >
-              <option value="off">Off</option>
-              <option value="on">On</option>
-              <option value="on-demand">On demand</option>
+              <option value="off">{$t("common.off")}</option>
+              <option value="on">{$t("common.on")}</option>
+              <option value="on-demand">{$t("display.onDemand")}</option>
             </select>
           </label>
           {#if selected.vrrSupported === false}
-            <p class="muted small">This output does not support VRR.</p>
+            <p class="muted small">{$t("display.vrrUnsupported")}</p>
           {:else if selected.vrrSupported === undefined}
-            <p class="muted small">VRR support unknown for this output.</p>
+            <p class="muted small">{$t("display.vrrUnknown")}</p>
           {/if}
         </aside>
       {/if}
@@ -437,17 +437,17 @@
         {/if}
         {#if plan.changes.length}
           <p>
-            Changes:
+            {$t("display.changes")}
             {#each plan.changes as change}
               <span class={["chip", { risky: change.risky }]}>
                 {change.output} {change.field}: {change.from} → {change.to}
-                {change.risky ? "(auto-revert)" : ""}
+                {change.risky ? $t("display.autoRevertSuffix") : ""}
               </span>
             {/each}
           </p>
         {/if}
         <details>
-          <summary>Persistent KDL export + temporary apply commands</summary>
+          <summary>{$t("display.kdlExport")}</summary>
           <pre>{plan.kdl}</pre>
           <pre>{plan.applyArgv.map((c) => c.join(" ")).join("\n")}</pre>
           <ul class="muted small">
@@ -466,10 +466,10 @@
     <footer class="deck-foot">
       {#if revertCountdown !== null}
         <span class="countdown" role="timer">
-          Reverting in {revertCountdown} s unless you confirm
+          {$t("display.revertingIn", { seconds: revertCountdown })}
         </span>
         <button type="button" class="apply" onclick={confirmKeep}>
-          KEEP CHANGES
+          {$t("display.keepChanges")}
         </button>
       {:else}
         <button
@@ -478,7 +478,7 @@
           disabled={busy || !plan?.valid}
           onclick={apply}
         >
-          APPLY
+          {$t("display.apply")}
         </button>
       {/if}
     </footer>

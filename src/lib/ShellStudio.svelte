@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount } from "svelte";
   import {
     profileSampleCompose,
@@ -19,7 +20,6 @@
   import {
     canExecuteSwitch,
     planNeedsStopConfirmation,
-    supportLabel,
     targetPreviewVars,
     verifiedActionCount,
   } from "./shellLogic.js";
@@ -128,21 +128,18 @@
 </script>
 
 <section aria-labelledby="shell-studio-heading" class="shell-studio">
-  <h2 id="shell-studio-heading">Shell Switching</h2>
+  <h2 id="shell-studio-heading">{$t("shell.title")}</h2>
   <p class="muted">
-    Pick a target shell, review the dry-run plan, and only then confirm.
-    Studio never stops a running shell without your explicit confirmation,
-    only ever signals the exact PID it started, and rolls back
-    automatically if the new shell fails its readiness check.
+    {$t("shell.intro")}
   </p>
 
   {#if !inDesktopShell}
-    <p class="muted">Desktop backend unavailable in this preview.</p>
+    <p class="muted">{$t("common.backendUnavailablePreview")}</p>
   {:else if error}
     <p class="error" role="alert">{error}</p>
   {/if}
 
-  <div class="picker" role="listbox" aria-label="Target shell">
+  <div class="picker" role="listbox" aria-label={$t("shell.targetShell")}>
     {#each shells as entry (entry.descriptor.id)}
       <button
         type="button"
@@ -157,12 +154,12 @@
           {entry.descriptor.runtime} · {entry.descriptor.compositors.join(", ")}
         </span>
         <span class="shell-meta">
-          {entry.installed ? "installed" : "not installed"} ·
-          {supportLabel(entry.supportStatus)}
-          {#if entry.recordedRunning}· running (recorded by Studio){/if}
+          {entry.installed ? $t("common.installed") : $t("common.notInstalled")} ·
+          {$t(`shell.support.${["tested", "untested", "not-installed"].includes(entry.supportStatus) ? entry.supportStatus : "unknown"}`)}
+          {#if entry.recordedRunning}{$t("shell.runningRecorded")}{/if}
         </span>
         <span class="shell-meta">
-          {verifiedActionCount(entry.descriptor)} verified actions
+          {$t("shell.verifiedActions", { count: verifiedActionCount(entry.descriptor) })}
         </span>
       </button>
     {/each}
@@ -171,16 +168,16 @@
   {#if selected}
     <div class="split" style={previewStyle}>
       <div class="split-pane">
-        <h3>Now</h3>
-        <p class="split-shell">{current?.descriptor.name ?? "No shell recorded"}</p>
+        <h3>{$t("shell.now")}</h3>
+        <p class="split-shell">{current?.descriptor.name ?? $t("shell.noShellRecorded")}</p>
         <p class="muted">
           {current
-            ? "Started by Studio; its exact PID is recorded for a safe stop."
-            : "Studio did not start the current shell, so it will not stop it. Stop it yourself first if needed."}
+            ? $t("shell.startedByStudio")
+            : $t("shell.notStartedByStudio")}
         </p>
       </div>
       <div class="split-pane target">
-        <h3>Target preview</h3>
+        <h3>{$t("shell.targetPreview")}</h3>
         <p class="split-shell">{selected.descriptor.name}</p>
         <div class="preview-bar" aria-hidden="true">
           <span class="preview-dot"></span>
@@ -194,14 +191,14 @@
   {/if}
 
   {#if plan}
-    <h3>Dry-run plan</h3>
+    <h3>{$t("shell.dryRunPlan")}</h3>
     <ol class="steps">
       {#each plan.steps as step (step.kind)}
         <li>
           <strong>{step.kind}</strong> — {step.description}
           {#if step.argv.length}<code>{step.argv.join(" ")}</code>{/if}
           {#if step.requiresConfirmation}
-            <span class="badge">needs your confirmation</span>
+            <span class="badge">{$t("shell.needsConfirmation")}</span>
           {/if}
         </li>
       {/each}
@@ -216,14 +213,15 @@
     {#if planNeedsStopConfirmation(plan)}
       <label class="guard">
         <input type="checkbox" bind:checked={confirmedStop} />
-        I confirm stopping the currently running shell
-        ({current?.descriptor.name ?? "recorded shell"}) by its exact PID.
+        {$t("shell.confirmStop", {
+          name: current?.descriptor.name ?? $t("shell.recordedShell"),
+        })}
       </label>
     {/if}
 
     <div class="actions">
       <button type="button" class="big secondary" disabled={busy} onclick={dryRun}>
-        Dry-run
+        {$t("shell.dryRun")}
       </button>
       <button
         type="button"
@@ -231,28 +229,28 @@
         disabled={busy || !executable}
         onclick={execute}
       >
-        Switch to {selected?.descriptor.name}
+        {$t("shell.switchTo", { name: selected?.descriptor.name ?? "" })}
       </button>
     </div>
   {/if}
 
   {#if report}
     <div class="report" role="status">
-      <h3>Result: {report.outcome}</h3>
+      <h3>{$t("shell.result", { outcome: report.outcome })}</h3>
       {#if report.executed.length}
-        <p>Executed: {report.executed.join(" → ")}</p>
+        <p>{$t("shell.executed", { steps: report.executed.join(" → ") })}</p>
       {/if}
       {#each report.notes as note (note)}<p class="muted">{note}</p>{/each}
     </div>
   {/if}
 
   {#if matrix}
-    <h3>Adapter support matrix</h3>
+    <h3>{$t("shell.supportMatrix")}</h3>
     <div class="matrix-wrap">
       <table class="matrix">
         <thead>
           <tr>
-            <th>Capability</th>
+            <th>{$t("shell.capability")}</th>
             {#each matrix.adapterIds as id (id)}<th>{id}</th>{/each}
           </tr>
         </thead>
@@ -273,10 +271,9 @@
   {/if}
 
   {#if profile}
-    <h3>Profile composition — bundle “{profile.bundleName}”</h3>
+    <h3>{$t("shell.profileComposition", { name: profile.bundleName })}</h3>
     <p class="muted">
-      Layers compose per domain; your keybinds always win over shell
-      defaults and survive theme/shell changes.
+      {$t("shell.layersIntro")}
     </p>
     <div class="domains">
       {#each Object.entries(profile.composed.domains) as [domain, values] (domain)}
@@ -293,7 +290,7 @@
         </div>
       {/each}
     </div>
-    <h4>Keybinds</h4>
+    <h4>{$t("shell.keybinds")}</h4>
     <ul class="keybinds">
       {#each profile.keybinds.effective as bind (bind.chord)}
         <li>
@@ -304,7 +301,7 @@
     </ul>
     {#each profile.keybinds.preservedUserChords as chord (chord)}
       <p class="warning">
-        Your {chord} bind was preserved; the shell default for it was shadowed.
+        {$t("shell.bindPreserved", { chord })}
       </p>
     {/each}
   {/if}

@@ -5,6 +5,10 @@ Open, extensible desktop customization and development platform for Linux
 customization projects — themes, widgets and plugins — without tying the
 project model to one compositor or shell.
 
+The GUI is localized in English and Slovak (top-bar EN/SK
+switcher, persisted choice, Slovak systems start in Slovak);
+see `docs/i18n.md`.
+
 > Status: **Milestones A–R complete in code, plus the 2026-12-25 audit-fix pass** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS honestly unknown, dotfiles rice import, and apply-path revalidation after a full code audit — see `docs/audit-2026-12-25.md`). SUDP 1.0 schemas, a sample
 > theme project, a zero-dependency fixture validator and the Rust core
 > crate (`crates/scarlix-core`: manifest + theme token model,

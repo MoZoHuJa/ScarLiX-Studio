@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { applyDoctor, applyUndo } from "./api";
   import type { CommandError, DoctorReport, UndoReport } from "./types";
 
@@ -75,11 +76,11 @@
   }
 </script>
 
-<div aria-label="Apply transaction for {destDir}">
+<div aria-label={$t("transaction.forPath", { path: destDir })}>
   {#if transactionId}
     <p class="muted">
-      Transaction <code>{transactionId}</code> in <code>{destDir}</code>
-      {#if backupDir}— backup in <code>{backupDir}</code>{/if}
+      {$t("transaction.inPath", { id: transactionId, path: destDir })}
+      {#if backupDir}{$t("transaction.backupIn", { path: backupDir })}{/if}
     </p>
   {/if}
   {#if error}
@@ -91,49 +92,52 @@
       disabled={busy || !inDesktopShell || !destDir.trim() || undoReport !== null}
       onclick={() => void undoLastApply()}
     >
-      {busy ? "Working…" : "Undo last apply"}
+      {busy ? $t("common.working") : $t("transaction.undoLast")}
     </button>
     <button
       type="button"
       disabled={busy || !inDesktopShell || !destDir.trim()}
       onclick={() => void runDoctor()}
     >
-      {busy ? "Working…" : "Doctor"}
+      {busy ? $t("common.working") : $t("transaction.doctor")}
     </button>
   </div>
 
   {#if undoReport}
     <p class="status-ok" aria-live="polite">
-      Undid transaction <code>{undoReport.transactionId}</code> in
-      <code>{undoReport.destDir}</code>: restored
-      {undoReport.restored.length} file(s){undoReport.restored.length
-        ? ` (${undoReport.restored.join(", ")})`
-        : ""}, removed
-      {undoReport.removed.length} file(s){undoReport.removed.length
-        ? ` (${undoReport.removed.join(", ")})`
-        : ""}.
+      {$t("transaction.undid", {
+        id: undoReport.transactionId,
+        path: undoReport.destDir,
+        restored: undoReport.restored.length,
+        restoredList: undoReport.restored.length
+          ? ` (${undoReport.restored.join(", ")})`
+          : "",
+        removed: undoReport.removed.length,
+        removedList: undoReport.removed.length
+          ? ` (${undoReport.removed.join(", ")})`
+          : "",
+      })}
     </p>
   {/if}
 
   {#if doctorReport}
     {#if doctorReport.healthy}
       <p class="status-ok" aria-live="polite">
-        Doctor: <code>{doctorReport.destDir}</code> is healthy.
+        {$t("transaction.doctorHealthy", { path: doctorReport.destDir })}
         {#if doctorReport.lastTransactionId}
-          Last transaction <code>{doctorReport.lastTransactionId}</code>.
+          {$t("transaction.lastTransaction", { id: doctorReport.lastTransactionId })}
         {/if}
       </p>
     {:else}
       <p class="status-warning" role="alert">
-        Doctor: <code>{doctorReport.destDir}</code> is not healthy — see
-        the findings below.
+        {$t("transaction.doctorUnhealthy", { path: doctorReport.destDir })}
         {#if doctorReport.lastTransactionId}
-          Last transaction <code>{doctorReport.lastTransactionId}</code>.
+          {$t("transaction.lastTransaction", { id: doctorReport.lastTransactionId })}
         {/if}
       </p>
     {/if}
     {#if doctorReport.findings.length > 0}
-      <ul aria-label="Doctor findings">
+      <ul aria-label={$t("transaction.doctorFindings")}>
         {#each doctorReport.findings as finding (finding.path + finding.status)}
           <li>
             <code>{finding.path}</code>: <strong>{finding.status}</strong>

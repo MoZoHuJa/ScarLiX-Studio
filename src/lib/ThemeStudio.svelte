@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -251,15 +252,15 @@
           ? await themeApplyExport(plan, approveOverwrite)
           : await adapterApplyExport(plan, approveOverwrite);
       exportNotice =
-        `Exported to ${report.destDir}: ` +
+        $t("common.exportedToPrefix", { path: report.destDir }) +
         (report.written.length
-          ? `wrote ${report.written.join(", ")}`
-          : "nothing to write") +
+          ? $t("common.wroteFiles", { files: report.written.join(", ") })
+          : $t("common.nothingToWrite")) +
         (report.unchanged.length
-          ? `; unchanged ${report.unchanged.join(", ")}`
+          ? $t("common.unchangedFiles", { files: report.unchanged.join(", ") })
           : "") +
         (report.transactionId
-          ? `; transaction ${report.transactionId}`
+          ? $t("common.transactionSuffix", { id: report.transactionId })
           : "") +
         ".";
       lastApply = report;
@@ -274,13 +275,12 @@
 </script>
 
 <section aria-labelledby="theme-studio-heading">
-  <h2 id="theme-studio-heading">Theme Studio</h2>
+  <h2 id="theme-studio-heading">{$t("nav.themeStudio")}</h2>
   <p>
-    Edit the universal design tokens of the open project. Changes are
-    validated by the backend; use “Save project” above to persist them.
+    {$t("theme.intro")}
   </p>
   {#if validating}
-    <p aria-live="polite">Validating tokens…</p>
+    <p aria-live="polite">{$t("theme.validatingTokens")}</p>
   {:else if validationError}
     <p class="status-error" role="alert">Validation unavailable: {validationError}</p>
   {:else if issues.length > 0}
@@ -288,7 +288,7 @@
       {issues.length} token issue(s) — see the fields below.
     </p>
   {:else}
-    <p class="status-ok" aria-live="polite">Tokens are valid.</p>
+    <p class="status-ok" aria-live="polite">{$t("theme.tokensValid")}</p>
   {/if}
 
   {#each groups as group (group)}
@@ -307,13 +307,13 @@
                   id="token-{field.path}"
                   type="color"
                   value={hex6(getValue(field.path))}
-                  aria-label="{field.label} color picker"
+                  aria-label={$t("common.colorPickerLabel", { label: field.label })}
                   oninput={(e) => setValue(field.path, e.currentTarget.value)}
                 />
                 <input
                   type="text"
                   value={String(getValue(field.path) ?? "")}
-                  aria-label="{field.label} hex value"
+                  aria-label={$t("common.hexValueLabel", { label: field.label })}
                   autocomplete="off"
                   spellcheck="false"
                   oninput={(e) => setValue(field.path, e.currentTarget.value)}
@@ -353,31 +353,29 @@
     </fieldset>
   {/each}
 
-  <h3>Preview (approximation)</h3>
+  <h3>{$t("theme.previewApprox")}</h3>
   <p>
-    Split comparison: the Midnight reference on the left, your current
-    draft on the right — same mock panel, two palettes. This is a token
-    preview only, not proof of how any target shell will render.
+    {$t("theme.splitIntro")}
   </p>
   {#snippet mockPanel(style: string, label: string)}
     <div class="preview" style={style} aria-label="{label} theme token preview">
       <div class="preview-panel">
         <span class="preview-dot preview-dot-primary"></span>
-        <span class="preview-panel-title">Panel</span>
+        <span class="preview-panel-title">{$t("theme.panel")}</span>
         <span class="preview-muted">12:00</span>
       </div>
       <div class="preview-card">
-        <p class="preview-card-title">Card title</p>
-        <p class="preview-muted">Muted text on an elevated surface.</p>
+        <p class="preview-card-title">{$t("theme.cardTitle")}</p>
+        <p class="preview-muted">{$t("theme.mutedText")}</p>
         <div class="preview-buttons">
-          <button type="button" class="preview-btn preview-btn-primary">Primary</button>
-          <button type="button" class="preview-btn preview-btn-secondary">Secondary</button>
-          <button type="button" class="preview-btn preview-btn-accent">Accent</button>
+          <button type="button" class="preview-btn preview-btn-primary">{$t("theme.primary")}</button>
+          <button type="button" class="preview-btn preview-btn-secondary">{$t("theme.secondary")}</button>
+          <button type="button" class="preview-btn preview-btn-accent">{$t("theme.accent")}</button>
         </div>
         <p class="preview-status">
-          <span class="preview-success">Success</span>
-          <span class="preview-warning">Warning</span>
-          <span class="preview-danger">Danger</span>
+          <span class="preview-success">{$t("theme.success")}</span>
+          <span class="preview-warning">{$t("theme.warning")}</span>
+          <span class="preview-danger">{$t("theme.danger")}</span>
         </p>
       </div>
       <div class="preview-swatches" aria-hidden="true">
@@ -391,22 +389,18 @@
   {/snippet}
   <div class="split-preview">
     <figure class="split-side">
-      <figcaption>Reference — Midnight</figcaption>
-      {@render mockPanel(referenceStyle, "Reference")}
+      <figcaption>{$t("theme.referenceMidnight")}</figcaption>
+      {@render mockPanel(referenceStyle, $t("theme.reference"))}
     </figure>
     <figure class="split-side">
-      <figcaption>Your draft</figcaption>
-      {@render mockPanel(previewStyle, "Draft")}
+      <figcaption>{$t("common.yourDraft")}</figcaption>
+      {@render mockPanel(previewStyle, $t("common.draft"))}
     </figure>
   </div>
 
-  <h3>Export theme</h3>
+  <h3>{$t("theme.export")}</h3>
   <p>
-    Exports to a directory you choose: the universal theme, or a
-    target adapter's native format (e.g. a Noctalia custom palette).
-    Planning never writes and never touches live target
-    configuration; applying shows the diff first and needs your
-    approval before replacing files.
+    {$t("theme.exportIntro")}
   </p>
   {#if exportError}
     <p class="status-error" role="alert">{exportError}</p>
@@ -429,9 +423,9 @@
     }}
   >
     <label>
-      Export target
-      <select bind:value={exportTarget} aria-label="Export target">
-        <option value="universal">Universal SUDP theme</option>
+      {$t("common.exportTarget")}
+      <select bind:value={exportTarget} aria-label={$t("common.exportTarget")}>
+        <option value="universal">{$t("theme.universalSudp")}</option>
         {#each adapters as adapter (adapter.id)}
           <option value={adapter.id}>{adapter.name}</option>
         {/each}
@@ -448,7 +442,7 @@
       </div>
     {/if}
     <label>
-      Export directory
+      {$t("common.exportDirectory")}
       <input
         bind:value={destPath}
         required
@@ -457,22 +451,22 @@
       />
     </label>
     <button type="submit" disabled={exportBusy || !inDesktopShell}>
-      {exportBusy ? "Working…" : "Plan export"}
+      {exportBusy ? $t("common.working") : $t("common.planExport")}
     </button>
   </form>
 
   {#if plan}
-    <h4>Export plan for <code>{plan.destDir}</code></h4>
+    <h4>{$t("common.exportPlanFor", { path: plan.destDir })}</h4>
     {#each plan.warnings ?? [] as warning (warning)}
       <p class="status-warning" role="note">{warning}</p>
     {/each}
-    <ul aria-label="Planned export files">
+    <ul aria-label={$t("common.plannedExportFiles")}>
       {#each plan.files as file (file.relativePath)}
         <li>
           <code>{file.relativePath}</code> — {file.action}
           <span class="muted">(sha256 {file.contentHash.slice(0, 12)}…)</span>
           {#if file.diff && file.diff.length > 0}
-            <ul aria-label="Token changes in {file.relativePath}">
+            <ul aria-label={$t("theme.tokenChangesIn", { path: file.relativePath })}>
               {#each file.diff as diff (diff.path)}
                 <li>
                   <code>{diff.path}</code> {diff.change}:
@@ -486,14 +480,13 @@
     </ul>
     {#if planStale}
       <p class="status-warning" role="alert">
-        Tokens or destination changed since planning — plan the export
-        again before applying.
+        {$t("theme.planStale")}
       </p>
     {/if}
     {#if needsApproval}
       <label class="approve">
         <input type="checkbox" bind:checked={approveOverwrite} />
-        I approve replacing the existing files listed above.
+        {$t("common.approveReplace")}
       </label>
     {/if}
     <button
@@ -502,7 +495,7 @@
       disabled={exportBusy || planStale || (needsApproval && !approveOverwrite)}
       onclick={() => void applyExport()}
     >
-      {exportBusy ? "Applying…" : "Apply export"}
+      {exportBusy ? $t("common.applying") : $t("common.applyExport")}
     </button>
   {/if}
 </section>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { adapterOptionsPreview } from "./api";
   import type { OptionField, OptionSchema, OptionsPreview } from "./types";
 
@@ -75,20 +76,20 @@
     <input
       type="search"
       bind:value={search}
-      placeholder="Search options…"
-      aria-label="Search options"
+      placeholder={$t("options.searchPlaceholder")}
+      aria-label={$t("options.search")}
     />
     <label class="toggle-label">
       <input type="checkbox" bind:checked={changedOnly} />
-      Changed only ({changedCount})
+      {$t("options.changedOnly", { count: changedCount })}
     </label>
     <button type="button" onclick={resetAll} disabled={changedCount === 0}>
-      Reset to defaults
+      {$t("options.resetDefaults")}
     </button>
   </div>
 
   {#if visibleFields.length === 0}
-    <p class="muted">No options match.</p>
+    <p class="muted">{$t("options.noMatch")}</p>
   {/if}
 
   {#each groups as group (group)}
@@ -99,7 +100,7 @@
           <div class={["option-field", isChanged(field) && "changed"]}>
             <label for="opt-{field.path}">
               {field.label}{field.required ? " *" : ""}
-              {#if isChanged(field)}<span class="changed-dot" aria-label="changed">●</span>{/if}
+              {#if isChanged(field)}<span class="changed-dot" aria-label={$t("options.changed")}>●</span>{/if}
               <code>{field.path}</code>
             </label>
             {#if field.description}
@@ -113,7 +114,7 @@
                   checked={Boolean(values[field.path] ?? field.default)}
                   onchange={(e) => setValue(field.path, e.currentTarget.checked)}
                 />
-                {values[field.path] ?? field.default ? "On" : "Off"}
+                {values[field.path] ?? field.default ? $t("common.on") : $t("common.off")}
               </label>
             {:else if field.kind === "choice"}
               <select
@@ -147,13 +148,13 @@
                   id="opt-{field.path}"
                   type="color"
                   value={String(values[field.path] ?? field.default).slice(0, 7)}
-                  aria-label="{field.label} color picker"
+                  aria-label={$t("common.colorPickerLabel", { label: field.label })}
                   oninput={(e) => setValue(field.path, e.currentTarget.value)}
                 />
                 <input
                   type="text"
                   value={String(values[field.path] ?? field.default)}
-                  aria-label="{field.label} hex value"
+                  aria-label={$t("common.hexValueLabel", { label: field.label })}
                   autocomplete="off"
                   spellcheck="false"
                   oninput={(e) => setValue(field.path, e.currentTarget.value)}
@@ -171,7 +172,7 @@
             {/if}
             {#if isChanged(field)}
               <p class="muted option-diff">
-                default {display(field.default)} → {display(values[field.path])}
+                {$t("options.defaultDiff", { from: display(field.default), to: display(values[field.path]) })}
               </p>
             {/if}
             {#each preview?.errors.filter((e) => e.path === field.path) ?? [] as issue (issue.message)}
@@ -184,21 +185,21 @@
   {/each}
 
   {#if previewError}
-    <p class="status-error" role="alert">Options preview unavailable: {previewError}</p>
+    <p class="status-error" role="alert">{$t("options.previewUnavailable", { message: previewError })}</p>
   {:else if preview}
     {#if preview.valid}
       <p class="status-ok" aria-live="polite">
-        Options are valid{preview.changed.length
-          ? ` — ${preview.changed.length} changed from defaults`
-          : " — all defaults"}.
+        {$t("options.valid")}{preview.changed.length
+          ? $t("options.changedFromDefaults", { count: preview.changed.length })
+          : $t("options.allDefaults")}.
       </p>
     {:else}
       <p class="status-error" role="alert">
-        {preview.errors.length} option issue(s) — see the fields above.
+        {$t("options.issues", { count: preview.errors.length })}
       </p>
     {/if}
     <details>
-      <summary>Rendered options (try-before-save preview)</summary>
+      <summary>{$t("options.renderedPreview")}</summary>
       <pre>{preview.rendered}</pre>
     </details>
   {/if}

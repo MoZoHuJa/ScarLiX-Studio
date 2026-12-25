@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount, untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -266,7 +267,7 @@
     try {
       const report = await widgetApplyExport(plan, approveOverwrite);
       notice =
-        `Exported to ${report.destDir}: ${report.written.length} file(s) written, ${report.unchanged.length} unchanged` +
+        $t("widget.exportedNotice", { path: report.destDir, written: report.written.length, unchanged: report.unchanged.length }) +
         (report.transactionId ? `; transaction ${report.transactionId}` : "") +
         `. Nothing was installed or executed.`;
       lastApply = report;
@@ -294,19 +295,15 @@
 </script>
 
 <section aria-labelledby="widget-studio-heading">
-  <h2 id="widget-studio-heading">Widget Studio</h2>
+  <h2 id="widget-studio-heading">{$t("widget.title")}</h2>
   <p class="muted">
-    Universal widget descriptor (intent only — data providers are allowlisted,
-    arbitrary commands are rejected by the backend). Editing the sample does
-    not modify any project on disk.
+    {$t("widget.intro")}
   </p>
 
   {#if templates.length}
-    <h3>Gallery — layer under the shell</h3>
+    <h3>{$t("widget.gallery")}</h3>
     <p class="muted">
-      Templates declare intent only: allowlisted providers, color as a token
-      role, placement under the shell. Perf class is an estimate from refresh
-      rate, not a measurement.
+      {$t("widget.galleryIntro")}
     </p>
     <div class="gallery">
       {#each templates as template (template.id)}
@@ -314,8 +311,11 @@
           <strong>{template.name}</strong>
           <span class="muted">{template.description}</span>
           <span class="muted">
-            {template.descriptor.layer?.anchor} · {template.descriptor.layer?.layer} layer ·
-            perf {template.perfClass}
+            {$t("widget.templateMeta", {
+              anchor: template.descriptor.layer?.anchor ?? "",
+              layer: template.descriptor.layer?.layer ?? "",
+              perf: template.perfClass,
+            })}
           </span>
         </button>
       {/each}
@@ -323,23 +323,23 @@
   {/if}
 
   {#if loadError}
-    <p class="status-error" role="alert">Sample widget unavailable: {loadError}</p>
+    <p class="status-error" role="alert">{$t("widget.sampleUnavailable", { message: loadError })}</p>
   {:else}
     <MonacoEditor
       bind:value={text}
       language="json"
-      ariaLabel="Widget descriptor JSON editor"
+      ariaLabel={$t("widget.descriptorEditor")}
       onchange={onEdit}
     />
   {/if}
 
   {#if validating}
-    <p aria-live="polite">Validating…</p>
+    <p aria-live="polite">{$t("common.validating")}</p>
   {:else if validation}
     {#if validation.valid}
-      <p class="status-ok" aria-live="polite">Descriptor is valid.</p>
+      <p class="status-ok" aria-live="polite">{$t("widget.descriptorValid")}</p>
     {:else}
-      <p class="status-error" role="alert">Descriptor diagnostics:</p>
+      <p class="status-error" role="alert">{$t("widget.descriptorDiagnostics")}</p>
       <ul>
         {#each validation.errors as issue (issue.path + issue.message)}
           <li><code>{issue.path}</code>: {issue.message}</li>
@@ -349,7 +349,7 @@
   {/if}
 
   {#if descriptor}
-    <h3>Preview (mock approximation)</h3>
+    <h3>{$t("widget.previewMock")}</h3>
     <div
       class="widget-preview"
       role="img"
@@ -374,20 +374,21 @@
         {/if}
       {/each}
       <p class="muted">
-        Placeholder values; live data providers are not run in Studio.
-        Refresh default {descriptor.refresh?.defaultIntervalMs} ms.
+        {$t("widget.placeholderValues", {
+          ms: descriptor.refresh?.defaultIntervalMs ?? "",
+        })}
       </p>
     </div>
 
     {#if renderModel}
-      <h3>Render model (core logic, sample values)</h3>
-      <div class="widget-preview" aria-label="Evaluated widget preview">
+      <h3>{$t("widget.renderModel")}</h3>
+      <div class="widget-preview" aria-label={$t("widget.evaluatedPreview")}>
         {#each renderModel.components as component, i (i)}
           <div style={component.color ? `color:${safeColor(component.color)}` : ""}>
             <span>{component.label ?? component.type}</span>
             <strong>{component.text}</strong>
             {#if component.colorRole}
-              <span class="muted">role {component.colorRole}</span>
+              <span class="muted">{$t("widget.roleSuffix", { role: component.colorRole })}</span>
             {/if}
             {#if component.progress !== undefined && component.progress !== null}
               <progress max="1" value={component.progress}></progress>
@@ -396,34 +397,34 @@
         {/each}
         {#if renderModel.missingProviders.length}
           <p class="muted">
-            Missing values shown as dashes: {renderModel.missingProviders.join(", ")}
+            {$t("widget.missingProviders", { providers: renderModel.missingProviders.join(", ") })}
           </p>
         {/if}
       </div>
     {/if}
 
-    <h3>Required permissions</h3>
+    <h3>{$t("widget.requiredPermissions")}</h3>
     {#if requiredPermissions.length === 0}
-      <p class="muted">None declared.</p>
+      <p class="muted">{$t("common.noneDeclared")}</p>
     {:else}
       <ul>
         {#each requiredPermissions as permission (permission)}
           <li>
             <code>{permission}</code>
             — {permissions.find((p) => p.id === permission)?.description ??
-              "unknown permission"}
+              $t("common.unknownPermission")}
           </li>
         {/each}
       </ul>
     {/if}
 
-    <h3>Noctalia compatibility</h3>
+    <h3>{$t("widget.noctaliaCompatibility")}</h3>
     <button
       type="button"
       disabled={busy || !inDesktopShell || !validation?.valid}
       onclick={loadCompatibility}
     >
-      Check compatibility report
+      {$t("widget.checkCompatibility")}
     </button>
     {#if compatError}
       <p class="status-error" role="alert">{compatError}</p>
@@ -439,7 +440,7 @@
       </ul>
     {/if}
 
-    <h3>Export</h3>
+    <h3>{$t("common.export")}</h3>
     {#if error}
       <p class="status-error" role="alert">{error}</p>
     {/if}
@@ -461,17 +462,17 @@
       }}
     >
       <label>
-        Target
+        {$t("common.target")}
         <select bind:value={exportTarget} onchange={() => (planStale = plan !== null)}>
-          <option value="universal">Universal SUDP descriptor</option>
+          <option value="universal">{$t("widget.universalDescriptor")}</option>
           <option value="scarlix.noctalia">
-            Noctalia plugin scaffold (uses Plugin Studio manifest)
+            {$t("widget.noctaliaScaffold")}
           </option>
         </select>
       </label>
       {#if exportTarget === "scarlix.noctalia"}
         <label>
-          plugin_api (lowest required plugin API level)
+          {$t("widget.pluginApiLabel")}
           <input
             type="number"
             min="1"
@@ -481,12 +482,10 @@
           />
         </label>
         <p class="muted">
-          plugin_api is the lowest plugin API level your plugin requires —
-          it is not the Noctalia shell version. The tested range is
-          3..=63 for Noctalia 5.8.0.
+          {$t("widget.pluginApiNote")}
         </p>
         <label>
-          Target Noctalia version (optional)
+          {$t("widget.targetNoctaliaVersion")}
           <input
             bind:value={targetVersion}
             placeholder="5.8.0"
@@ -497,7 +496,7 @@
         </label>
         {#if assessmentError}
           <p class="status-error" role="alert">
-            Plugin API assessment unavailable: {assessmentError}
+            {$t("widget.assessmentUnavailable", { message: assessmentError })}
           </p>
         {:else if assessment}
           <p
@@ -508,21 +507,24 @@
                 : "status-warning"}
             aria-live="polite"
           >
-            Plugin API: <strong>{assessment.status}</strong> — {assessment.message}
+            {$t("widget.pluginApiStatus", { status: assessment.status, message: assessment.message })}
           </p>
           <p class="muted">
-            Required level {assessment.requiredApi}, scaffold writes
-            {assessment.scaffoldApi}, supported
-            {assessment.minSupportedApi}..={assessment.maxSupportedApi},
-            tested with Noctalia {assessment.testedNoctaliaVersion}
+            {$t("widget.requiredLevel", {
+              required: assessment.requiredApi,
+              scaffold: assessment.scaffoldApi,
+              min: assessment.minSupportedApi,
+              max: assessment.maxSupportedApi,
+              version: assessment.testedNoctaliaVersion,
+            })}
             {#if assessment.targetVersion}
-              (target {assessment.targetVersion})
+              {$t("widget.targetSuffix", { version: assessment.targetVersion })}
             {/if}.
           </p>
         {/if}
       {/if}
       <label>
-        Destination directory
+        {$t("common.destinationDirectory")}
         <input
           bind:value={destPath}
           required
@@ -532,15 +534,15 @@
         />
       </label>
       <button type="submit" disabled={busy || !inDesktopShell || !validation?.valid}>
-        {busy ? "Working…" : "Plan export"}
+        {busy ? $t("common.working") : $t("common.planExport")}
       </button>
     </form>
 
     {#if plan}
-      <h4>Export plan ({plan.adapterId})</h4>
+      <h4>{$t("widget.exportPlan", { adapter: plan.adapterId })}</h4>
       {#if planStale}
         <p class="status-warning" role="alert">
-          Descriptor or destination changed since planning — plan again before applying.
+          {$t("widget.planStale")}
         </p>
       {/if}
       <ul>
@@ -554,7 +556,7 @@
       {#if needsApproval}
         <label class="approve">
           <input type="checkbox" bind:checked={approveOverwrite} />
-          I approve replacing the existing files listed above.
+          {$t("common.approveReplace")}
         </label>
       {/if}
       <button
@@ -562,7 +564,7 @@
         disabled={busy || planStale || (needsApproval && !approveOverwrite)}
         onclick={applyExport}
       >
-        {busy ? "Applying…" : "Apply export"}
+        {busy ? $t("common.applying") : $t("common.applyExport")}
       </button>
     {/if}
   {/if}

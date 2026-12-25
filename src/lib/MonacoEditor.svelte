@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onDestroy, onMount } from "svelte";
 
   /**
@@ -11,7 +12,7 @@
   let {
     value = $bindable(""),
     language = "json",
-    ariaLabel = "Code editor",
+    ariaLabel = $t("editor.codeEditor"),
     onchange,
   }: {
     value?: string;
@@ -84,7 +85,7 @@
 
 {#if loadError}
   <p class="status-warning" role="note">
-    Monaco failed to load ({loadError}); using a plain text editor instead.
+    {$t("editor.monacoFailed", { message: loadError })}
   </p>
   <textarea
     aria-label={ariaLabel}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
@@ -103,8 +104,8 @@
     void run(async () => {
       capabilities = await aiValidateProvider(config(), probe);
       notice = probe
-        ? "Provider endpoint contacted (no project data sent)."
-        : "Provider configuration is valid. Nothing was sent.";
+        ? $t("ai.endpointContacted")
+        : $t("ai.configValid");
     });
   }
 
@@ -138,8 +139,8 @@
       );
       consent = false;
       notice = proposal.valid
-        ? "Proposal received and validated. Review it below; nothing was applied."
-        : "Proposal received but failed validation. It cannot be applied.";
+        ? $t("ai.proposalReceivedValid")
+        : $t("ai.proposalReceivedInvalid");
     });
   }
 
@@ -179,7 +180,7 @@
       });
       onApplyTokens(applied);
       notice =
-        "Approved proposal applied to the token draft. It is unsaved until you save the project.";
+        $t("ai.approvedApplied");
       proposal = null;
       preview = null;
       verified = null;
@@ -193,13 +194,9 @@
 </script>
 
 <section aria-labelledby="ai-heading">
-  <h2 id="ai-heading">AI Assistant</h2>
+  <h2 id="ai-heading">{$t("ai.title")}</h2>
   <p class="muted">
-    Optional theme proposals from a local or cloud OpenAI-compatible
-    provider. Nothing is sent without showing you the exact request
-    first and your explicit consent for that request. API keys are
-    read from an environment variable only — never stored here or in
-    the project. AI output is validated before it can be applied.
+    {$t("ai.intro")}
   </p>
 
   {#if error}
@@ -210,39 +207,39 @@
   {/if}
 
   <fieldset>
-    <legend>Provider</legend>
-    <div class="preview-buttons" role="group" aria-label="Provider preset">
+    <legend>{$t("ai.provider")}</legend>
+    <div class="preview-buttons" role="group" aria-label={$t("ai.providerPreset")}>
       <button
         type="button"
         aria-pressed={kind === "local"}
         onclick={() => usePreset("local")}
       >
-        Local endpoint
+        {$t("ai.localEndpoint")}
       </button>
       <button
         type="button"
         aria-pressed={kind === "cloud"}
         onclick={() => usePreset("cloud")}
       >
-        Cloud API
+        {$t("ai.cloudApi")}
       </button>
     </div>
     <label>
-      Endpoint (OpenAI-compatible base URL)
+      {$t("ai.endpointLabel")}
       <input bind:value={endpoint} autocomplete="off" spellcheck="false" />
     </label>
     <label>
-      Model
+      {$t("ai.model")}
       <input
         bind:value={model}
         required
-        placeholder={kind === "local" ? "model name on your server" : "model name"}
+        placeholder={kind === "local" ? $t("ai.modelNameServer") : $t("ai.modelName")}
         autocomplete="off"
         spellcheck="false"
       />
     </label>
     <label>
-      API key environment variable (name only, never the key)
+      {$t("ai.apiKeyEnvLabel")}
       <input
         bind:value={apiKeyEnv}
         placeholder="OPENAI_API_KEY"
@@ -251,7 +248,7 @@
       />
     </label>
     <label>
-      Timeout (seconds)
+      {$t("ai.timeout")}
       <input type="number" min="1" max="300" bind:value={timeoutSecs} />
     </label>
     <div class="preview-buttons">
@@ -260,26 +257,26 @@
         disabled={busy || !inDesktopShell || !model.trim()}
         onclick={() => validate(false)}
       >
-        Validate configuration
+        {$t("ai.validateConfig")}
       </button>
       <button
         type="button"
         disabled={busy || !inDesktopShell || !model.trim()}
         onclick={() => validate(true)}
       >
-        {busy ? "Working…" : "Validate and contact endpoint (/models)"}
+        {busy ? $t("common.working") : $t("ai.validateAndContact")}
       </button>
     </div>
     {#if capabilities}
-      <dl aria-label="Provider capabilities">
-        <dt>Provider</dt>
+      <dl aria-label={$t("ai.providerCapabilities")}>
+        <dt>{$t("ai.provider")}</dt>
         <dd>{capabilities.providerId} ({capabilities.kind})</dd>
-        <dt>Endpoint / model</dt>
+        <dt>{$t("ai.endpointModel")}</dt>
         <dd>{capabilities.endpoint} / {capabilities.model}</dd>
-        <dt>API key</dt>
-        <dd>{capabilities.apiKeyConfigured ? "configured in environment" : "not configured"}</dd>
-        <dt>Consent</dt>
-        <dd>required before every request</dd>
+        <dt>{$t("ai.apiKey")}</dt>
+        <dd>{capabilities.apiKeyConfigured ? $t("ai.keyConfigured") : $t("ai.keyNotConfigured")}</dd>
+        <dt>{$t("ai.consent")}</dt>
+        <dd>{$t("ai.consentRequired")}</dd>
       </dl>
       {#each capabilities.warnings as warning (warning)}
         <p class="status-warning" role="note">{warning}</p>
@@ -288,53 +285,52 @@
   </fieldset>
 
   <fieldset>
-    <legend>Theme proposal</legend>
+    <legend>{$t("ai.themeProposal")}</legend>
     <label>
-      Brief
+      {$t("ai.brief")}
       <textarea
         bind:value={brief}
         rows="3"
-        placeholder="e.g. calm dark forest theme, muted greens, warm accent"
-        aria-label="Theme brief"
+        placeholder={$t("ai.briefPlaceholder")}
+        aria-label={$t("ai.themeBrief")}
       ></textarea>
     </label>
     <p class="muted">
       {tokens
-        ? "The current draft tokens would be included so the model can revise them."
-        : "No project tokens are open; only the brief would be sent."}
+        ? $t("ai.tokensIncluded")
+        : $t("ai.noTokensOpen")}
     </p>
     <button
       type="button"
       disabled={busy || !inDesktopShell || !model.trim() || !brief.trim()}
       onclick={showPreview}
     >
-      Preview exact request
+      {$t("ai.previewRequest")}
     </button>
 
     {#if preview && previewCurrent}
-      <div aria-label="Request preview">
-        <h3>Exact request — nothing sent yet</h3>
+      <div aria-label={$t("ai.requestPreview")}>
+        <h3>{$t("ai.exactRequest")}</h3>
         <dl>
-          <dt>To</dt>
+          <dt>{$t("ai.to")}</dt>
           <dd>{preview.providerId} ({preview.kind}) at {preview.endpoint}</dd>
-          <dt>Model</dt>
+          <dt>{$t("ai.model")}</dt>
           <dd>{preview.model}</dd>
-          <dt>Project data</dt>
-          <dd>{preview.sendsProjectData ? "current draft tokens included below" : "none, brief only"}</dd>
+          <dt>{$t("ai.projectData")}</dt>
+          <dd>{preview.sendsProjectData ? $t("ai.currentTokensBelow") : $t("ai.noneBriefOnly")}</dd>
         </dl>
         <label>
-          System message
-          <textarea readonly rows="6" value={preview.system} aria-label="System message"></textarea>
+          {$t("ai.systemMessage")}
+          <textarea readonly rows="6" value={preview.system} aria-label={$t("ai.systemMessage")}></textarea>
         </label>
         <label>
-          User message
-          <textarea readonly rows="10" value={preview.prompt} aria-label="User message"></textarea>
+          {$t("ai.userMessage")}
+          <textarea readonly rows="10" value={preview.prompt} aria-label={$t("ai.userMessage")}></textarea>
         </label>
         <label class="approve">
           <input type="checkbox" bind:checked={consent} />
           <span>
-            I consent to sending exactly the content above to
-            {preview.endpoint} for this one request.
+            {$t("ai.consentText", { endpoint: preview.endpoint })}
           </span>
         </label>
         <button
@@ -342,25 +338,27 @@
           disabled={busy || !consent}
           onclick={generate}
         >
-          {busy ? "Generating…" : "Send request and generate proposal"}
+          {busy ? $t("palette.generating") : $t("ai.sendAndGenerate")}
         </button>
       </div>
     {:else if preview}
       <p class="status-warning" role="note">
-        Configuration, brief or tokens changed since the preview.
-        Preview the exact request again before sending.
+        {$t("ai.previewStale")}
       </p>
     {/if}
 
     {#if proposal}
-      <div aria-label="Proposal review">
+      <div aria-label={$t("ai.proposalReview")}>
         <h3>
-          Proposal from {proposal.providerId} / {proposal.model} —
-          {proposal.valid ? "valid" : "invalid"}
+          {$t("ai.proposalFrom", {
+            provider: proposal.providerId,
+            model: proposal.model,
+            validity: proposal.valid ? $t("common.valid") : $t("common.invalid"),
+          })}
         </h3>
         {#if !proposal.valid}
           <p class="status-error" role="alert">
-            This proposal failed validation and cannot be applied:
+            {$t("ai.proposalInvalid")}
           </p>
           <ul>
             {#each proposal.issues as issue (issue.path + issue.message)}
@@ -368,22 +366,22 @@
             {/each}
           </ul>
         {:else if proposal.tokens}
-          <ul class="palette" aria-label="Proposed color palette">
+          <ul class="palette" aria-label={$t("ai.proposedPalette")}>
             {#each Object.entries(proposal.tokens.colors) as [name, hex] (name)}
               <li class="swatch">
                 <div
                   class="swatch-color"
                   style="background-color: {safeColor(hex)}"
                   role="img"
-                  aria-label="{name} color {hex}"
+                  aria-label={$t("common.colorLabel", { name, hex })}
                 ></div>
                 <div class="swatch-label">{name} <code>{hex}</code></div>
               </li>
             {/each}
           </ul>
           {#if proposal.diff.length > 0}
-            <h4>Changes vs current draft</h4>
-            <ul aria-label="Token diff">
+            <h4>{$t("ai.changesVsDraft")}</h4>
+            <ul aria-label={$t("ai.tokenDiff")}>
               {#each proposal.diff as diff (diff.path)}
                 <li>
                   <code>{diff.path}</code>: {diff.change}
@@ -393,22 +391,24 @@
               {/each}
             </ul>
           {:else}
-            <p class="muted">No token changes vs the current draft.</p>
+            <p class="muted">{$t("ai.noTokenChanges")}</p>
           {/if}
           {#if verified}
             {#if verified.valid}
               <p>
-                Verified (schema, roles, text contrast ≥ 4.5). Proposal hash
-                <code>{verified.proposalHash.slice(0, 16)}…</code>
+                {$t("ai.verifiedHash", { hash: verified.proposalHash.slice(0, 16) })}
               </p>
               <label>
                 <input type="checkbox" bind:checked={approved} />
-                I approve applying exactly this proposal
+                {$t("ai.approveProposal")}
               </label>
             {:else}
               <p class="status-error" role="alert">
-                Verification failed:
-                {verified.issues.map((i) => `${i.path}: ${i.message}`).join("; ")}
+                {$t("ai.verificationFailed", {
+                  issues: verified.issues
+                    .map((i) => `${i.path}: ${i.message}`)
+                    .join("; "),
+                })}
               </p>
             {/if}
           {/if}
@@ -417,14 +417,14 @@
             disabled={busy || !tokens || !verified?.valid || !approved}
             onclick={applyProposal}
           >
-            Apply approved proposal to token draft
+            {$t("ai.applyProposal")}
           </button>
           {#if !tokens}
-            <p class="muted">Open a project first to apply a proposal.</p>
+            <p class="muted">{$t("ai.openProjectFirst")}</p>
           {/if}
         {/if}
         <details>
-          <summary>Raw model output (redacted excerpt)</summary>
+          <summary>{$t("ai.rawOutput")}</summary>
           <pre>{proposal.rawExcerpt}</pre>
         </details>
       </div>
@@ -433,20 +433,23 @@
 
   {#if agentInfo}
     <details>
-      <summary>Agent interface (agent-info discovery)</summary>
+      <summary>{$t("ai.agentInterface")}</summary>
       <p class="muted">
-        {agentInfo.format} {agentInfo.formatVersion} · Studio {agentInfo.studioVersion}
-        · exports: {agentInfo.exportFormats.join(", ")}
+        {$t("ai.agentInfoLine", {
+          format: agentInfo.format,
+          formatVersion: agentInfo.formatVersion,
+          studioVersion: agentInfo.studioVersion,
+          exports: agentInfo.exportFormats.join(", "),
+        })}
       </p>
       <ul>
         {#each agentInfo.operations as op (op.id)}
           <li>
             <code>{op.id}</code> — {op.description}
             <span class="muted">
-              ({op.mutating ? "mutating" : "read-only"}{op.requiresApproval
-                ? ", approval required"
-                : ""}; bounds:
-              {op.parameters
+              ({op.mutating ? $t("ai.mutating") : $t("ai.readOnly")}{op.requiresApproval
+                ? $t("ai.approvalRequiredSuffix")
+                : ""}{$t("ai.boundsSuffix", { bounds: op.parameters
                 .map(
                   (param) =>
                     `${param.name}${param.required ? "*" : ""}` +
@@ -455,7 +458,7 @@
                       : "") +
                     (param.maxLength ? ` ≤${param.maxLength}B` : ""),
                 )
-                .join(", ")})
+                .join(", ") })}
             </span>
           </li>
         {/each}

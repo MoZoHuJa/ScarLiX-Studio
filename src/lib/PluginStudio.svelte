@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount } from "svelte";
   import {
     permissionsList,
@@ -110,32 +111,29 @@
 </script>
 
 <section aria-labelledby="plugin-studio-heading">
-  <h2 id="plugin-studio-heading">Plugin Studio</h2>
+  <h2 id="plugin-studio-heading">{$t("plugin.title")}</h2>
   <p class="muted">
-    Universal plugin manifest. A plugin is executable behavior — Studio only
-    validates and translates the manifest; it never executes, installs or
-    enables plugin code. The Noctalia scaffold export in Widget Studio uses
-    this manifest.
+    {$t("plugin.intro")}
   </p>
 
   {#if loadError}
-    <p class="status-error" role="alert">Sample plugin unavailable: {loadError}</p>
+    <p class="status-error" role="alert">{$t("plugin.sampleUnavailable", { message: loadError })}</p>
   {:else}
     <MonacoEditor
       bind:value={pluginJson}
       language="json"
-      ariaLabel="Plugin manifest JSON editor"
+      ariaLabel={$t("plugin.manifestEditor")}
       onchange={onEdit}
     />
   {/if}
 
   {#if validating}
-    <p aria-live="polite">Validating…</p>
+    <p aria-live="polite">{$t("common.validating")}</p>
   {:else if validation}
     {#if validation.valid}
-      <p class="status-ok" aria-live="polite">Manifest is valid.</p>
+      <p class="status-ok" aria-live="polite">{$t("plugin.manifestValid")}</p>
     {:else}
-      <p class="status-error" role="alert">Manifest diagnostics:</p>
+      <p class="status-error" role="alert">{$t("plugin.manifestDiagnostics")}</p>
       <ul>
         {#each validation.errors as issue (issue.path + issue.message)}
           <li><code>{issue.path}</code>: {issue.message}</li>
@@ -145,41 +143,38 @@
   {/if}
 
   {#if manifest}
-    <h3>Summary</h3>
+    <h3>{$t("common.summary")}</h3>
     <dl>
-      <dt>Id</dt>
+      <dt>{$t("common.id")}</dt>
       <dd><code>{manifest.id}</code></dd>
-      <dt>Runtime</dt>
+      <dt>{$t("plugin.runtime")}</dt>
       <dd>
         {manifest.runtime?.kind}
         {#if manifest.runtime?.apiConstraint}({manifest.runtime.apiConstraint}){/if}
       </dd>
-      <dt>Entrypoint</dt>
+      <dt>{$t("plugin.entrypoint")}</dt>
       <dd><code>{manifest.entrypoint}</code></dd>
-      <dt>Targets</dt>
+      <dt>{$t("adapter.targets")}</dt>
       <dd>{(manifest.targets ?? []).join(", ")}</dd>
     </dl>
 
-    <h3>Declared permissions</h3>
+    <h3>{$t("plugin.declaredPermissions")}</h3>
     {#if (manifest.permissions ?? []).length === 0}
-      <p class="muted">None declared.</p>
+      <p class="muted">{$t("common.noneDeclared")}</p>
     {:else}
       <ul>
         {#each manifest.permissions ?? [] as permission (permission)}
           <li>
             <code>{permission}</code>
             — {permissions.find((p) => p.id === permission)?.description ??
-              "unknown permission"}
+              $t("common.unknownPermission")}
           </li>
         {/each}
       </ul>
     {/if}
-    <h3>Release checklist</h3>
+    <h3>{$t("plugin.releaseChecklist")}</h3>
     <p class="muted">
-      Community-source review rules as a checklist: version sync between
-      plugin.toml and catalog.toml, thumbnail/README/translations,
-      declared dependencies, no obfuscated or remotely-fetched code.
-      Paste what you are about to release; Studio only checks text.
+      {$t("plugin.checklistIntro")}
     </p>
     <label>
       plugin.toml
@@ -187,15 +182,15 @@
         placeholder={'id = "author/plugin"\nversion = "1.0.0"\nplugin_api = 3'}></textarea>
     </label>
     <label>
-      catalog.toml (when releasing into a source)
+      {$t("plugin.catalogTomlLabel")}
       <textarea bind:value={releaseCatalogToml} rows="4" spellcheck="false"></textarea>
     </label>
     <label>
-      Files in the plugin directory (one per line)
+      {$t("plugin.filesLabel")}
       <textarea bind:value={releaseFiles} rows="5" spellcheck="false"></textarea>
     </label>
     <label>
-      Entry script text (optional, for the code review check)
+      {$t("plugin.entryScriptLabel")}
       <textarea bind:value={releaseEntry} rows="4" spellcheck="false"></textarea>
     </label>
     <button
@@ -204,7 +199,7 @@
       disabled={checklistBusy || !inDesktopShell}
       onclick={() => void runChecklist()}
     >
-      {checklistBusy ? "Checking…" : "Run release checklist"}
+      {checklistBusy ? $t("common.checking") : $t("plugin.runChecklist")}
     </button>
     {#if checklistError}
       <p class="status-error" role="alert">{checklistError}</p>
@@ -213,10 +208,10 @@
       <p aria-live="polite" class={checklist.ready ? "status-ok" : "status-error"}>
         {checklist.pluginId} {checklist.version} —
         {checklist.ready
-          ? "no failing checks; review warnings before submitting."
-          : "failing checks must be fixed before release."}
+          ? $t("plugin.noFailingChecks")
+          : $t("plugin.failingChecks")}
       </p>
-      <ul class="checklist" aria-label="Release checklist results">
+      <ul class="checklist" aria-label={$t("plugin.checklistResults")}>
         {#each checklist.items as checkItem (checkItem.id)}
           <li class="check-{checkItem.status}">
             <strong>{checkItem.status}</strong> {checkItem.label}
@@ -227,9 +222,7 @@
     {/if}
 
     <p class="muted">
-      Permissions are a review aid in Studio. Noctalia's plugin.toml has no
-      permission declarations — its plugins are trusted code — so the target
-      does not enforce this list.
+      {$t("plugin.permissionsNote")}
     </p>
   {/if}
 </section>

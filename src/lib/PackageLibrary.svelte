@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { untrack } from "svelte";
   import {
     packageExport,
@@ -131,7 +132,7 @@
       uninstallId = report.manifest.id;
       uninstallVersion = report.manifest.version;
       exportSanitization = report.sanitization;
-      notice = `Package exported to ${report.archivePath} (${report.archiveSize} bytes, sha256 ${report.archiveSha256.slice(0, 12)}…).`;
+      notice = $t("package.exportedNotice", { path: report.archivePath, size: report.archiveSize, sha: report.archiveSha256.slice(0, 12) });
     });
   }
 
@@ -140,7 +141,7 @@
       inspect = await packageInspect(archivePath.trim());
       uninstallId = inspect.manifest.id;
       uninstallVersion = inspect.manifest.version;
-      notice = "Package inspected. Nothing was extracted or executed.";
+      notice = $t("package.inspectedNotice");
     });
   }
 
@@ -161,7 +162,7 @@
     void run(async () => {
       const report = await packageInstallApply(plan, approveOverwrite);
       notice =
-        `Installed to ${report.installDir} (${report.written.length} written, ${report.unchanged.length} unchanged)` +
+        $t("package.installedNotice", { path: report.installDir, written: report.written.length, unchanged: report.unchanged.length }) +
         (report.transactionId ? `; transaction ${report.transactionId}` : "") +
         `.`;
       lastTransaction = {
@@ -191,7 +192,7 @@
     void run(async () => {
       const report = await packageUninstallApply(plan, approveModified);
       notice =
-        `Uninstalled ${plan.packageId} ${plan.version} (${report.deleted.length} deleted, ${report.missing.length} already missing)` +
+        $t("package.uninstalledNotice", { id: plan.packageId, version: plan.version, deleted: report.deleted.length, missing: report.missing.length }) +
         (report.transactionId ? `; transaction ${report.transactionId}` : "") +
         `.`;
       if (report.warnings.length > 0) {
@@ -208,15 +209,9 @@
 </script>
 
 <section aria-labelledby="packages-heading">
-  <h2 id="packages-heading">Package Library</h2>
+  <h2 id="packages-heading">{$t("package.title")}</h2>
   <p class="muted">
-    Deterministic .tar.gz packages with checksum-verified manifests.
-    Inspecting a package extracts and executes nothing; install and
-    uninstall are plan/apply into your own directory, and uninstall
-    deletes only files Studio recorded at install time. Packages can
-    carry a component lockfile pinning exact source commits and an
-    HMAC-SHA256 signature (shared-key proof, not a public publisher
-    identity — no Ed25519 dependency is bundled).
+    {$t("package.intro")}
   </p>
 
   {#if error}
@@ -235,51 +230,47 @@
   {/if}
 
   <fieldset>
-    <legend>Export open project as package</legend>
+    <legend>{$t("package.exportProject")}</legend>
     {#if projectPath}
       <p class="muted">
-        Project: <code>{projectPath}</code>. The project manifest must
-        declare a license. Save the project first — export packages
-        what is on disk.
+        {$t("package.projectLine", { path: projectPath })}
       </p>
     {:else}
-      <p class="muted">Open a project first to export it as a package.</p>
+      <p class="muted">{$t("package.openProjectFirst")}</p>
     {/if}
     <label>
-      Destination archive
+      {$t("package.destinationArchive")}
       <input bind:value={exportDest} autocomplete="off" spellcheck="false" />
     </label>
     <label class="approve">
       <input type="checkbox" bind:checked={approveExportOverwrite} />
-      <span>Replace the destination archive if it already exists</span>
+      <span>{$t("package.replaceArchive")}</span>
     </label>
     {#if exportLockfile}
       <p class="muted">
-        Lockfile ready: {exportLockfile.components.length} component(s)
-        pinned on the {exportLockfile.channel} channel — it will be
-        embedded in this export.
+        {$t("package.lockfileReady", {
+          count: exportLockfile.components.length,
+          channel: exportLockfile.channel,
+        })}
       </p>
     {/if}
     <label class="approve">
       <input type="checkbox" bind:checked={signExport} />
-      <span>Sign the package manifest (HMAC-SHA256, shared key)</span>
+      <span>{$t("package.signManifest")}</span>
     </label>
     {#if signExport}
       <div class="seed-inputs">
         <label>
-          Signer label
-          <input bind:value={signer} placeholder="your name or handle" autocomplete="off" />
+          {$t("package.signerLabel")}
+          <input bind:value={signer} placeholder={$t("package.signerPlaceholder")} autocomplete="off" />
         </label>
         <label>
-          Key environment variable (name only — never the key)
+          {$t("package.keyEnvLabel")}
           <input bind:value={signingKeyEnv} autocomplete="off" spellcheck="false" />
         </label>
       </div>
       <p class="muted">
-        The key is read from that environment variable at export time
-        and never stored in the project, the package or any log. An
-        HMAC proves a holder of the shared key produced the package;
-        it is not a public publisher identity.
+        {$t("package.keyNote")}
       </p>
     {/if}
     <button
@@ -291,15 +282,15 @@
         (signExport && !signer.trim())}
       onclick={exportPackage}
     >
-      {busy ? "Working…" : "Export package"}
+      {busy ? $t("common.working") : $t("package.export")}
     </button>
 
     {#if exportSanitization}
-      <div aria-label="Export sanitization report">
-        <h3>Export sanitization</h3>
+      <div aria-label={$t("package.sanitizationReport")}>
+        <h3>{$t("package.exportSanitization")}</h3>
         {#if exportSanitization.findings.length === 0}
           <p class="status-ok">
-            Nothing personal was found — the export was already clean.
+            {$t("package.nothingPersonal")}
           </p>
         {:else}
           <ul>
@@ -312,7 +303,7 @@
           </ul>
         {/if}
         <details>
-          <summary>What is never tracked or exported</summary>
+          <summary>{$t("capture.neverTracked")}</summary>
           <ul class="checklist">
             {#each exportSanitization.checklist as item (item.id)}
               <li class="check-pass">
@@ -327,9 +318,9 @@
   </fieldset>
 
   <fieldset>
-    <legend>Inspect and install</legend>
+    <legend>{$t("package.inspectAndInstall")}</legend>
     <label>
-      Package archive
+      {$t("package.archive")}
       <input
         bind:value={archivePath}
         placeholder="~/scarlix-package.tar.gz"
@@ -338,7 +329,7 @@
       />
     </label>
     <label>
-      Install root (your directory, no root needed)
+      {$t("package.installRootLabel")}
       <input bind:value={installRoot} autocomplete="off" spellcheck="false" />
     </label>
     <div class="preview-buttons">
@@ -347,83 +338,91 @@
         disabled={busy || !inDesktopShell || !archivePath.trim()}
         onclick={inspectPackage}
       >
-        Inspect package
+        {$t("package.inspect")}
       </button>
       <button
         type="button"
         disabled={busy || !inDesktopShell || !archivePath.trim() || !installRoot.trim()}
         onclick={planInstall}
       >
-        Plan install
+        {$t("common.planInstall")}
       </button>
     </div>
 
     {#if inspect}
-      <div aria-label="Package inspection">
+      <div aria-label={$t("package.inspectionLabel")}>
         <h3>
           {inspect.manifest.name} {inspect.manifest.version}
           (<code>{inspect.manifest.id}</code>)
         </h3>
         <dl>
-          <dt>Publisher / author</dt>
+          <dt>{$t("package.publisherAuthor")}</dt>
           <dd>{inspect.manifest.publisher ?? inspect.manifest.author}</dd>
-          <dt>License</dt>
+          <dt>{$t("common.license")}</dt>
           <dd>{inspect.manifest.license}</dd>
-          <dt>Compatibility</dt>
+          <dt>{$t("package.compatibility")}</dt>
           <dd>
-            SUDP {inspect.manifest.sudpCompatibility}, SDK
-            {inspect.manifest.sdkCompatibility}
+            {$t("package.compatibilityLine", {
+              sudp: inspect.manifest.sudpCompatibility,
+              sdk: inspect.manifest.sdkCompatibility,
+            })}
           </dd>
-          <dt>Permissions</dt>
+          <dt>{$t("adapter.permissions")}</dt>
           <dd>
             {inspect.manifest.permissions?.length
               ? inspect.manifest.permissions.join(", ")
-              : "none declared"}
+              : $t("adapter.noneDeclared")}
           </dd>
-          <dt>Signature</dt>
+          <dt>{$t("package.signature")}</dt>
           <dd>
             {inspect.signatureStatus.status}
             {#if inspect.signatureStatus.signer}
-              — {inspect.signatureStatus.algorithm} by
-              {inspect.signatureStatus.signer}
+              {$t("package.signatureBy", {
+                algorithm: inspect.signatureStatus.algorithm ?? "",
+                signer: inspect.signatureStatus.signer,
+              })}
             {/if}
           </dd>
           {#if inspect.manifest.lockfile}
-            <dt>Lockfile</dt>
+            <dt>{$t("package.lockfile")}</dt>
             <dd>
-              {inspect.manifest.lockfile.channel} channel,
-              {inspect.manifest.lockfile.components.length} component(s)
-              pinned to exact commits
+              {$t("package.lockfileLine", {
+                channel: inspect.manifest.lockfile.channel,
+                count: inspect.manifest.lockfile.components.length,
+              })}
             </dd>
           {/if}
-          <dt>Files</dt>
-          <dd>{inspect.fileCount} files, {inspect.totalSize} bytes</dd>
-          <dt>Archive sha256</dt>
+          <dt>{$t("common.files")}</dt>
+          <dd>{$t("package.filesLine", { count: inspect.fileCount, size: inspect.totalSize })}</dd>
+          <dt>{$t("package.archiveSha256")}</dt>
           <dd><code>{inspect.archiveSha256}</code></dd>
         </dl>
         {#each inspect.warnings as warning (warning)}
           <p class="status-warning" role="note">{warning}</p>
         {/each}
-        <ul aria-label="Package files">
+        <ul aria-label={$t("package.filesLabel")}>
           {#each inspect.manifest.files as file (file.path)}
-            <li><code>{file.path}</code> ({file.size} bytes)</li>
+            <li><code>{file.path}</code> {$t("common.sizeBytes", { size: file.size })}</li>
           {/each}
         </ul>
       </div>
     {/if}
 
     {#if installPlan && installPlanKey === installKey}
-      <div aria-label="Install plan">
-        <h3>Install plan</h3>
+      <div aria-label={$t("package.installPlan")}>
+        <h3>{$t("package.installPlan")}</h3>
         <p>
-          {installPlan.manifest.name} {installPlan.manifest.version} by
-          {installPlan.manifest.publisher ?? installPlan.manifest.author}
-          → <code>{installPlan.installDir}</code>
+          {$t("package.installPlanLine", {
+            name: installPlan.manifest.name,
+            version: installPlan.manifest.version,
+            author: installPlan.manifest.publisher ?? installPlan.manifest.author,
+            path: installPlan.installDir,
+          })}
         </p>
         {#each installPlan.warnings ?? [] as warning (warning)}
           <p class="status-warning" role="note">{warning}</p>
         {/each}
-        <ul aria-label="Planned file changes">
+        <ul aria-label={$t("package.plannedChanges")}>
           {#each installPlan.files as file (file.path)}
             <li><code>{file.path}</code>: {file.action}</li>
           {/each}
@@ -431,7 +430,7 @@
         {#if installPlan.needsOverwriteApproval}
           <label class="approve">
             <input type="checkbox" bind:checked={approveOverwrite} />
-            <span>I approve replacing the existing installed files above</span>
+            <span>{$t("package.approveReplaceInstalled")}</span>
           </label>
         {/if}
         <button
@@ -440,20 +439,20 @@
             (installPlan.needsOverwriteApproval && !approveOverwrite)}
           onclick={applyInstall}
         >
-          {busy ? "Installing…" : "Apply install"}
+          {busy ? $t("common.installing") : $t("common.applyInstall")}
         </button>
       </div>
     {:else if installPlan}
       <p class="status-warning" role="note">
-        Archive or install root changed since planning. Plan again.
+        {$t("package.installPlanStale")}
       </p>
     {/if}
   </fieldset>
 
   <fieldset>
-    <legend>Uninstall</legend>
+    <legend>{$t("package.uninstall")}</legend>
     <label>
-      Package id
+      {$t("package.packageId")}
       <input
         bind:value={uninstallId}
         placeholder="org.example.my-theme"
@@ -462,7 +461,7 @@
       />
     </label>
     <label>
-      Version
+      {$t("common.version")}
       <input
         bind:value={uninstallVersion}
         placeholder="1.0.0"
@@ -479,22 +478,24 @@
         !installRoot.trim()}
       onclick={planUninstall}
     >
-      Plan uninstall
+      {$t("package.planUninstall")}
     </button>
 
     {#if uninstallPlan && uninstallPlanKey === uninstallKey}
-      <div aria-label="Uninstall plan">
+      <div aria-label={$t("package.uninstallPlan")}>
         <h3>
-          Uninstall {uninstallPlan.packageId} {uninstallPlan.version}
+          {$t("package.uninstallTitle", {
+            id: uninstallPlan.packageId,
+            version: uninstallPlan.version,
+          })}
         </h3>
         <p class="muted">
-          Only files recorded at install time in
-          <code>{uninstallPlan.installDir}</code> are deleted.
+          {$t("package.onlyRecordedDeleted", { path: uninstallPlan.installDir })}
         </p>
         {#each uninstallPlan.warnings ?? [] as warning (warning)}
           <p class="status-warning" role="note">{warning}</p>
         {/each}
-        <ul aria-label="Planned deletions">
+        <ul aria-label={$t("package.plannedDeletions")}>
           {#each uninstallPlan.files as file (file.path)}
             <li><code>{file.path}</code>: {file.action}</li>
           {/each}
@@ -503,7 +504,7 @@
           <label class="approve">
             <input type="checkbox" bind:checked={approveModified} />
             <span>
-              I approve deleting files that were modified since install
+              {$t("package.approveDeleteModified")}
             </span>
           </label>
         {/if}
@@ -513,12 +514,12 @@
             (uninstallPlan.needsModifiedApproval && !approveModified)}
           onclick={applyUninstall}
         >
-          {busy ? "Uninstalling…" : "Apply uninstall"}
+          {busy ? $t("package.uninstalling") : $t("package.applyUninstall")}
         </button>
       </div>
     {:else if uninstallPlan}
       <p class="status-warning" role="note">
-        Uninstall inputs changed since planning. Plan again.
+        {$t("package.uninstallPlanStale")}
       </p>
     {/if}
   </fieldset>

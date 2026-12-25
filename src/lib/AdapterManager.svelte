@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "./i18n";
   import { onMount } from "svelte";
   import {
     adapterDetectEnvironment,
@@ -91,26 +92,24 @@
 </script>
 
 <section aria-labelledby="adapter-heading">
-  <h2 id="adapter-heading">Adapter Manager</h2>
+  <h2 id="adapter-heading">{$t("adapter.title")}</h2>
   <p>
-    Built-in adapters translate the universal SUDP project to a target.
-    Compatibility is reported per feature — never as a single percentage.
-    Exporting never writes into live target configuration.
+    {$t("adapter.intro")}
   </p>
 
   {#if !inDesktopShell}
-    <p role="note">Adapter information is unavailable outside the desktop shell.</p>
+    <p role="note">{$t("adapter.unavailableOutside")}</p>
   {:else if error}
     <p class="status-error" role="alert">{error}</p>
   {:else if busy && adapters.length === 0}
-    <p aria-live="polite">Loading adapters…</p>
+    <p aria-live="polite">{$t("adapter.loading")}</p>
   {:else}
     <label>
-      Adapter
+      {$t("adapter.adapter")}
       <select
         bind:value={selectedId}
         onchange={() => void loadDetails(selectedId)}
-        aria-label="Select adapter"
+        aria-label={$t("adapter.select")}
       >
         {#each adapters as adapter (adapter.id)}
           <option value={adapter.id}>{adapter.name} ({adapter.id})</option>
@@ -120,51 +119,51 @@
 
     {#if selected}
       <dl>
-        <dt>Version / SDK</dt>
-        <dd>{selected.version} / requires SDK {selected.sdkCompatibility}</dd>
-        <dt>Description</dt>
+        <dt>{$t("adapter.versionSdk")}</dt>
+        <dd>{selected.version} / {$t("adapter.requiresSdk", { version: selected.sdkCompatibility })}</dd>
+        <dt>{$t("common.description")}</dt>
         <dd>{selected.description}</dd>
-        <dt>Trust</dt>
+        <dt>{$t("adapter.trust")}</dt>
         <dd>
-          {selected.entrypoint.kind} (compiled in; no native plugins are loaded)
+          {$t("adapter.compiledIn", { kind: selected.entrypoint.kind })}
         </dd>
-        <dt>Permissions</dt>
-        <dd>{selected.permissions.join(", ") || "none declared"}</dd>
-        <dt>Targets</dt>
+        <dt>{$t("adapter.permissions")}</dt>
+        <dd>{selected.permissions.join(", ") || $t("adapter.noneDeclared")}</dd>
+        <dt>{$t("adapter.targets")}</dt>
         <dd>
           {#each selected.targets as target (target.id)}
             {target.id}
             {#if target.version.tested.length > 0}
-              — tested: {target.version.tested.join(", ")}
+              {$t("adapter.testedVersions", { versions: target.version.tested.join(", ") })}
             {:else}
-              — no tested version claimed
+              {$t("adapter.noTestedVersion")}
             {/if}
             {#if target.version.minimum && target.version.maximum}
-              (declared support: {target.version.minimum} – {target.version.maximum})
+              {$t("adapter.declaredSupport", { min: target.version.minimum, max: target.version.maximum })}
             {/if}
           {/each}
         </dd>
-        <dt>Theme export</dt>
-        <dd>{selected.capabilities.theme.export ? "yes" : "no"}</dd>
+        <dt>{$t("adapter.themeExport")}</dt>
+        <dd>{selected.capabilities.theme.export ? $t("common.yes") : $t("common.no")}</dd>
       </dl>
     {/if}
 
     {#if busy}
-      <p aria-live="polite">Loading adapter details…</p>
+      <p aria-live="polite">{$t("adapter.loadingDetails")}</p>
     {/if}
 
     {#if environment}
-      <h3>Environment detection</h3>
+      <h3>{$t("adapter.envDetection")}</h3>
       <p aria-live="polite">
         {#if environment.installed === null}
-          Cannot determine whether {environment.targetId} is installed.
+          {$t("adapter.cannotDetermine", { target: environment.targetId })}
         {:else if environment.installed}
-          {environment.targetId} {environment.version ?? "(version unknown)"} detected
+          {$t("adapter.detected", { target: environment.targetId, version: environment.version ?? $t("adapter.versionUnknown") })}
           {environment.versionTested
-            ? "— this version is tested."
-            : "— this version is not in the tested list."}
+            ? $t("adapter.versionTested")
+            : $t("adapter.versionNotTested")}
         {:else}
-          {environment.targetId} was not detected on this machine.
+          {$t("adapter.notDetected", { target: environment.targetId })}
         {/if}
       </p>
       {#if environment.warning}
@@ -178,10 +177,7 @@
     {#if optionSchema}
       <h3>{optionSchema.title}</h3>
       <p class="muted">
-        Declared by the adapter as a schema (v{optionSchema.schemaVersion});
-        Studio renders this form from it and the backend validates every
-        value. Try-before-save: nothing is written here — options take
-        effect when you plan an export in Theme Studio.
+        {$t("adapter.schemaIntro", { version: optionSchema.schemaVersion })}
       </p>
       <SchemaOptions
         schema={optionSchema}
@@ -191,8 +187,8 @@
     {/if}
 
     {#if capabilities}
-      <h3>Capabilities</h3>
-      <ul aria-label="Adapter capabilities">
+      <h3>{$t("adapter.capabilities")}</h3>
+      <ul aria-label={$t("adapter.capabilitiesLabel")}>
         {#each capabilities.capabilities as cap (cap.id)}
           <li>
             <code>{cap.id}</code>: <strong>{cap.status}</strong>
@@ -202,19 +198,21 @@
       </ul>
     {/if}
 
-    <h3>Compatibility report</h3>
+    <h3>{$t("adapter.compatibilityReport")}</h3>
     {#if !manifest}
-      <p>Create or open a project to see per-feature compatibility findings.</p>
+      <p>{$t("adapter.createOrOpen")}</p>
     {:else if report}
       <p>
-        Target {report.targetId}
-        {#if report.targetVersion}(tested version {report.targetVersion}){/if}:
-        {report.findings.filter((f) => f.status === "native").length} native,
-        {report.findings.filter((f) => f.status === "adapted").length} adapted,
-        {report.findings.filter((f) => f.status === "partial").length} partial,
-        {report.findings.filter((f) => f.status === "unsupported").length} unsupported.
+        {$t("adapter.targetSummary", { target: report.targetId })}
+        {#if report.targetVersion}{$t("adapter.testedVersionSuffix", { version: report.targetVersion })}{/if}:
+        {$t("adapter.compatibilityCounts", {
+          native: report.findings.filter((f) => f.status === "native").length,
+          adapted: report.findings.filter((f) => f.status === "adapted").length,
+          partial: report.findings.filter((f) => f.status === "partial").length,
+          unsupported: report.findings.filter((f) => f.status === "unsupported").length,
+        })}
       </p>
-      <ul aria-label="Compatibility findings">
+      <ul aria-label={$t("adapter.compatibilityFindings")}>
         {#each report.findings as finding (finding.id)}
           <li>
             <code>{finding.featurePath}</code>: <strong>{finding.status}</strong>
@@ -223,19 +221,16 @@
         {/each}
       </ul>
     {:else if !busy}
-      <p>No compatibility report loaded.</p>
+      <p>{$t("adapter.noReport")}</p>
     {/if}
   {/if}
 
-  <h3>Apply transactions</h3>
+  <h3>{$t("adapter.applyTransactions")}</h3>
   <p>
-    Every apply records a transaction with a backup in its destination.
-    Enter a destination an export was applied to (for example from
-    Theme Studio, including in an earlier session) to check it with
-    Doctor or undo its last apply.
+    {$t("adapter.transactionsIntro")}
   </p>
   <label>
-    Destination directory
+    {$t("common.destinationDirectory")}
     <input
       bind:value={transactionDest}
       placeholder="~/exports/my-theme"
