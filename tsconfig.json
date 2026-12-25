@@ -1,1 +1,31 @@
-{"compilerOptions":{"isolatedModules":true,"lib":["ES2022","DOM","DOM.Iterable"],"module":"ESNext","moduleResolution":"bundler","resolveJsonModule":true,"skipLibCheck":true,"strict":true,"target":"ES2022","types":["svelte","vite/client"],"useDefineForClassFields":true},"include":["src/**/*.ts","src/**/*.svelte","vite.config.ts"]}
+{
+  "compilerOptions": {
+    "isolatedModules": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022",
+    "types": [
+      "svelte",
+      "vite/client"
+    ],
+    "useDefineForClassFields": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.svelte",
+    "vite.config.ts"
+  ],
+  "contentMappers": [
+    {
+      "package": "@sveltejs/ts-content-mapper"
+    }
+  ]
+}

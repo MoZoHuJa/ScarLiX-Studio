@@ -12,7 +12,7 @@ serde_json = "1"
 sha2 = "0.11"
 # Milestone F: blocking OpenAI-compatible HTTP client (rustls) for the
 # AI provider; synchronous like the rest of the core, no async runtime.
-ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 # Milestone F: deterministic .tar.gz packages.
 tar = "0.4"
 flate2 = "1"

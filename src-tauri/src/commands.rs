@@ -13,6 +13,21 @@ use scarlix_core::{
 };
 use serde::Serialize;
 
+/// Run a blocking command body on Tauri's blocking thread pool so
+/// filesystem, network and other long operations never block the UI
+/// thread (audit S11). Command bodies stay synchronous and testable
+/// as `*_blocking` functions; the async wrappers below are the only
+/// entry points exposed to the frontend.
+async fn blocking<T, F>(work: F) -> T
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .expect("blocking command task panicked")
+}
+
 /// Sample project embedded from the repository examples, parsed and
 /// validated through scarlix-core so the UI exercises the real model.
 const SAMPLE_MANIFEST: &str = include_str!("../../examples/themes/midnight/project.sudp.json");
@@ -137,11 +152,14 @@ fn expand_path(path: &str) -> Result<PathBuf, CommandError> {
 }
 
 fn sample_tokens() -> Result<ThemeTokens, CommandError> {
-    theme_sample_tokens()
+    theme_sample_tokens_blocking()
 }
 
-#[tauri::command]
-pub fn project_create(path: String, name: String, id: String) -> Result<ProjectView, CommandError> {
+pub fn project_create_blocking(
+    path: String,
+    name: String,
+    id: String,
+) -> Result<ProjectView, CommandError> {
     let dir = expand_path(&path)?;
     let meta = ProjectMeta {
         id,
@@ -156,15 +174,13 @@ pub fn project_create(path: String, name: String, id: String) -> Result<ProjectV
     project_view(&path, data)
 }
 
-#[tauri::command]
-pub fn project_open(path: String) -> Result<ProjectView, CommandError> {
+pub fn project_open_blocking(path: String) -> Result<ProjectView, CommandError> {
     let dir = expand_path(&path)?;
     let data = storage::open_project(&dir)?;
     project_view(&path, data)
 }
 
-#[tauri::command]
-pub fn project_save(
+pub fn project_save_blocking(
     path: String,
     manifest: ProjectManifest,
     tokens: Option<ThemeTokens>,
@@ -174,8 +190,7 @@ pub fn project_save(
     project_view(&path, data)
 }
 
-#[tauri::command]
-pub fn project_validate(path: String) -> Result<ValidationReport, CommandError> {
+pub fn project_validate_blocking(path: String) -> Result<ValidationReport, CommandError> {
     let dir = expand_path(&path)?;
     let issues = storage::validate_project(&dir)?;
     Ok(ValidationReport {
@@ -190,8 +205,7 @@ pub fn project_validate(path: String) -> Result<ValidationReport, CommandError> 
     })
 }
 
-#[tauri::command]
-pub fn project_get_summary(path: String) -> Result<ProjectSummary, CommandError> {
+pub fn project_get_summary_blocking(path: String) -> Result<ProjectSummary, CommandError> {
     let dir = expand_path(&path)?;
     Ok(storage::project_summary(&dir)?)
 }
@@ -200,8 +214,7 @@ fn env_var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-#[tauri::command]
-pub fn app_get_environment() -> EnvironmentInfo {
+pub fn app_get_environment_blocking() -> EnvironmentInfo {
     EnvironmentInfo {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         core_version: scarlix_core::VERSION.to_string(),
@@ -213,8 +226,9 @@ pub fn app_get_environment() -> EnvironmentInfo {
     }
 }
 
-#[tauri::command]
-pub fn sudp_validate_manifest(manifest_json: String) -> Result<ValidationReport, CommandError> {
+pub fn sudp_validate_manifest_blocking(
+    manifest_json: String,
+) -> Result<ValidationReport, CommandError> {
     if manifest_json.trim().is_empty() {
         return Err(CommandError::new(
             "MANIFEST_EMPTY",
@@ -237,13 +251,11 @@ pub fn sudp_validate_manifest(manifest_json: String) -> Result<ValidationReport,
     })
 }
 
-#[tauri::command]
-pub fn sudp_sample_manifest() -> String {
+pub fn sudp_sample_manifest_blocking() -> String {
     SAMPLE_MANIFEST.to_string()
 }
 
-#[tauri::command]
-pub fn theme_sample_tokens() -> Result<ThemeTokens, CommandError> {
+pub fn theme_sample_tokens_blocking() -> Result<ThemeTokens, CommandError> {
     let tokens = ThemeTokens::from_json(SAMPLE_TOKENS)
         .map_err(|e| CommandError::new("SAMPLE_TOKENS_INVALID", e.to_string()))?;
     let errors = tokens.validate();
@@ -261,13 +273,11 @@ pub fn theme_sample_tokens() -> Result<ThemeTokens, CommandError> {
     }
 }
 
-#[tauri::command]
-pub fn theme_get_token_metadata() -> Vec<TokenMetadata> {
+pub fn theme_get_token_metadata_blocking() -> Vec<TokenMetadata> {
     theme_engine::token_metadata()
 }
 
-#[tauri::command]
-pub fn theme_validate(tokens: ThemeTokens) -> ValidationReport {
+pub fn theme_validate_blocking(tokens: ThemeTokens) -> ValidationReport {
     let errors = tokens.validate();
     ValidationReport {
         valid: errors.is_empty(),
@@ -284,8 +294,7 @@ pub fn theme_validate(tokens: ThemeTokens) -> ValidationReport {
 /// Plan a universal theme export of the given (possibly unsaved)
 /// manifest+tokens into `dest_path`. Planning never writes; the UI
 /// shows the plan and diff before `theme_apply_export` is called.
-#[tauri::command]
-pub fn theme_plan_export(
+pub fn theme_plan_export_blocking(
     manifest: ProjectManifest,
     tokens: ThemeTokens,
     dest_path: String,
@@ -297,8 +306,7 @@ pub fn theme_plan_export(
 /// Apply a plan previously returned by `theme_plan_export`.
 /// Replacing existing files requires `approve_overwrite`; the core
 /// re-validates the plan and refuses stale or altered plans.
-#[tauri::command]
-pub fn theme_apply_export(
+pub fn theme_apply_export_blocking(
     plan: ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, CommandError> {
@@ -329,8 +337,7 @@ pub struct PaletteCatalog {
     pub image_limits: String,
 }
 
-#[tauri::command]
-pub fn theme_palette_catalog() -> PaletteCatalog {
+pub fn theme_palette_catalog_blocking() -> PaletteCatalog {
     PaletteCatalog {
         modes: palette::palette_modes(),
         offline_palettes: palette::offline_palettes(),
@@ -342,8 +349,7 @@ fn parse_mode(mode: &str) -> Result<PaletteMode, CommandError> {
     Ok(PaletteMode::parse(mode)?)
 }
 
-#[tauri::command]
-pub fn theme_generate_from_image(
+pub fn theme_generate_from_image_blocking(
     base_tokens: ThemeTokens,
     image_path: String,
     mode: String,
@@ -356,8 +362,7 @@ pub fn theme_generate_from_image(
     )?)
 }
 
-#[tauri::command]
-pub fn theme_generate_from_seeds(
+pub fn theme_generate_from_seeds_blocking(
     base_tokens: ThemeTokens,
     seed_colors: Vec<String>,
     mode: String,
@@ -369,8 +374,7 @@ pub fn theme_generate_from_seeds(
     )?)
 }
 
-#[tauri::command]
-pub fn theme_generate_offline(
+pub fn theme_generate_offline_blocking(
     base_tokens: ThemeTokens,
     palette_id: String,
     mode: String,
@@ -384,8 +388,7 @@ pub fn theme_generate_offline(
 
 /// Atomically specialise the whole token set to dark or light
 /// (J3). Same-variant is a verbatim no-op in the core.
-#[tauri::command]
-pub fn theme_specialize_variant(
+pub fn theme_specialize_variant_blocking(
     tokens: ThemeTokens,
     variant: String,
 ) -> Result<ThemeTokens, CommandError> {
@@ -395,18 +398,15 @@ pub fn theme_specialize_variant(
     )?)
 }
 
-#[tauri::command]
-pub fn theme_variant_pair(tokens: ThemeTokens) -> Result<VariantPair, CommandError> {
+pub fn theme_variant_pair_blocking(tokens: ThemeTokens) -> Result<VariantPair, CommandError> {
     Ok(palette::variant_pair(&tokens)?)
 }
 
-#[tauri::command]
-pub fn theme_export_formats() -> Vec<ExportFormatInfo> {
+pub fn theme_export_formats_blocking() -> Vec<ExportFormatInfo> {
     export_formats::export_formats()
 }
 
-#[tauri::command]
-pub fn theme_plan_format_export(
+pub fn theme_plan_format_export_blocking(
     manifest: ProjectManifest,
     tokens: ThemeTokens,
     dest_path: String,
@@ -418,8 +418,7 @@ pub fn theme_plan_format_export(
     )?)
 }
 
-#[tauri::command]
-pub fn theme_apply_format_export(
+pub fn theme_apply_format_export_blocking(
     plan: ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, CommandError> {
@@ -429,24 +428,21 @@ pub fn theme_apply_format_export(
     )?)
 }
 
-#[tauri::command]
-pub fn theme_import_colors(
+pub fn theme_import_colors_blocking(
     json: String,
     fallback_tokens: ThemeTokens,
 ) -> Result<ImportedTheme, CommandError> {
     Ok(export_formats::parse_colors_json(&json, &fallback_tokens)?)
 }
 
-#[tauri::command]
-pub fn theme_import_presets(
+pub fn theme_import_presets_blocking(
     json: String,
     fallback_tokens: ThemeTokens,
 ) -> Result<Vec<ImportedTheme>, CommandError> {
     Ok(export_formats::parse_presets_json(&json, &fallback_tokens)?)
 }
 
-#[tauri::command]
-pub fn theme_import_base16(
+pub fn theme_import_base16_blocking(
     yaml: String,
     fallback_tokens: ThemeTokens,
 ) -> Result<ImportedTheme, CommandError> {
@@ -483,31 +479,30 @@ fn get_adapter<'a>(
     })
 }
 
-#[tauri::command]
-pub fn adapter_list() -> Vec<AdapterManifest> {
+pub fn adapter_list_blocking() -> Vec<AdapterManifest> {
     adapter_registry().manifests()
 }
 
-#[tauri::command]
-pub fn adapter_get_manifest(adapter_id: String) -> Result<AdapterManifest, CommandError> {
+pub fn adapter_get_manifest_blocking(adapter_id: String) -> Result<AdapterManifest, CommandError> {
     let registry = adapter_registry();
     Ok(get_adapter(&registry, &adapter_id)?.manifest())
 }
 
-#[tauri::command]
-pub fn adapter_detect_environment(adapter_id: String) -> Result<AdapterEnvironment, CommandError> {
+pub fn adapter_detect_environment_blocking(
+    adapter_id: String,
+) -> Result<AdapterEnvironment, CommandError> {
     let registry = adapter_registry();
     Ok(get_adapter(&registry, &adapter_id)?.detect_environment())
 }
 
-#[tauri::command]
-pub fn adapter_get_capabilities(adapter_id: String) -> Result<CapabilityReport, CommandError> {
+pub fn adapter_get_capabilities_blocking(
+    adapter_id: String,
+) -> Result<CapabilityReport, CommandError> {
     let registry = adapter_registry();
     Ok(get_adapter(&registry, &adapter_id)?.capabilities())
 }
 
-#[tauri::command]
-pub fn adapter_validate_project(
+pub fn adapter_validate_project_blocking(
     adapter_id: String,
     manifest: ProjectManifest,
     tokens: Option<ThemeTokens>,
@@ -522,8 +517,7 @@ pub fn adapter_validate_project(
 
 /// Plan an adapter export of the (possibly unsaved) manifest+tokens.
 /// Planning never writes and never touches live target configuration.
-#[tauri::command]
-pub fn adapter_plan_export(
+pub fn adapter_plan_export_blocking(
     adapter_id: String,
     manifest: ProjectManifest,
     tokens: ThemeTokens,
@@ -560,8 +554,7 @@ pub fn adapter_plan_export(
 
 /// Declared option schema of an adapter (Milestone H2), or null when
 /// the adapter declares no user options.
-#[tauri::command]
-pub fn adapter_options_schema(
+pub fn adapter_options_schema_blocking(
     adapter_id: String,
 ) -> Result<Option<scarlix_adapter_sdk::OptionSchema>, CommandError> {
     let registry = adapter_registry();
@@ -580,8 +573,7 @@ pub struct OptionsPreview {
     pub rendered: String,
 }
 
-#[tauri::command]
-pub fn adapter_options_preview(
+pub fn adapter_options_preview_blocking(
     adapter_id: String,
     values: serde_json::Map<String, serde_json::Value>,
 ) -> Result<OptionsPreview, CommandError> {
@@ -612,8 +604,7 @@ pub fn adapter_options_preview(
 /// staleness; replacing files requires explicit approval. The
 /// adapter's own planned content is re-checked by shape: palette /
 /// theme JSON must parse.
-#[tauri::command]
-pub fn adapter_apply_export(
+pub fn adapter_apply_export_blocking(
     plan: ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, CommandError> {
@@ -662,18 +653,15 @@ fn report_from(errors: Vec<scarlix_core::ValidationError>) -> ValidationReport {
     }
 }
 
-#[tauri::command]
-pub fn widget_sample() -> String {
+pub fn widget_sample_blocking() -> String {
     SAMPLE_WIDGET.to_string()
 }
 
-#[tauri::command]
-pub fn plugin_sample() -> String {
+pub fn plugin_sample_blocking() -> String {
     SAMPLE_PLUGIN.to_string()
 }
 
-#[tauri::command]
-pub fn widget_validate(widget_json: String) -> Result<ValidationReport, CommandError> {
+pub fn widget_validate_blocking(widget_json: String) -> Result<ValidationReport, CommandError> {
     if widget_json.trim().is_empty() {
         return Err(CommandError::new(
             "WIDGET_EMPTY",
@@ -687,8 +675,7 @@ pub fn widget_validate(widget_json: String) -> Result<ValidationReport, CommandE
     Ok(report_from(errors))
 }
 
-#[tauri::command]
-pub fn plugin_validate(plugin_json: String) -> Result<ValidationReport, CommandError> {
+pub fn plugin_validate_blocking(plugin_json: String) -> Result<ValidationReport, CommandError> {
     if plugin_json.trim().is_empty() {
         return Err(CommandError::new(
             "PLUGIN_EMPTY",
@@ -704,8 +691,7 @@ pub fn plugin_validate(plugin_json: String) -> Result<ValidationReport, CommandE
 
 /// Permission vocabulary with descriptions, for the permissions
 /// viewer. Single source of truth lives in scarlix-core.
-#[tauri::command]
-pub fn permissions_list() -> Vec<PermissionInfo> {
+pub fn permissions_list_blocking() -> Vec<PermissionInfo> {
     known_permissions()
 }
 
@@ -713,8 +699,7 @@ pub fn permissions_list() -> Vec<PermissionInfo> {
 /// descriptor) or `scarlix.noctalia` (verified plugin scaffold;
 /// requires the universal plugin manifest). Planning never writes
 /// and never executes generated code.
-#[tauri::command]
-pub fn widget_plan_export(
+pub fn widget_plan_export_blocking(
     widget: WidgetDescriptor,
     plugin: Option<PluginManifest>,
     target: String,
@@ -749,8 +734,7 @@ pub fn widget_plan_export(
 
 /// Apply a widget export plan. Replacing files requires explicit
 /// approval; the core re-validates paths, hashes and staleness.
-#[tauri::command]
-pub fn widget_apply_export(
+pub fn widget_apply_export_blocking(
     plan: ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, CommandError> {
@@ -776,8 +760,7 @@ pub fn widget_apply_export(
 
 /// Per-feature compatibility of a widget descriptor with the
 /// Noctalia scaffold (honest statuses, no single percentage).
-#[tauri::command]
-pub fn widget_compatibility_report(
+pub fn widget_compatibility_report_blocking(
     widget: WidgetDescriptor,
 ) -> Result<CompatibilityReport, CommandError> {
     let issues = widget.validate();
@@ -790,8 +773,7 @@ pub fn widget_compatibility_report(
 /// Assess a required Noctalia plugin API level against a target
 /// version (Milestone G). Only the tested version has a verified
 /// range; other versions report `unknown`, never a guess.
-#[tauri::command]
-pub fn noctalia_plugin_api(
+pub fn noctalia_plugin_api_blocking(
     required_api: u32,
     target_version: Option<String>,
 ) -> scarlix_adapter_noctalia::plugin_api::PluginApiAssessment {
@@ -801,8 +783,7 @@ pub fn noctalia_plugin_api(
 /// Assess a detected Noctalia version against the adapter's
 /// declared support range (Milestone H1). Only the tested version
 /// is claimed compatible.
-#[tauri::command]
-pub fn noctalia_version_assessment(
+pub fn noctalia_version_assessment_blocking(
     detected_version: Option<String>,
 ) -> scarlix_adapter_noctalia::version::VersionAssessment {
     scarlix_adapter_noctalia::version::assess_detected_version(detected_version.as_deref())
@@ -812,8 +793,7 @@ pub fn noctalia_version_assessment(
 /// plugin.toml/catalog.toml, thumbnail/README/translations,
 /// declared dependencies and review rules over entry text. Pure
 /// checking — nothing is executed, installed or written.
-#[tauri::command]
-pub fn plugin_release_checklist(
+pub fn plugin_release_checklist_blocking(
     plugin_json: String,
     input: scarlix_adapter_noctalia::release::ReleaseChecklistInput,
 ) -> Result<scarlix_adapter_noctalia::release::ReleaseChecklist, CommandError> {
@@ -831,16 +811,14 @@ pub fn plugin_release_checklist(
 // doctor is a read-only consistency check of the managed-path
 // manifest against the disk.
 
-#[tauri::command]
-pub fn apply_undo(
+pub fn apply_undo_blocking(
     dest_path: String,
 ) -> Result<scarlix_core::transaction::UndoReport, CommandError> {
     let dest = expand_path(&dest_path)?;
     Ok(scarlix_core::transaction::undo_last_transaction(&dest)?)
 }
 
-#[tauri::command]
-pub fn apply_doctor(
+pub fn apply_doctor_blocking(
     dest_path: String,
 ) -> Result<scarlix_core::transaction::DoctorReport, CommandError> {
     let dest = expand_path(&dest_path)?;
@@ -875,8 +853,7 @@ impl From<AiError> for CommandError {
 
 /// Capabilities for the providers the UI has configured. Stateless:
 /// configuration (without any key) lives in the frontend.
-#[tauri::command]
-pub fn ai_list_providers(
+pub fn ai_list_providers_blocking(
     configs: Vec<AiProviderConfig>,
 ) -> Result<Vec<AiCapabilities>, CommandError> {
     configs
@@ -891,8 +868,7 @@ pub fn ai_list_providers(
 /// Validate a provider configuration. With `probe`, also contacts
 /// `GET /models` on the endpoint (no project data is sent) and
 /// reports whether the configured model is listed.
-#[tauri::command]
-pub fn ai_validate_provider(
+pub fn ai_validate_provider_blocking(
     config: AiProviderConfig,
     probe: bool,
 ) -> Result<AiCapabilities, CommandError> {
@@ -906,8 +882,7 @@ pub fn ai_validate_provider(
 
 /// Exact request preview for the consent gate: provider, endpoint,
 /// model and the verbatim system/prompt that would be sent.
-#[tauri::command]
-pub fn ai_preview_request(
+pub fn ai_preview_request_blocking(
     config: AiProviderConfig,
     brief: String,
     current_tokens: Option<ThemeTokens>,
@@ -921,8 +896,7 @@ pub fn ai_preview_request(
 
 /// Generate a validated theme proposal. Refuses without explicit
 /// consent; the proposal is never applied here.
-#[tauri::command]
-pub fn ai_generate_proposal(
+pub fn ai_generate_proposal_blocking(
     config: AiProviderConfig,
     brief: String,
     current_tokens: Option<ThemeTokens>,
@@ -945,8 +919,7 @@ pub fn ai_generate_proposal(
 /// Export the project at `project_path` as a deterministic package
 /// archive at `dest_path`. Replacing an existing archive needs
 /// explicit approval.
-#[tauri::command]
-pub fn package_export(
+pub fn package_export_blocking(
     project_path: String,
     dest_path: String,
     permissions: Vec<String>,
@@ -966,14 +939,12 @@ pub fn package_export(
 
 /// Inspect a package archive: manifest, checksums, warnings.
 /// Extracts and executes nothing.
-#[tauri::command]
-pub fn package_inspect(archive_path: String) -> Result<PackageInspect, CommandError> {
+pub fn package_inspect_blocking(archive_path: String) -> Result<PackageInspect, CommandError> {
     let archive = expand_path(&archive_path)?;
     Ok(package::inspect_package(&archive)?)
 }
 
-#[tauri::command]
-pub fn package_install_plan(
+pub fn package_install_plan_blocking(
     archive_path: String,
     install_root: String,
 ) -> Result<InstallPlan, CommandError> {
@@ -982,16 +953,14 @@ pub fn package_install_plan(
     Ok(package::plan_install(&archive, &root)?)
 }
 
-#[tauri::command]
-pub fn package_install_apply(
+pub fn package_install_apply_blocking(
     plan: InstallPlan,
     approve_overwrite: bool,
 ) -> Result<InstallReport, CommandError> {
     Ok(package::apply_install(&plan, approve_overwrite)?)
 }
 
-#[tauri::command]
-pub fn package_uninstall_plan(
+pub fn package_uninstall_plan_blocking(
     install_root: String,
     package_id: String,
     version: String,
@@ -1000,8 +969,7 @@ pub fn package_uninstall_plan(
     Ok(package::plan_uninstall(&root, &package_id, &version)?)
 }
 
-#[tauri::command]
-pub fn package_uninstall_apply(
+pub fn package_uninstall_apply_blocking(
     plan: UninstallPlan,
     approve_modified: bool,
 ) -> Result<UninstallReport, CommandError> {
@@ -1025,20 +993,17 @@ use scarlix_core::{
 
 /// Built-in source definitions (community-plugins). Metadata only:
 /// nothing has been downloaded.
-#[tauri::command]
-pub fn source_list_default() -> Vec<SourceDefinition> {
+pub fn source_list_default_blocking() -> Vec<SourceDefinition> {
     package_source::default_sources()
 }
 
-#[tauri::command]
-pub fn source_validate(source: SourceDefinition) -> ValidationReport {
+pub fn source_validate_blocking(source: SourceDefinition) -> ValidationReport {
     report_from(package_source::validate_source(&source))
 }
 
 /// Read a source catalog from a local directory / checkout.
 /// Offline, read-only.
-#[tauri::command]
-pub fn source_read_catalog(
+pub fn source_read_catalog_blocking(
     source: SourceDefinition,
     root_path: String,
 ) -> Result<SourceCatalog, CommandError> {
@@ -1048,8 +1013,7 @@ pub fn source_read_catalog(
 
 /// Refresh a git source into `<cache_root>/<source-id>`. Refused
 /// without explicit network approval from the UI.
-#[tauri::command]
-pub fn source_refresh(
+pub fn source_refresh_blocking(
     source: SourceDefinition,
     cache_root: String,
     approve_network: bool,
@@ -1062,8 +1026,7 @@ pub fn source_refresh(
     )?)
 }
 
-#[tauri::command]
-pub fn source_build_lockfile(
+pub fn source_build_lockfile_blocking(
     source: SourceDefinition,
     catalog: SourceCatalog,
     namespace_ids: Vec<String>,
@@ -1077,13 +1040,14 @@ pub fn source_build_lockfile(
     )?)
 }
 
-#[tauri::command]
-pub fn source_check_lockfile(lockfile: PackageLockfile, catalog: SourceCatalog) -> LockfileCheck {
+pub fn source_check_lockfile_blocking(
+    lockfile: PackageLockfile,
+    catalog: SourceCatalog,
+) -> LockfileCheck {
     package_source::check_lockfile(&lockfile, &catalog)
 }
 
-#[tauri::command]
-pub fn component_install_plan(
+pub fn component_install_plan_blocking(
     source: SourceDefinition,
     catalog: SourceCatalog,
     namespace_id: String,
@@ -1100,8 +1064,7 @@ pub fn component_install_plan(
     )?)
 }
 
-#[tauri::command]
-pub fn component_install_apply(
+pub fn component_install_apply_blocking(
     plan: ComponentInstallPlan,
     approve_overwrite: bool,
     acknowledge_unsandboxed: bool,
@@ -1113,8 +1076,7 @@ pub fn component_install_apply(
     )?)
 }
 
-#[tauri::command]
-pub fn component_promote(
+pub fn component_promote_blocking(
     install_root: String,
     namespace_id: String,
     version: String,
@@ -1131,8 +1093,7 @@ pub fn component_promote(
     )?)
 }
 
-#[tauri::command]
-pub fn component_discard(
+pub fn component_discard_blocking(
     install_root: String,
     namespace_id: String,
     version: String,
@@ -1148,20 +1109,19 @@ pub fn component_discard(
 }
 
 /// Read-only doctor over everything Studio installed under a root.
-#[tauri::command]
-pub fn package_doctor(install_root: String) -> Result<InstallDoctorReport, CommandError> {
+pub fn package_doctor_blocking(install_root: String) -> Result<InstallDoctorReport, CommandError> {
     let root = expand_path(&install_root)?;
     Ok(scarlix_core::doctor_install_root(&root))
 }
 
-#[tauri::command]
-pub fn package_rollback_plan(install_root: String) -> Result<PreStudioRollbackPlan, CommandError> {
+pub fn package_rollback_plan_blocking(
+    install_root: String,
+) -> Result<PreStudioRollbackPlan, CommandError> {
     let root = expand_path(&install_root)?;
     Ok(scarlix_core::plan_pre_studio_rollback(&root))
 }
 
-#[tauri::command]
-pub fn package_rollback_apply(
+pub fn package_rollback_apply_blocking(
     plan: PreStudioRollbackPlan,
     approve_modified: bool,
 ) -> Result<PreStudioRollbackReport, CommandError> {
@@ -1183,15 +1143,13 @@ pub fn package_rollback_apply(
 use scarlix_core::capture::CapturedAppearance;
 use scarlix_core::catalog::CatalogScan;
 
-#[tauri::command]
-pub fn capture_noctalia_live() -> Result<CapturedAppearance, CommandError> {
+pub fn capture_noctalia_live_blocking() -> Result<CapturedAppearance, CommandError> {
     Ok(scarlix_adapter_noctalia::capture::capture_live()?)
 }
 
 /// Diff a capture against the open profile's tokens: manual desktop
 /// changes show up as proposals, uncaptured tokens as unknown.
-#[tauri::command]
-pub fn capture_diff(
+pub fn capture_diff_blocking(
     profile: ThemeTokens,
     captured: CapturedAppearance,
 ) -> scarlix_core::CaptureDiff {
@@ -1201,8 +1159,7 @@ pub fn capture_diff(
 /// Snapshot a capture into a new SUDP project ("theme from my
 /// desktop"). Refuses a non-empty directory; license stays unset
 /// until the user decides.
-#[tauri::command]
-pub fn capture_snapshot(
+pub fn capture_snapshot_blocking(
     path: String,
     id: String,
     name: String,
@@ -1217,8 +1174,7 @@ pub fn capture_snapshot(
 
 /// Appearance-only import gate: command/exec/script/autostart keys
 /// and secrets anywhere in the document are rejected.
-#[tauri::command]
-pub fn capture_import_validate(json: String) -> Result<ValidationReport, CommandError> {
+pub fn capture_import_validate_blocking(json: String) -> Result<ValidationReport, CommandError> {
     let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| {
         CommandError::new(
             "IMPORT_INVALID_JSON",
@@ -1239,8 +1195,7 @@ pub fn capture_import_validate(json: String) -> Result<ValidationReport, Command
 }
 
 /// The "what is never tracked/exported" checklist (Milestone I2).
-#[tauri::command]
-pub fn export_checklist() -> Vec<scarlix_core::sanitize::ChecklistItem> {
+pub fn export_checklist_blocking() -> Vec<scarlix_core::sanitize::ChecklistItem> {
     scarlix_core::NOT_TRACKED_CHECKLIST.to_vec()
 }
 
@@ -1253,8 +1208,7 @@ pub struct SanitizationPreview {
 
 /// Preview exactly what export sanitization would remove from a
 /// JSON document, without writing anything.
-#[tauri::command]
-pub fn sanitize_preview(json: String) -> Result<SanitizationPreview, CommandError> {
+pub fn sanitize_preview_blocking(json: String) -> Result<SanitizationPreview, CommandError> {
     let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| {
         CommandError::new(
             "IMPORT_INVALID_JSON",
@@ -1271,8 +1225,7 @@ pub fn sanitize_preview(json: String) -> Result<SanitizationPreview, CommandErro
 /// Scan local catalog sources (project dirs, library dirs, package
 /// files) and prepend the bundled Midnight sample. Local only:
 /// nothing is fetched, extracted or executed.
-#[tauri::command]
-pub fn catalog_scan(sources: Vec<String>) -> Result<CatalogScan, CommandError> {
+pub fn catalog_scan_blocking(sources: Vec<String>) -> Result<CatalogScan, CommandError> {
     let paths: Vec<std::path::PathBuf> = sources
         .iter()
         .map(|s| expand_path(s))
@@ -1387,8 +1340,7 @@ fn recorded_running() -> Option<(ShellDescriptor, u32)> {
     }
 }
 
-#[tauri::command]
-pub fn shell_list() -> Vec<ShellListEntry> {
+pub fn shell_list_blocking() -> Vec<ShellListEntry> {
     let registry = adapter_registry();
     let running_id = recorded_running().map(|(d, _)| d.id);
     registry
@@ -1408,8 +1360,7 @@ pub fn shell_list() -> Vec<ShellListEntry> {
         .collect()
 }
 
-#[tauri::command]
-pub fn shell_support_matrix() -> scarlix_adapter_sdk::SupportMatrix {
+pub fn shell_support_matrix_blocking() -> scarlix_adapter_sdk::SupportMatrix {
     let registry = adapter_registry();
     scarlix_adapter_sdk::support_matrix(&registry.adapters())
 }
@@ -1423,8 +1374,7 @@ fn get_shell(shell_id: &str) -> Result<ShellDescriptor, CommandError> {
 }
 
 /// Dry-run plan only. Never starts or stops anything.
-#[tauri::command]
-pub fn shell_plan_switch(to_shell_id: String) -> Result<SwitchPlan, CommandError> {
+pub fn shell_plan_switch_blocking(to_shell_id: String) -> Result<SwitchPlan, CommandError> {
     let to = get_shell(&to_shell_id)?;
     let current = recorded_running();
     Ok(plan_switch(current.as_ref().map(|(d, _)| d), &to))
@@ -1434,8 +1384,7 @@ pub fn shell_plan_switch(to_shell_id: String) -> Result<SwitchPlan, CommandError
 /// `confirmed_stop_current` only from an explicit confirmation UI;
 /// the core re-checks every guard rule before touching a process,
 /// and only ever signals the exact PID Studio recorded.
-#[tauri::command]
-pub fn shell_execute_switch(
+pub fn shell_execute_switch_blocking(
     to_shell_id: String,
     guard: SwitchGuard,
 ) -> Result<SwitchReport, CommandError> {
@@ -1470,8 +1419,10 @@ pub fn shell_execute_switch(
 
 /// Resolve a shell-agnostic action to its verified argv (preview).
 /// Unverified bindings are refused with the reason named.
-#[tauri::command]
-pub fn shell_plan_action(shell_id: String, action_id: String) -> Result<Vec<String>, CommandError> {
+pub fn shell_plan_action_blocking(
+    shell_id: String,
+    action_id: String,
+) -> Result<Vec<String>, CommandError> {
     let descriptor = get_shell(&shell_id)?;
     let action = ShellAction::from_id(&action_id).ok_or_else(|| {
         CommandError::new(
@@ -1492,8 +1443,7 @@ pub struct ProfileSampleView {
 
 /// Compose the sample bundle and merge sample keybinds (L3 demo data,
 /// real core logic). User keybinds win over shell defaults.
-#[tauri::command]
-pub fn profile_sample_compose() -> Result<ProfileSampleView, CommandError> {
+pub fn profile_sample_compose_blocking() -> Result<ProfileSampleView, CommandError> {
     let (layers, aspects, bundles, user_keybinds, shell_defaults) = sample_profile();
     let resolved = resolve_bundle(&bundles[0], &aspects, &layers)?;
     Ok(ProfileSampleView {
@@ -1561,8 +1511,7 @@ pub struct ModeListView {
     pub overlay_include_line: String,
 }
 
-#[tauri::command]
-pub fn mode_list() -> Result<ModeListView, CommandError> {
+pub fn mode_list_blocking() -> Result<ModeListView, CommandError> {
     let state_dir = mode_state_base()?;
     Ok(ModeListView {
         modes: builtin_modes(),
@@ -1581,8 +1530,7 @@ pub struct ModePlanView {
     pub overlay_kdl: String,
 }
 
-#[tauri::command]
-pub fn mode_plan(mode: ModeProfile) -> Result<ModePlanView, CommandError> {
+pub fn mode_plan_blocking(mode: ModeProfile) -> Result<ModePlanView, CommandError> {
     let state_dir = mode_state_base()?;
     let from = read_active_mode(&state_dir)
         .and_then(|s| builtin_modes().into_iter().find(|m| m.id == s.mode_id));
@@ -1594,8 +1542,10 @@ pub fn mode_plan(mode: ModeProfile) -> Result<ModePlanView, CommandError> {
 
 /// Enter a mode under the guard. The core re-checks confirmations;
 /// stop actions need per-PID confirmation in the guard.
-#[tauri::command]
-pub fn mode_enter(mode: ModeProfile, guard: ModeGuard) -> Result<ModeReport, CommandError> {
+pub fn mode_enter_blocking(
+    mode: ModeProfile,
+    guard: ModeGuard,
+) -> Result<ModeReport, CommandError> {
     let state_dir = mode_state_base()?;
     let overlay_path = default_overlay_path()?;
     let overlay_kdl = scarlix_adapter_noctalia::niri_overlay::mode_overlay_kdl(&mode);
@@ -1610,22 +1560,19 @@ pub fn mode_enter(mode: ModeProfile, guard: ModeGuard) -> Result<ModeReport, Com
 }
 
 /// Leave the active mode: thaw, empty overlay, clear state.
-#[tauri::command]
-pub fn mode_leave() -> Result<ModeReport, CommandError> {
+pub fn mode_leave_blocking() -> Result<ModeReport, CommandError> {
     let state_dir = mode_state_base()?;
     let mut control = SystemModeControl;
     Ok(leave_mode(&mut control, &state_dir)?)
 }
 
-#[tauri::command]
-pub fn widget_templates_list() -> Vec<WidgetTemplate> {
+pub fn widget_templates_list_blocking() -> Vec<WidgetTemplate> {
     widget_templates()
 }
 
 /// Evaluate widget logic into a render model (preview values are
 /// supplied by the UI; missing providers render as dashes).
-#[tauri::command]
-pub fn widget_evaluate(
+pub fn widget_evaluate_blocking(
     descriptor: CoreWidgetDescriptor,
     values: std::collections::BTreeMap<String, serde_json::Value>,
     tokens: ThemeTokens,
@@ -1637,13 +1584,14 @@ pub fn widget_evaluate(
     Ok(evaluate_widget(&descriptor, &values, &tokens))
 }
 
-#[tauri::command]
-pub fn ai_agent_info() -> AgentInfo {
+pub fn ai_agent_info_blocking() -> AgentInfo {
     agent_info()
 }
 
-#[tauri::command]
-pub fn ai_agent_validate(operation_id: String, params: serde_json::Value) -> ValidationReport {
+pub fn ai_agent_validate_blocking(
+    operation_id: String,
+    params: serde_json::Value,
+) -> ValidationReport {
     let errors = validate_agent_request(&operation_id, &params);
     ValidationReport {
         valid: errors.is_empty(),
@@ -1658,15 +1606,16 @@ pub fn ai_agent_validate(operation_id: String, params: serde_json::Value) -> Val
 }
 
 /// Verify candidate tokens + diff (step 1–2 of the AI pipeline).
-#[tauri::command]
-pub fn ai_verify_tokens(candidate: ThemeTokens, current: Option<ThemeTokens>) -> VerifiedProposal {
+pub fn ai_verify_tokens_blocking(
+    candidate: ThemeTokens,
+    current: Option<ThemeTokens>,
+) -> VerifiedProposal {
     verify_tokens(&candidate, current.as_ref())
 }
 
 /// Apply an approved proposal (steps 3–4). Returns tokens for the
 /// normal save flow; writes nothing itself.
-#[tauri::command]
-pub fn ai_apply_approved(
+pub fn ai_apply_approved_blocking(
     verified: VerifiedProposal,
     approval: ProposalApproval,
 ) -> Result<ThemeTokens, CommandError> {
@@ -1682,8 +1631,7 @@ pub fn ai_apply_approved(
 
 /// Read a user-chosen dotfiles directory (bounded) and scan it.
 /// Reading only; nothing is written or executed.
-#[tauri::command]
-pub fn import_scan(path: String) -> Result<ImportReport, CommandError> {
+pub fn import_scan_blocking(path: String) -> Result<ImportReport, CommandError> {
     let root = expand_path(&path)?;
     if !root.is_dir() {
         return Err(CommandError::new(
@@ -1839,21 +1787,21 @@ fn collect_import_files(
 }
 
 /// Plan importing a scanned report into a project directory.
-#[tauri::command]
-pub fn import_plan(report: ImportReport, dest_dir: String) -> Result<ExportPlan, CommandError> {
+pub fn import_plan_blocking(
+    report: ImportReport,
+    dest_dir: String,
+) -> Result<ExportPlan, CommandError> {
     Ok(plan_import_to_project(&report, &expand_path(&dest_dir)?)?)
 }
 
-#[tauri::command]
-pub fn import_apply(
+pub fn import_apply_blocking(
     plan: ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, CommandError> {
     Ok(scarlix_core::apply_import_plan(&plan, approve_overwrite)?)
 }
 
-#[tauri::command]
-pub fn display_sample() -> DisplayProfile {
+pub fn display_sample_blocking() -> DisplayProfile {
     sample_display_profile()
 }
 
@@ -1871,8 +1819,7 @@ pub struct DisplayPlanView {
 
 /// Validate + diff + render a display profile. Planning only: real
 /// displays are never changed by this command.
-#[tauri::command]
-pub fn display_plan(current: DisplayProfile, target: DisplayProfile) -> DisplayPlanView {
+pub fn display_plan_blocking(current: DisplayProfile, target: DisplayProfile) -> DisplayPlanView {
     let issues = target.validate();
     let changes = diff_profiles(&current, &target);
     DisplayPlanView {
@@ -1910,8 +1857,7 @@ pub struct RiceTemplateInfo {
     pub description: String,
 }
 
-#[tauri::command]
-pub fn rice_template_list() -> Vec<RiceTemplateInfo> {
+pub fn rice_template_list_blocking() -> Vec<RiceTemplateInfo> {
     rice_templates()
         .into_iter()
         .map(|(id, name, description)| RiceTemplateInfo {
@@ -1922,8 +1868,7 @@ pub fn rice_template_list() -> Vec<RiceTemplateInfo> {
         .collect()
 }
 
-#[tauri::command]
-pub fn rice_create_from_template(
+pub fn rice_create_from_template_blocking(
     template_id: String,
     name: String,
     tokens: ThemeTokens,
@@ -1931,8 +1876,7 @@ pub fn rice_create_from_template(
     Ok(rice_from_template(&template_id, &name, tokens)?)
 }
 
-#[tauri::command]
-pub fn rice_validate(rice: RiceProject) -> ValidationReport {
+pub fn rice_validate_blocking(rice: RiceProject) -> ValidationReport {
     // Core model validation plus the shell target's vocabulary
     // check (Milestone R dispatch), so the editor never drafts a
     // layout the chosen adapter would refuse. Targets that omit
@@ -1980,16 +1924,14 @@ pub fn rice_validate(rice: RiceProject) -> ValidationReport {
     report_from(errors)
 }
 
-#[tauri::command]
-pub fn rice_diff(
+pub fn rice_diff_blocking(
     base: RiceProject,
     draft: RiceProject,
 ) -> Vec<scarlix_core::theme_engine::TokenDiff> {
     diff_rice(&base, &draft)
 }
 
-#[tauri::command]
-pub fn rice_plan_export(
+pub fn rice_plan_export_blocking(
     manifest: ProjectManifest,
     rice: RiceProject,
     dest_dir: String,
@@ -2025,8 +1967,7 @@ pub fn rice_plan_export(
     })
 }
 
-#[tauri::command]
-pub fn rice_apply_export(
+pub fn rice_apply_export_blocking(
     plan: ExportPlan,
     approve_overwrite: bool,
 ) -> Result<ExportApplyReport, CommandError> {
@@ -2080,8 +2021,7 @@ pub struct RiceCompositorInfo {
 /// Verified compositor vocabulary + capability matrix for the
 /// Compositor chapter (Milestone P). The editor offers only these
 /// actions; Hyprland/other cells stay `unknown`.
-#[tauri::command]
-pub fn rice_compositor_info() -> RiceCompositorInfo {
+pub fn rice_compositor_info_blocking() -> RiceCompositorInfo {
     let actions = scarlix_core::rice::UNIVERSAL_ACTIONS
         .iter()
         .chain(scarlix_core::rice::UNIVERSAL_ARGUMENT_ACTIONS.iter())
@@ -2117,8 +2057,7 @@ pub struct RiceTargetInfo {
 /// Rice export targets with honest status (Milestone R). The UI
 /// renders this as the target picker + capability matrix; unknown
 /// targets are labeled, never hidden or oversold.
-#[tauri::command]
-pub fn rice_targets_info() -> Vec<RiceTargetInfo> {
+pub fn rice_targets_info_blocking() -> Vec<RiceTargetInfo> {
     let info = |id: &str, label: &str, status: &str, note: &str| RiceTargetInfo {
         id: id.into(),
         label: label.into(),
@@ -2174,8 +2113,7 @@ pub fn rice_targets_info() -> Vec<RiceTargetInfo> {
 /// Import/rebuild a rice draft from a dotfiles directory
 /// (Milestone R). Read-only; declarative parts are rebuilt,
 /// programmable parts are reported unknown and never executed.
-#[tauri::command]
-pub fn rice_import_dotfiles(
+pub fn rice_import_dotfiles_blocking(
     dir: String,
     name: String,
     tokens: ThemeTokens,
@@ -2207,8 +2145,7 @@ use scarlix_core::preset::{
     PresetValidation,
 };
 
-#[tauri::command]
-pub fn preset_export(
+pub fn preset_export_blocking(
     meta: PresetMeta,
     rice: RiceProject,
     tokens: ThemeTokens,
@@ -2227,18 +2164,17 @@ pub fn preset_export(
     )?)
 }
 
-#[tauri::command]
-pub fn preset_validate(archive_path: String) -> Result<PresetValidation, CommandError> {
+pub fn preset_validate_blocking(archive_path: String) -> Result<PresetValidation, CommandError> {
     Ok(validate_preset_package(&expand_path(&archive_path)?)?)
 }
 
-#[tauri::command]
-pub fn preset_import(archive_path: String) -> Result<PresetImport, CommandError> {
+pub fn preset_import_blocking(archive_path: String) -> Result<PresetImport, CommandError> {
     Ok(import_preset_package(&expand_path(&archive_path)?)?)
 }
 
-#[tauri::command]
-pub fn preset_gallery_scan(sources: Vec<String>) -> Result<PresetGalleryScan, CommandError> {
+pub fn preset_gallery_scan_blocking(
+    sources: Vec<String>,
+) -> Result<PresetGalleryScan, CommandError> {
     let mut paths = Vec::new();
     for source in &sources {
         paths.push(expand_path(source)?);
@@ -2246,8 +2182,7 @@ pub fn preset_gallery_scan(sources: Vec<String>) -> Result<PresetGalleryScan, Co
     Ok(scan_preset_gallery(&paths))
 }
 
-#[tauri::command]
-pub fn preset_install_plan(
+pub fn preset_install_plan_blocking(
     archive_path: String,
     install_root: String,
 ) -> Result<scarlix_core::InstallPlan, CommandError> {
@@ -2265,8 +2200,7 @@ pub fn preset_install_plan(
     )?)
 }
 
-#[tauri::command]
-pub fn preset_install_apply(
+pub fn preset_install_apply_blocking(
     plan: scarlix_core::InstallPlan,
     approve_overwrite: bool,
 ) -> Result<scarlix_core::InstallReport, CommandError> {
@@ -2342,8 +2276,7 @@ fn dotfiles_files(
     ])
 }
 
-#[tauri::command]
-pub fn dotfiles_plan(
+pub fn dotfiles_plan_blocking(
     meta: PresetMeta,
     rice: RiceProject,
     tokens: ThemeTokens,
@@ -2358,8 +2291,7 @@ pub fn dotfiles_plan(
     )?)
 }
 
-#[tauri::command]
-pub fn dotfiles_apply(
+pub fn dotfiles_apply_blocking(
     meta: PresetMeta,
     rice: RiceProject,
     tokens: ThemeTokens,
@@ -2376,40 +2308,919 @@ pub fn dotfiles_apply(
     )?)
 }
 
+// Async Tauri command wrappers (audit S11): every command runs its
+// synchronous body via `blocking`, so long operations stay off the
+// UI thread. Signatures mirror the `*_blocking` bodies exactly.
+
+#[tauri::command]
+pub async fn project_create(
+    path: String,
+    name: String,
+    id: String,
+) -> Result<ProjectView, CommandError> {
+    blocking(move || project_create_blocking(path, name, id)).await
+}
+
+#[tauri::command]
+pub async fn project_open(path: String) -> Result<ProjectView, CommandError> {
+    blocking(move || project_open_blocking(path)).await
+}
+
+#[tauri::command]
+pub async fn project_save(
+    path: String,
+    manifest: ProjectManifest,
+    tokens: Option<ThemeTokens>,
+) -> Result<ProjectView, CommandError> {
+    blocking(move || project_save_blocking(path, manifest, tokens)).await
+}
+
+#[tauri::command]
+pub async fn project_validate(path: String) -> Result<ValidationReport, CommandError> {
+    blocking(move || project_validate_blocking(path)).await
+}
+
+#[tauri::command]
+pub async fn project_get_summary(path: String) -> Result<ProjectSummary, CommandError> {
+    blocking(move || project_get_summary_blocking(path)).await
+}
+
+#[tauri::command]
+pub async fn app_get_environment() -> EnvironmentInfo {
+    blocking(app_get_environment_blocking).await
+}
+
+#[tauri::command]
+pub async fn sudp_validate_manifest(
+    manifest_json: String,
+) -> Result<ValidationReport, CommandError> {
+    blocking(move || sudp_validate_manifest_blocking(manifest_json)).await
+}
+
+#[tauri::command]
+pub async fn sudp_sample_manifest() -> String {
+    blocking(sudp_sample_manifest_blocking).await
+}
+
+#[tauri::command]
+pub async fn theme_sample_tokens() -> Result<ThemeTokens, CommandError> {
+    blocking(theme_sample_tokens_blocking).await
+}
+
+#[tauri::command]
+pub async fn theme_get_token_metadata() -> Vec<TokenMetadata> {
+    blocking(theme_get_token_metadata_blocking).await
+}
+
+#[tauri::command]
+pub async fn theme_validate(tokens: ThemeTokens) -> ValidationReport {
+    blocking(move || theme_validate_blocking(tokens)).await
+}
+
+#[tauri::command]
+pub async fn theme_plan_export(
+    manifest: ProjectManifest,
+    tokens: ThemeTokens,
+    dest_path: String,
+) -> Result<ExportPlan, CommandError> {
+    blocking(move || theme_plan_export_blocking(manifest, tokens, dest_path)).await
+}
+
+#[tauri::command]
+pub async fn theme_apply_export(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    blocking(move || theme_apply_export_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn theme_palette_catalog() -> PaletteCatalog {
+    blocking(theme_palette_catalog_blocking).await
+}
+
+#[tauri::command]
+pub async fn theme_generate_from_image(
+    base_tokens: ThemeTokens,
+    image_path: String,
+    mode: String,
+) -> Result<GeneratedPalette, CommandError> {
+    blocking(move || theme_generate_from_image_blocking(base_tokens, image_path, mode)).await
+}
+
+#[tauri::command]
+pub async fn theme_generate_from_seeds(
+    base_tokens: ThemeTokens,
+    seed_colors: Vec<String>,
+    mode: String,
+) -> Result<GeneratedPalette, CommandError> {
+    blocking(move || theme_generate_from_seeds_blocking(base_tokens, seed_colors, mode)).await
+}
+
+#[tauri::command]
+pub async fn theme_generate_offline(
+    base_tokens: ThemeTokens,
+    palette_id: String,
+    mode: String,
+) -> Result<GeneratedPalette, CommandError> {
+    blocking(move || theme_generate_offline_blocking(base_tokens, palette_id, mode)).await
+}
+
+#[tauri::command]
+pub async fn theme_specialize_variant(
+    tokens: ThemeTokens,
+    variant: String,
+) -> Result<ThemeTokens, CommandError> {
+    blocking(move || theme_specialize_variant_blocking(tokens, variant)).await
+}
+
+#[tauri::command]
+pub async fn theme_variant_pair(tokens: ThemeTokens) -> Result<VariantPair, CommandError> {
+    blocking(move || theme_variant_pair_blocking(tokens)).await
+}
+
+#[tauri::command]
+pub async fn theme_export_formats() -> Vec<ExportFormatInfo> {
+    blocking(theme_export_formats_blocking).await
+}
+
+#[tauri::command]
+pub async fn theme_plan_format_export(
+    manifest: ProjectManifest,
+    tokens: ThemeTokens,
+    dest_path: String,
+    format: String,
+) -> Result<ExportPlan, CommandError> {
+    blocking(move || theme_plan_format_export_blocking(manifest, tokens, dest_path, format)).await
+}
+
+#[tauri::command]
+pub async fn theme_apply_format_export(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    blocking(move || theme_apply_format_export_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn theme_import_colors(
+    json: String,
+    fallback_tokens: ThemeTokens,
+) -> Result<ImportedTheme, CommandError> {
+    blocking(move || theme_import_colors_blocking(json, fallback_tokens)).await
+}
+
+#[tauri::command]
+pub async fn theme_import_presets(
+    json: String,
+    fallback_tokens: ThemeTokens,
+) -> Result<Vec<ImportedTheme>, CommandError> {
+    blocking(move || theme_import_presets_blocking(json, fallback_tokens)).await
+}
+
+#[tauri::command]
+pub async fn theme_import_base16(
+    yaml: String,
+    fallback_tokens: ThemeTokens,
+) -> Result<ImportedTheme, CommandError> {
+    blocking(move || theme_import_base16_blocking(yaml, fallback_tokens)).await
+}
+
+#[tauri::command]
+pub async fn adapter_list() -> Vec<AdapterManifest> {
+    blocking(adapter_list_blocking).await
+}
+
+#[tauri::command]
+pub async fn adapter_get_manifest(adapter_id: String) -> Result<AdapterManifest, CommandError> {
+    blocking(move || adapter_get_manifest_blocking(adapter_id)).await
+}
+
+#[tauri::command]
+pub async fn adapter_detect_environment(
+    adapter_id: String,
+) -> Result<AdapterEnvironment, CommandError> {
+    blocking(move || adapter_detect_environment_blocking(adapter_id)).await
+}
+
+#[tauri::command]
+pub async fn adapter_get_capabilities(
+    adapter_id: String,
+) -> Result<CapabilityReport, CommandError> {
+    blocking(move || adapter_get_capabilities_blocking(adapter_id)).await
+}
+
+#[tauri::command]
+pub async fn adapter_validate_project(
+    adapter_id: String,
+    manifest: ProjectManifest,
+    tokens: Option<ThemeTokens>,
+) -> Result<CompatibilityReport, CommandError> {
+    blocking(move || adapter_validate_project_blocking(adapter_id, manifest, tokens)).await
+}
+
+#[tauri::command]
+pub async fn adapter_plan_export(
+    adapter_id: String,
+    manifest: ProjectManifest,
+    tokens: ThemeTokens,
+    dest_path: String,
+    options: Option<serde_json::Map<String, serde_json::Value>>,
+) -> Result<ExportPlan, CommandError> {
+    blocking(move || adapter_plan_export_blocking(adapter_id, manifest, tokens, dest_path, options))
+        .await
+}
+
+#[tauri::command]
+pub async fn adapter_options_schema(
+    adapter_id: String,
+) -> Result<Option<scarlix_adapter_sdk::OptionSchema>, CommandError> {
+    blocking(move || adapter_options_schema_blocking(adapter_id)).await
+}
+
+#[tauri::command]
+pub async fn adapter_options_preview(
+    adapter_id: String,
+    values: serde_json::Map<String, serde_json::Value>,
+) -> Result<OptionsPreview, CommandError> {
+    blocking(move || adapter_options_preview_blocking(adapter_id, values)).await
+}
+
+#[tauri::command]
+pub async fn adapter_apply_export(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    blocking(move || adapter_apply_export_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn widget_sample() -> String {
+    blocking(widget_sample_blocking).await
+}
+
+#[tauri::command]
+pub async fn plugin_sample() -> String {
+    blocking(plugin_sample_blocking).await
+}
+
+#[tauri::command]
+pub async fn widget_validate(widget_json: String) -> Result<ValidationReport, CommandError> {
+    blocking(move || widget_validate_blocking(widget_json)).await
+}
+
+#[tauri::command]
+pub async fn plugin_validate(plugin_json: String) -> Result<ValidationReport, CommandError> {
+    blocking(move || plugin_validate_blocking(plugin_json)).await
+}
+
+#[tauri::command]
+pub async fn permissions_list() -> Vec<PermissionInfo> {
+    blocking(permissions_list_blocking).await
+}
+
+#[tauri::command]
+pub async fn widget_plan_export(
+    widget: WidgetDescriptor,
+    plugin: Option<PluginManifest>,
+    target: String,
+    dest_path: String,
+    plugin_api: Option<u32>,
+) -> Result<ExportPlan, CommandError> {
+    blocking(move || widget_plan_export_blocking(widget, plugin, target, dest_path, plugin_api))
+        .await
+}
+
+#[tauri::command]
+pub async fn widget_apply_export(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    blocking(move || widget_apply_export_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn widget_compatibility_report(
+    widget: WidgetDescriptor,
+) -> Result<CompatibilityReport, CommandError> {
+    blocking(move || widget_compatibility_report_blocking(widget)).await
+}
+
+#[tauri::command]
+pub async fn noctalia_plugin_api(
+    required_api: u32,
+    target_version: Option<String>,
+) -> scarlix_adapter_noctalia::plugin_api::PluginApiAssessment {
+    blocking(move || noctalia_plugin_api_blocking(required_api, target_version)).await
+}
+
+#[tauri::command]
+pub async fn noctalia_version_assessment(
+    detected_version: Option<String>,
+) -> scarlix_adapter_noctalia::version::VersionAssessment {
+    blocking(move || noctalia_version_assessment_blocking(detected_version)).await
+}
+
+#[tauri::command]
+pub async fn plugin_release_checklist(
+    plugin_json: String,
+    input: scarlix_adapter_noctalia::release::ReleaseChecklistInput,
+) -> Result<scarlix_adapter_noctalia::release::ReleaseChecklist, CommandError> {
+    blocking(move || plugin_release_checklist_blocking(plugin_json, input)).await
+}
+
+#[tauri::command]
+pub async fn apply_undo(
+    dest_path: String,
+) -> Result<scarlix_core::transaction::UndoReport, CommandError> {
+    blocking(move || apply_undo_blocking(dest_path)).await
+}
+
+#[tauri::command]
+pub async fn apply_doctor(
+    dest_path: String,
+) -> Result<scarlix_core::transaction::DoctorReport, CommandError> {
+    blocking(move || apply_doctor_blocking(dest_path)).await
+}
+
+#[tauri::command]
+pub async fn ai_list_providers(
+    configs: Vec<AiProviderConfig>,
+) -> Result<Vec<AiCapabilities>, CommandError> {
+    blocking(move || ai_list_providers_blocking(configs)).await
+}
+
+#[tauri::command]
+pub async fn ai_validate_provider(
+    config: AiProviderConfig,
+    probe: bool,
+) -> Result<AiCapabilities, CommandError> {
+    blocking(move || ai_validate_provider_blocking(config, probe)).await
+}
+
+#[tauri::command]
+pub async fn ai_preview_request(
+    config: AiProviderConfig,
+    brief: String,
+    current_tokens: Option<ThemeTokens>,
+) -> Result<AiRequestPreview, CommandError> {
+    blocking(move || ai_preview_request_blocking(config, brief, current_tokens)).await
+}
+
+#[tauri::command]
+pub async fn ai_generate_proposal(
+    config: AiProviderConfig,
+    brief: String,
+    current_tokens: Option<ThemeTokens>,
+    consent: bool,
+    consent_hash: String,
+) -> Result<ThemeProposal, CommandError> {
+    blocking(move || {
+        ai_generate_proposal_blocking(config, brief, current_tokens, consent, consent_hash)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn package_export(
+    project_path: String,
+    dest_path: String,
+    permissions: Vec<String>,
+    approve_overwrite: bool,
+    options: Option<scarlix_core::PackageExportOptions>,
+) -> Result<PackageExportReport, CommandError> {
+    blocking(move || {
+        package_export_blocking(
+            project_path,
+            dest_path,
+            permissions,
+            approve_overwrite,
+            options,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn package_inspect(archive_path: String) -> Result<PackageInspect, CommandError> {
+    blocking(move || package_inspect_blocking(archive_path)).await
+}
+
+#[tauri::command]
+pub async fn package_install_plan(
+    archive_path: String,
+    install_root: String,
+) -> Result<InstallPlan, CommandError> {
+    blocking(move || package_install_plan_blocking(archive_path, install_root)).await
+}
+
+#[tauri::command]
+pub async fn package_install_apply(
+    plan: InstallPlan,
+    approve_overwrite: bool,
+) -> Result<InstallReport, CommandError> {
+    blocking(move || package_install_apply_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn package_uninstall_plan(
+    install_root: String,
+    package_id: String,
+    version: String,
+) -> Result<UninstallPlan, CommandError> {
+    blocking(move || package_uninstall_plan_blocking(install_root, package_id, version)).await
+}
+
+#[tauri::command]
+pub async fn package_uninstall_apply(
+    plan: UninstallPlan,
+    approve_modified: bool,
+) -> Result<UninstallReport, CommandError> {
+    blocking(move || package_uninstall_apply_blocking(plan, approve_modified)).await
+}
+
+#[tauri::command]
+pub async fn source_list_default() -> Vec<SourceDefinition> {
+    blocking(source_list_default_blocking).await
+}
+
+#[tauri::command]
+pub async fn source_validate(source: SourceDefinition) -> ValidationReport {
+    blocking(move || source_validate_blocking(source)).await
+}
+
+#[tauri::command]
+pub async fn source_read_catalog(
+    source: SourceDefinition,
+    root_path: String,
+) -> Result<SourceCatalog, CommandError> {
+    blocking(move || source_read_catalog_blocking(source, root_path)).await
+}
+
+#[tauri::command]
+pub async fn source_refresh(
+    source: SourceDefinition,
+    cache_root: String,
+    approve_network: bool,
+) -> Result<SourceRefreshReport, CommandError> {
+    blocking(move || source_refresh_blocking(source, cache_root, approve_network)).await
+}
+
+#[tauri::command]
+pub async fn source_build_lockfile(
+    source: SourceDefinition,
+    catalog: SourceCatalog,
+    namespace_ids: Vec<String>,
+    channel: String,
+) -> Result<PackageLockfile, CommandError> {
+    blocking(move || source_build_lockfile_blocking(source, catalog, namespace_ids, channel)).await
+}
+
+#[tauri::command]
+pub async fn source_check_lockfile(
+    lockfile: PackageLockfile,
+    catalog: SourceCatalog,
+) -> LockfileCheck {
+    blocking(move || source_check_lockfile_blocking(lockfile, catalog)).await
+}
+
+#[tauri::command]
+pub async fn component_install_plan(
+    source: SourceDefinition,
+    catalog: SourceCatalog,
+    namespace_id: String,
+    install_root: String,
+    trust_level: String,
+) -> Result<ComponentInstallPlan, CommandError> {
+    blocking(move || {
+        component_install_plan_blocking(source, catalog, namespace_id, install_root, trust_level)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn component_install_apply(
+    plan: ComponentInstallPlan,
+    approve_overwrite: bool,
+    acknowledge_unsandboxed: bool,
+) -> Result<ComponentInstallReport, CommandError> {
+    blocking(move || {
+        component_install_apply_blocking(plan, approve_overwrite, acknowledge_unsandboxed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn component_promote(
+    install_root: String,
+    namespace_id: String,
+    version: String,
+    approve_overwrite: bool,
+    acknowledge_unsandboxed: bool,
+) -> Result<ComponentInstallReport, CommandError> {
+    blocking(move || {
+        component_promote_blocking(
+            install_root,
+            namespace_id,
+            version,
+            approve_overwrite,
+            acknowledge_unsandboxed,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn component_discard(
+    install_root: String,
+    namespace_id: String,
+    version: String,
+    approve_modified: bool,
+) -> Result<Vec<String>, CommandError> {
+    blocking(move || {
+        component_discard_blocking(install_root, namespace_id, version, approve_modified)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn package_doctor(install_root: String) -> Result<InstallDoctorReport, CommandError> {
+    blocking(move || package_doctor_blocking(install_root)).await
+}
+
+#[tauri::command]
+pub async fn package_rollback_plan(
+    install_root: String,
+) -> Result<PreStudioRollbackPlan, CommandError> {
+    blocking(move || package_rollback_plan_blocking(install_root)).await
+}
+
+#[tauri::command]
+pub async fn package_rollback_apply(
+    plan: PreStudioRollbackPlan,
+    approve_modified: bool,
+) -> Result<PreStudioRollbackReport, CommandError> {
+    blocking(move || package_rollback_apply_blocking(plan, approve_modified)).await
+}
+
+#[tauri::command]
+pub async fn capture_noctalia_live() -> Result<CapturedAppearance, CommandError> {
+    blocking(capture_noctalia_live_blocking).await
+}
+
+#[tauri::command]
+pub async fn capture_diff(
+    profile: ThemeTokens,
+    captured: CapturedAppearance,
+) -> scarlix_core::CaptureDiff {
+    blocking(move || capture_diff_blocking(profile, captured)).await
+}
+
+#[tauri::command]
+pub async fn capture_snapshot(
+    path: String,
+    id: String,
+    name: String,
+    captured: CapturedAppearance,
+    fallback: Option<ThemeTokens>,
+) -> Result<ProjectView, CommandError> {
+    blocking(move || capture_snapshot_blocking(path, id, name, captured, fallback)).await
+}
+
+#[tauri::command]
+pub async fn capture_import_validate(json: String) -> Result<ValidationReport, CommandError> {
+    blocking(move || capture_import_validate_blocking(json)).await
+}
+
+#[tauri::command]
+pub async fn export_checklist() -> Vec<scarlix_core::sanitize::ChecklistItem> {
+    blocking(export_checklist_blocking).await
+}
+
+#[tauri::command]
+pub async fn sanitize_preview(json: String) -> Result<SanitizationPreview, CommandError> {
+    blocking(move || sanitize_preview_blocking(json)).await
+}
+
+#[tauri::command]
+pub async fn catalog_scan(sources: Vec<String>) -> Result<CatalogScan, CommandError> {
+    blocking(move || catalog_scan_blocking(sources)).await
+}
+
+#[tauri::command]
+pub async fn shell_list() -> Vec<ShellListEntry> {
+    blocking(shell_list_blocking).await
+}
+
+#[tauri::command]
+pub async fn shell_support_matrix() -> scarlix_adapter_sdk::SupportMatrix {
+    blocking(shell_support_matrix_blocking).await
+}
+
+#[tauri::command]
+pub async fn shell_plan_switch(to_shell_id: String) -> Result<SwitchPlan, CommandError> {
+    blocking(move || shell_plan_switch_blocking(to_shell_id)).await
+}
+
+#[tauri::command]
+pub async fn shell_execute_switch(
+    to_shell_id: String,
+    guard: SwitchGuard,
+) -> Result<SwitchReport, CommandError> {
+    blocking(move || shell_execute_switch_blocking(to_shell_id, guard)).await
+}
+
+#[tauri::command]
+pub async fn shell_plan_action(
+    shell_id: String,
+    action_id: String,
+) -> Result<Vec<String>, CommandError> {
+    blocking(move || shell_plan_action_blocking(shell_id, action_id)).await
+}
+
+#[tauri::command]
+pub async fn profile_sample_compose() -> Result<ProfileSampleView, CommandError> {
+    blocking(profile_sample_compose_blocking).await
+}
+
+#[tauri::command]
+pub async fn mode_list() -> Result<ModeListView, CommandError> {
+    blocking(mode_list_blocking).await
+}
+
+#[tauri::command]
+pub async fn mode_plan(mode: ModeProfile) -> Result<ModePlanView, CommandError> {
+    blocking(move || mode_plan_blocking(mode)).await
+}
+
+#[tauri::command]
+pub async fn mode_enter(mode: ModeProfile, guard: ModeGuard) -> Result<ModeReport, CommandError> {
+    blocking(move || mode_enter_blocking(mode, guard)).await
+}
+
+#[tauri::command]
+pub async fn mode_leave() -> Result<ModeReport, CommandError> {
+    blocking(mode_leave_blocking).await
+}
+
+#[tauri::command]
+pub async fn widget_templates_list() -> Vec<WidgetTemplate> {
+    blocking(widget_templates_list_blocking).await
+}
+
+#[tauri::command]
+pub async fn widget_evaluate(
+    descriptor: CoreWidgetDescriptor,
+    values: std::collections::BTreeMap<String, serde_json::Value>,
+    tokens: ThemeTokens,
+) -> Result<RenderModel, CommandError> {
+    blocking(move || widget_evaluate_blocking(descriptor, values, tokens)).await
+}
+
+#[tauri::command]
+pub async fn ai_agent_info() -> AgentInfo {
+    blocking(ai_agent_info_blocking).await
+}
+
+#[tauri::command]
+pub async fn ai_agent_validate(
+    operation_id: String,
+    params: serde_json::Value,
+) -> ValidationReport {
+    blocking(move || ai_agent_validate_blocking(operation_id, params)).await
+}
+
+#[tauri::command]
+pub async fn ai_verify_tokens(
+    candidate: ThemeTokens,
+    current: Option<ThemeTokens>,
+) -> VerifiedProposal {
+    blocking(move || ai_verify_tokens_blocking(candidate, current)).await
+}
+
+#[tauri::command]
+pub async fn ai_apply_approved(
+    verified: VerifiedProposal,
+    approval: ProposalApproval,
+) -> Result<ThemeTokens, CommandError> {
+    blocking(move || ai_apply_approved_blocking(verified, approval)).await
+}
+
+#[tauri::command]
+pub async fn import_scan(path: String) -> Result<ImportReport, CommandError> {
+    blocking(move || import_scan_blocking(path)).await
+}
+
+#[tauri::command]
+pub async fn import_plan(
+    report: ImportReport,
+    dest_dir: String,
+) -> Result<ExportPlan, CommandError> {
+    blocking(move || import_plan_blocking(report, dest_dir)).await
+}
+
+#[tauri::command]
+pub async fn import_apply(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    blocking(move || import_apply_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn display_sample() -> DisplayProfile {
+    blocking(display_sample_blocking).await
+}
+
+#[tauri::command]
+pub async fn display_plan(current: DisplayProfile, target: DisplayProfile) -> DisplayPlanView {
+    blocking(move || display_plan_blocking(current, target)).await
+}
+
+#[tauri::command]
+pub async fn rice_template_list() -> Vec<RiceTemplateInfo> {
+    blocking(rice_template_list_blocking).await
+}
+
+#[tauri::command]
+pub async fn rice_create_from_template(
+    template_id: String,
+    name: String,
+    tokens: ThemeTokens,
+) -> Result<RiceProject, CommandError> {
+    blocking(move || rice_create_from_template_blocking(template_id, name, tokens)).await
+}
+
+#[tauri::command]
+pub async fn rice_validate(rice: RiceProject) -> ValidationReport {
+    blocking(move || rice_validate_blocking(rice)).await
+}
+
+#[tauri::command]
+pub async fn rice_diff(
+    base: RiceProject,
+    draft: RiceProject,
+) -> Vec<scarlix_core::theme_engine::TokenDiff> {
+    blocking(move || rice_diff_blocking(base, draft)).await
+}
+
+#[tauri::command]
+pub async fn rice_plan_export(
+    manifest: ProjectManifest,
+    rice: RiceProject,
+    dest_dir: String,
+    target: String,
+) -> Result<ExportPlan, CommandError> {
+    blocking(move || rice_plan_export_blocking(manifest, rice, dest_dir, target)).await
+}
+
+#[tauri::command]
+pub async fn rice_apply_export(
+    plan: ExportPlan,
+    approve_overwrite: bool,
+) -> Result<ExportApplyReport, CommandError> {
+    blocking(move || rice_apply_export_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn rice_compositor_info() -> RiceCompositorInfo {
+    blocking(rice_compositor_info_blocking).await
+}
+
+#[tauri::command]
+pub async fn rice_targets_info() -> Vec<RiceTargetInfo> {
+    blocking(rice_targets_info_blocking).await
+}
+
+#[tauri::command]
+pub async fn rice_import_dotfiles(
+    dir: String,
+    name: String,
+    tokens: ThemeTokens,
+) -> Result<scarlix_core::rice_import::RiceImportReport, CommandError> {
+    blocking(move || rice_import_dotfiles_blocking(dir, name, tokens)).await
+}
+
+#[tauri::command]
+pub async fn preset_export(
+    meta: PresetMeta,
+    rice: RiceProject,
+    tokens: ThemeTokens,
+    dest_file: String,
+    approve_overwrite: bool,
+    sign_as: Option<String>,
+) -> Result<PresetExportReport, CommandError> {
+    blocking(move || {
+        preset_export_blocking(meta, rice, tokens, dest_file, approve_overwrite, sign_as)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn preset_validate(archive_path: String) -> Result<PresetValidation, CommandError> {
+    blocking(move || preset_validate_blocking(archive_path)).await
+}
+
+#[tauri::command]
+pub async fn preset_import(archive_path: String) -> Result<PresetImport, CommandError> {
+    blocking(move || preset_import_blocking(archive_path)).await
+}
+
+#[tauri::command]
+pub async fn preset_gallery_scan(sources: Vec<String>) -> Result<PresetGalleryScan, CommandError> {
+    blocking(move || preset_gallery_scan_blocking(sources)).await
+}
+
+#[tauri::command]
+pub async fn preset_install_plan(
+    archive_path: String,
+    install_root: String,
+) -> Result<scarlix_core::InstallPlan, CommandError> {
+    blocking(move || preset_install_plan_blocking(archive_path, install_root)).await
+}
+
+#[tauri::command]
+pub async fn preset_install_apply(
+    plan: scarlix_core::InstallPlan,
+    approve_overwrite: bool,
+) -> Result<scarlix_core::InstallReport, CommandError> {
+    blocking(move || preset_install_apply_blocking(plan, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn dotfiles_plan(
+    meta: PresetMeta,
+    rice: RiceProject,
+    tokens: ThemeTokens,
+    dest_dir: String,
+    approve_overwrite: bool,
+) -> Result<DotfilesPlan, CommandError> {
+    blocking(move || dotfiles_plan_blocking(meta, rice, tokens, dest_dir, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn dotfiles_apply(
+    meta: PresetMeta,
+    rice: RiceProject,
+    tokens: ThemeTokens,
+    dest_dir: String,
+    approve_overwrite: bool,
+    git_init: bool,
+) -> Result<DotfilesReport, CommandError> {
+    blocking(move || {
+        dotfiles_apply_blocking(meta, rice, tokens, dest_dir, approve_overwrite, git_init)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn environment_reports_versions() {
-        let env = app_get_environment();
+        let env = app_get_environment_blocking();
         assert_eq!(env.app_version, env!("CARGO_PKG_VERSION"));
         assert!(!env.os.is_empty());
         assert!(!env.arch.is_empty());
     }
 
     #[test]
+    fn async_wrappers_run_blocking_bodies() {
+        // Audit S11: the frontend-facing commands are async wrappers
+        // over the synchronous bodies via spawn_blocking.
+        let env = tauri::async_runtime::block_on(app_get_environment());
+        assert_eq!(env.app_version, env!("CARGO_PKG_VERSION"));
+        let report =
+            tauri::async_runtime::block_on(sudp_validate_manifest(sudp_sample_manifest_blocking()))
+                .unwrap();
+        assert!(report.valid);
+        let err = tauri::async_runtime::block_on(project_open("   ".into())).unwrap_err();
+        assert_eq!(err.code, "PATH_EMPTY");
+    }
+
+    #[test]
     fn sample_manifest_validates() {
-        let report = sudp_validate_manifest(sudp_sample_manifest()).unwrap();
+        let report = sudp_validate_manifest_blocking(sudp_sample_manifest_blocking()).unwrap();
         assert!(report.valid, "errors: {:?}", report.errors.len());
     }
 
     #[test]
     fn empty_manifest_is_structured_error() {
-        let err = sudp_validate_manifest("  ".into()).unwrap_err();
+        let err = sudp_validate_manifest_blocking("  ".into()).unwrap_err();
         assert_eq!(err.code, "MANIFEST_EMPTY");
     }
 
     #[test]
     fn invalid_manifest_reports_issues() {
-        let report = sudp_validate_manifest("{}".into()).unwrap();
+        let report = sudp_validate_manifest_blocking("{}".into()).unwrap();
         assert!(!report.valid);
         assert!(!report.errors.is_empty());
     }
 
     #[test]
     fn sample_tokens_parse_and_validate() {
-        let tokens = theme_sample_tokens().unwrap();
+        let tokens = theme_sample_tokens_blocking().unwrap();
         assert_eq!(tokens.colors.len(), 12);
     }
 
@@ -2429,39 +3240,44 @@ mod tests {
     fn project_create_open_save_validate_summary() {
         let path = temp_project_path("roundtrip");
         let created =
-            project_create(path.clone(), "Test".into(), "org.example.test-theme".into()).unwrap();
+            project_create_blocking(path.clone(), "Test".into(), "org.example.test-theme".into())
+                .unwrap();
         assert_eq!(created.summary.name, "Test");
         assert_eq!(created.summary.color_count, 12);
 
         // Creating again over the same directory must refuse, not overwrite.
-        let err =
-            project_create(path.clone(), "Again".into(), "org.example.again".into()).unwrap_err();
+        let err = project_create_blocking(path.clone(), "Again".into(), "org.example.again".into())
+            .unwrap_err();
         assert_eq!(err.code, "PROJECT_DIR_NOT_EMPTY");
 
-        let opened = project_open(path.clone()).unwrap();
+        let opened = project_open_blocking(path.clone()).unwrap();
         let mut manifest = opened.manifest.clone();
         manifest.project.name = "Renamed".into();
-        let saved = project_save(path.clone(), manifest, opened.tokens.clone()).unwrap();
+        let saved = project_save_blocking(path.clone(), manifest, opened.tokens.clone()).unwrap();
         assert_eq!(saved.summary.name, "Renamed");
 
-        assert!(project_validate(path.clone()).unwrap().valid);
-        assert_eq!(project_get_summary(path.clone()).unwrap().name, "Renamed");
+        assert!(project_validate_blocking(path.clone()).unwrap().valid);
+        assert_eq!(
+            project_get_summary_blocking(path.clone()).unwrap().name,
+            "Renamed"
+        );
         let _ = std::fs::remove_dir_all(&path);
     }
 
     #[test]
     fn project_open_missing_is_structured_error() {
         let path = temp_project_path("missing");
-        let err = project_open(path).unwrap_err();
+        let err = project_open_blocking(path).unwrap_err();
         assert_eq!(err.code, "MANIFEST_NOT_FOUND");
-        let err = project_open("   ".into()).unwrap_err();
+        let err = project_open_blocking("   ".into()).unwrap_err();
         assert_eq!(err.code, "PATH_EMPTY");
     }
 
     #[test]
     fn project_create_invalid_id_reports_issues() {
         let path = temp_project_path("badid");
-        let err = project_create(path.clone(), "Bad".into(), "Not An Id!".into()).unwrap_err();
+        let err =
+            project_create_blocking(path.clone(), "Bad".into(), "Not An Id!".into()).unwrap_err();
         assert_eq!(err.code, "PROJECT_INVALID");
         assert!(!err.issues.is_empty());
         let _ = std::fs::remove_dir_all(&path);
@@ -2469,16 +3285,16 @@ mod tests {
 
     #[test]
     fn theme_metadata_and_validation() {
-        let metadata = theme_get_token_metadata();
+        let metadata = theme_get_token_metadata_blocking();
         assert_eq!(metadata.len(), 29);
         assert!(metadata
             .iter()
             .any(|m| m.path == "colors.primary" && m.kind == "color"));
-        let tokens = theme_sample_tokens().unwrap();
-        assert!(theme_validate(tokens.clone()).valid);
+        let tokens = theme_sample_tokens_blocking().unwrap();
+        assert!(theme_validate_blocking(tokens.clone()).valid);
         let mut bad = tokens;
         bad.colors.insert("primary".into(), "purple".into());
-        let report = theme_validate(bad);
+        let report = theme_validate_blocking(bad);
         assert!(!report.valid);
         assert!(report.errors.iter().any(|e| e.path == "colors.primary"));
     }
@@ -2487,16 +3303,17 @@ mod tests {
     fn theme_export_plan_and_apply() {
         let path = temp_project_path("export-src");
         let created =
-            project_create(path.clone(), "Test".into(), "org.example.test-theme".into()).unwrap();
+            project_create_blocking(path.clone(), "Test".into(), "org.example.test-theme".into())
+                .unwrap();
         let dest = temp_project_path("export-dest");
-        let plan = theme_plan_export(
+        let plan = theme_plan_export_blocking(
             created.manifest.clone(),
             created.tokens.clone().unwrap(),
             dest.clone(),
         )
         .unwrap();
         assert!(plan.files.iter().all(|f| f.action == "create"));
-        let report = theme_apply_export(plan, false).unwrap();
+        let report = theme_apply_export_blocking(plan, false).unwrap();
         assert_eq!(report.written.len(), 2);
         assert!(std::path::Path::new(&dest)
             .join("theme/tokens.json")
@@ -2508,17 +3325,24 @@ mod tests {
         // Second export with a changed color needs approval to replace.
         let mut changed = created.tokens.clone().unwrap();
         changed.colors.insert("primary".into(), "#FF0000".into());
-        let plan = theme_plan_export(created.manifest.clone(), changed, dest.clone()).unwrap();
+        let plan =
+            theme_plan_export_blocking(created.manifest.clone(), changed, dest.clone()).unwrap();
         assert!(plan.files.iter().any(|f| f.action == "replace"));
-        let err = theme_apply_export(plan.clone(), false).unwrap_err();
+        let err = theme_apply_export_blocking(plan.clone(), false).unwrap_err();
         assert_eq!(err.code, "EXPORT_OVERWRITE_NOT_APPROVED");
-        assert_eq!(theme_apply_export(plan, true).unwrap().written.len(), 2);
+        assert_eq!(
+            theme_apply_export_blocking(plan, true)
+                .unwrap()
+                .written
+                .len(),
+            2
+        );
         let _ = std::fs::remove_dir_all(&path);
         let _ = std::fs::remove_dir_all(&dest);
     }
     #[test]
     fn adapter_list_and_manifest() {
-        let manifests = adapter_list();
+        let manifests = adapter_list_blocking();
         // Noctalia + Caelestia + DMS (L2) + Waybar + Quickshell (R)
         // + example adapter.
         assert_eq!(manifests.len(), 6);
@@ -2529,44 +3353,45 @@ mod tests {
         assert!(ids.contains(&"scarlix.quickshell"));
         // Neither new adapter claims a tested version yet.
         for id in ["scarlix.caelestia", "scarlix.dms"] {
-            let manifest = adapter_get_manifest(id.into()).unwrap();
+            let manifest = adapter_get_manifest_blocking(id.into()).unwrap();
             assert!(manifest.targets[0].version.tested.is_empty(), "{id}");
         }
         // Shell list + matrix + dry-run plan (L1/L2): planning only.
-        let shells = shell_list();
+        let shells = shell_list_blocking();
         assert_eq!(shells.len(), 5);
-        let matrix = shell_support_matrix();
+        let matrix = shell_support_matrix_blocking();
         assert_eq!(matrix.adapter_ids.len(), 6);
-        let plan = shell_plan_switch("caelestia".into()).unwrap();
+        let plan = shell_plan_switch_blocking("caelestia".into()).unwrap();
         assert_eq!(plan.to_shell_id, "caelestia");
         // Dry-run guard executes nothing and reports DryRun.
-        let report = shell_execute_switch("dms".into(), SwitchGuard::default()).unwrap();
+        let report = shell_execute_switch_blocking("dms".into(), SwitchGuard::default()).unwrap();
         assert_eq!(report.outcome, scarlix_core::shell::SwitchOutcome::DryRun);
         assert!(report.executed.is_empty());
         // Verified DMS action resolves; unverified Noctalia one refuses.
         assert_eq!(
-            shell_plan_action("dms".into(), "volume-up".into()).unwrap(),
+            shell_plan_action_blocking("dms".into(), "volume-up".into()).unwrap(),
             vec!["dms", "ipc", "call", "audio", "increment", "5"]
         );
-        assert!(shell_plan_action("noctalia".into(), "toggle-launcher".into()).is_err());
+        assert!(shell_plan_action_blocking("noctalia".into(), "toggle-launcher".into()).is_err());
         // Profile composition sample (L3): user keybind preserved.
-        let profile = profile_sample_compose().unwrap();
+        let profile = profile_sample_compose_blocking().unwrap();
         assert_eq!(profile.keybinds.preserved_user_chords, vec!["Mod+Space"]);
-        let noctalia = adapter_get_manifest("scarlix.noctalia".into()).unwrap();
+        let noctalia = adapter_get_manifest_blocking("scarlix.noctalia".into()).unwrap();
         assert_eq!(noctalia.targets[0].version.tested, vec!["5.8.0"]);
         assert!(noctalia.capabilities.theme.export);
-        let err = adapter_get_manifest("nope.nope".into()).unwrap_err();
+        let err = adapter_get_manifest_blocking("nope.nope".into()).unwrap_err();
         assert_eq!(err.code, "ADAPTER_NOT_FOUND");
     }
 
     #[test]
     fn adapter_capabilities_and_compatibility() {
-        let caps = adapter_get_capabilities("scarlix.noctalia".into()).unwrap();
+        let caps = adapter_get_capabilities_blocking("scarlix.noctalia".into()).unwrap();
         assert!(caps.capabilities.iter().any(|c| c.id == "theme.colors"));
         let path = temp_project_path("adapter-compat");
         let created =
-            project_create(path.clone(), "Test".into(), "org.example.test-theme".into()).unwrap();
-        let report = adapter_validate_project(
+            project_create_blocking(path.clone(), "Test".into(), "org.example.test-theme".into())
+                .unwrap();
+        let report = adapter_validate_project_blocking(
             "scarlix.noctalia".into(),
             created.manifest.clone(),
             created.tokens.clone(),
@@ -2579,14 +3404,14 @@ mod tests {
     #[test]
     fn adapter_noctalia_export_plan_and_apply() {
         let path = temp_project_path("adapter-export-src");
-        let created = project_create(
+        let created = project_create_blocking(
             path.clone(),
             "Midnight".into(),
             "org.example.midnight".into(),
         )
         .unwrap();
         let dest = temp_project_path("adapter-export-dest");
-        let plan = adapter_plan_export(
+        let plan = adapter_plan_export_blocking(
             "scarlix.noctalia".into(),
             created.manifest.clone(),
             created.tokens.clone().unwrap(),
@@ -2599,7 +3424,7 @@ mod tests {
             .files
             .iter()
             .any(|f| f.relative_path == "palettes/Midnight.json"));
-        let report = adapter_apply_export(plan, false).unwrap();
+        let report = adapter_apply_export_blocking(plan, false).unwrap();
         assert_eq!(report.written.len(), 2);
         let palette =
             std::fs::read_to_string(std::path::Path::new(&dest).join("palettes/Midnight.json"))
@@ -2613,39 +3438,59 @@ mod tests {
 
     #[test]
     fn widget_and_plugin_samples_validate() {
-        assert!(widget_validate(widget_sample()).unwrap().valid);
-        assert!(plugin_validate(plugin_sample()).unwrap().valid);
+        assert!(
+            widget_validate_blocking(widget_sample_blocking())
+                .unwrap()
+                .valid
+        );
+        assert!(
+            plugin_validate_blocking(plugin_sample_blocking())
+                .unwrap()
+                .valid
+        );
         assert_eq!(
-            widget_validate(" ".into()).unwrap_err().code,
+            widget_validate_blocking(" ".into()).unwrap_err().code,
             "WIDGET_EMPTY"
         );
         assert_eq!(
-            plugin_validate(" ".into()).unwrap_err().code,
+            plugin_validate_blocking(" ".into()).unwrap_err().code,
             "PLUGIN_EMPTY"
         );
-        let bad = widget_validate(r#"{"schemaVersion":"1.0.0"}"#.into()).unwrap();
+        let bad = widget_validate_blocking(r#"{"schemaVersion":"1.0.0"}"#.into()).unwrap();
         assert!(!bad.valid);
-        assert_eq!(permissions_list().len(), 10);
+        assert_eq!(permissions_list_blocking().len(), 10);
     }
 
     #[test]
     fn widget_universal_and_noctalia_export() {
-        let widget = WidgetDescriptor::from_json(&widget_sample()).unwrap();
-        let plugin = PluginManifest::from_json(&plugin_sample()).unwrap();
+        let widget = WidgetDescriptor::from_json(&widget_sample_blocking()).unwrap();
+        let plugin = PluginManifest::from_json(&plugin_sample_blocking()).unwrap();
 
         let dest = temp_project_path("widget-universal");
-        let plan = widget_plan_export(widget.clone(), None, "universal".into(), dest.clone(), None)
-            .unwrap();
+        let plan = widget_plan_export_blocking(
+            widget.clone(),
+            None,
+            "universal".into(),
+            dest.clone(),
+            None,
+        )
+        .unwrap();
         assert!(plan
             .files
             .iter()
             .any(|f| f.relative_path == "widgets/system-monitor/widget.json"));
-        assert_eq!(widget_apply_export(plan, false).unwrap().written.len(), 2);
+        assert_eq!(
+            widget_apply_export_blocking(plan, false)
+                .unwrap()
+                .written
+                .len(),
+            2
+        );
         let _ = std::fs::remove_dir_all(&dest);
 
         // Noctalia scaffold requires the plugin manifest.
         let dest = temp_project_path("widget-noctalia");
-        let err = widget_plan_export(
+        let err = widget_plan_export_blocking(
             widget.clone(),
             None,
             "scarlix.noctalia".into(),
@@ -2654,7 +3499,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "PLUGIN_MANIFEST_REQUIRED");
-        let plan = widget_plan_export(
+        let plan = widget_plan_export_blocking(
             widget.clone(),
             Some(plugin),
             "scarlix.noctalia".into(),
@@ -2666,21 +3511,28 @@ mod tests {
             .files
             .iter()
             .any(|f| f.relative_path == "example-plugin/plugin.toml"));
-        assert_eq!(widget_apply_export(plan, false).unwrap().written.len(), 4);
+        assert_eq!(
+            widget_apply_export_blocking(plan, false)
+                .unwrap()
+                .written
+                .len(),
+            4
+        );
         let toml =
             std::fs::read_to_string(std::path::Path::new(&dest).join("example-plugin/plugin.toml"))
                 .unwrap();
         assert!(toml.contains("plugin_api = 42"));
         let _ = std::fs::remove_dir_all(&dest);
 
-        let err = widget_plan_export(widget, None, "waybar".into(), dest, None).unwrap_err();
+        let err =
+            widget_plan_export_blocking(widget, None, "waybar".into(), dest, None).unwrap_err();
         assert_eq!(err.code, "EXPORT_TARGET_UNKNOWN");
     }
 
     #[test]
     fn widget_compatibility_report_command() {
-        let widget = WidgetDescriptor::from_json(&widget_sample()).unwrap();
-        let report = widget_compatibility_report(widget).unwrap();
+        let widget = WidgetDescriptor::from_json(&widget_sample_blocking()).unwrap();
+        let report = widget_compatibility_report_blocking(widget).unwrap();
         assert_eq!(report.adapter_id, "scarlix.noctalia");
         assert!(!report.findings.is_empty());
     }
@@ -2699,36 +3551,40 @@ mod tests {
 
     #[test]
     fn ai_provider_listing_validation_and_preview() {
-        let listed = ai_list_providers(vec![ai_config()]).unwrap();
+        let listed = ai_list_providers_blocking(vec![ai_config()]).unwrap();
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].requires_consent);
         assert!(!listed[0].api_key_configured);
 
-        let caps = ai_validate_provider(ai_config(), false).unwrap();
+        let caps = ai_validate_provider_blocking(ai_config(), false).unwrap();
         assert_eq!(caps.model, "test-model");
 
         let mut cloud = ai_config();
         cloud.kind = scarlix_core::AiProviderKind::Cloud;
         assert_eq!(
-            ai_validate_provider(cloud, false).unwrap_err().code,
+            ai_validate_provider_blocking(cloud, false)
+                .unwrap_err()
+                .code,
             "AI_CONFIG_INVALID"
         );
 
-        let tokens = theme_sample_tokens().unwrap();
-        let preview = ai_preview_request(ai_config(), "dark forest".into(), Some(tokens)).unwrap();
+        let tokens = theme_sample_tokens_blocking().unwrap();
+        let preview =
+            ai_preview_request_blocking(ai_config(), "dark forest".into(), Some(tokens)).unwrap();
         assert!(preview.sends_project_data);
         assert!(preview.prompt.contains("dark forest"));
 
         // No consent, no network call, structured refusal.
-        let err = ai_generate_proposal(ai_config(), "dark".into(), None, false, String::new())
-            .unwrap_err();
+        let err =
+            ai_generate_proposal_blocking(ai_config(), "dark".into(), None, false, String::new())
+                .unwrap_err();
         assert_eq!(err.code, "AI_CONSENT_REQUIRED");
     }
 
     #[test]
     fn package_export_inspect_install_uninstall_commands() {
         let path = temp_project_path("package-src");
-        let created = project_create(
+        let created = project_create_blocking(
             path.clone(),
             "Midnight".into(),
             "org.example.midnight".into(),
@@ -2736,28 +3592,33 @@ mod tests {
         .unwrap();
         // Created projects have no license yet; packaging must refuse.
         let archive = format!("{path}-pkg.tar.gz");
-        let err = package_export(path.clone(), archive.clone(), vec![], false, None).unwrap_err();
+        let err = package_export_blocking(path.clone(), archive.clone(), vec![], false, None)
+            .unwrap_err();
         assert_eq!(err.code, "PACKAGE_LICENSE_MISSING");
 
         let mut manifest = created.manifest.clone();
         manifest.project.license = Some("MIT".into());
-        project_save(path.clone(), manifest, created.tokens.clone()).unwrap();
+        project_save_blocking(path.clone(), manifest, created.tokens.clone()).unwrap();
 
-        let report = package_export(path.clone(), archive.clone(), vec![], false, None).unwrap();
+        let report =
+            package_export_blocking(path.clone(), archive.clone(), vec![], false, None).unwrap();
         assert_eq!(report.manifest.id, "org.example.midnight");
-        let inspect = package_inspect(archive.clone()).unwrap();
+        let inspect = package_inspect_blocking(archive.clone()).unwrap();
         assert_eq!(inspect.file_count, 2);
 
         let root = temp_project_path("package-root");
-        let plan = package_install_plan(archive.clone(), root.clone()).unwrap();
+        let plan = package_install_plan_blocking(archive.clone(), root.clone()).unwrap();
         assert!(!plan.needs_overwrite_approval);
-        let installed = package_install_apply(plan, false).unwrap();
+        let installed = package_install_apply_blocking(plan, false).unwrap();
         assert_eq!(installed.written.len(), 2);
 
-        let uninstall =
-            package_uninstall_plan(root.clone(), "org.example.midnight".into(), "0.1.0".into())
-                .unwrap();
-        let removed = package_uninstall_apply(uninstall, false).unwrap();
+        let uninstall = package_uninstall_plan_blocking(
+            root.clone(),
+            "org.example.midnight".into(),
+            "0.1.0".into(),
+        )
+        .unwrap();
+        let removed = package_uninstall_apply_blocking(uninstall, false).unwrap();
         assert_eq!(removed.deleted.len(), 2);
 
         let _ = std::fs::remove_dir_all(&path);
@@ -2768,13 +3629,13 @@ mod tests {
     fn source_catalog_lockfile_and_trust_commands() {
         // Default source is a definition; refresh without network
         // approval is refused, catalog read before fetch is honest.
-        let sources = source_list_default();
+        let sources = source_list_default_blocking();
         assert_eq!(sources.len(), 1);
-        assert!(source_validate(sources[0].clone()).valid);
+        assert!(source_validate_blocking(sources[0].clone()).valid);
         let cache = temp_project_path("source-cache");
-        let err = source_refresh(sources[0].clone(), cache.clone(), false).unwrap_err();
+        let err = source_refresh_blocking(sources[0].clone(), cache.clone(), false).unwrap_err();
         assert_eq!(err.code, "SOURCE_NETWORK_NOT_APPROVED");
-        let err = source_read_catalog(sources[0].clone(), cache.clone()).unwrap_err();
+        let err = source_read_catalog_blocking(sources[0].clone(), cache.clone()).unwrap_err();
         assert_eq!(err.code, "SOURCE_NOT_FETCHED");
 
         // Local fixture source: catalog -> lockfile -> try -> promote
@@ -2797,11 +3658,11 @@ mod tests {
             built_in: false,
             description: None,
         };
-        let catalog = source_read_catalog(source.clone(), root.clone()).unwrap();
+        let catalog = source_read_catalog_blocking(source.clone(), root.clone()).unwrap();
         assert_eq!(catalog.plugins.len(), 1);
         assert_eq!(catalog.plugins[0].namespace_id, "alice.clock-widget");
         // No git checkout -> no exact commit to pin.
-        let err = source_build_lockfile(
+        let err = source_build_lockfile_blocking(
             source.clone(),
             catalog.clone(),
             vec!["alice.clock-widget".into()],
@@ -2811,7 +3672,7 @@ mod tests {
         assert_eq!(err.code, "LOCKFILE_NO_COMMIT");
 
         let library = temp_project_path("source-library");
-        let plan = component_install_plan(
+        let plan = component_install_plan_blocking(
             source.clone(),
             catalog,
             "alice.clock-widget".into(),
@@ -2820,10 +3681,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(plan.state, "try");
-        let staged = component_install_apply(plan, false, false).unwrap();
+        let staged = component_install_apply_blocking(plan, false, false).unwrap();
         assert_eq!(staged.state, "try");
         // Promotion of code needs the unsandboxed acknowledgement.
-        let err = component_promote(
+        let err = component_promote_blocking(
             library.clone(),
             "alice.clock-widget".into(),
             "1.0.0".into(),
@@ -2832,7 +3693,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.code, "TRUST_ACKNOWLEDGEMENT_REQUIRED");
-        let promoted = component_promote(
+        let promoted = component_promote_blocking(
             library.clone(),
             "alice.clock-widget".into(),
             "1.0.0".into(),
@@ -2841,13 +3702,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(promoted.state, "installed");
-        let doctor = package_doctor(library.clone()).unwrap();
+        let doctor = package_doctor_blocking(library.clone()).unwrap();
         assert!(doctor.healthy);
         assert_eq!(doctor.components.len(), 1);
-        let rollback = package_rollback_plan(library.clone()).unwrap();
-        let report = package_rollback_apply(rollback, false).unwrap();
+        let rollback = package_rollback_plan_blocking(library.clone()).unwrap();
+        let report = package_rollback_apply_blocking(rollback, false).unwrap();
         assert_eq!(report.removed_components.len(), 1);
-        assert!(package_doctor(library.clone())
+        assert!(package_doctor_blocking(library.clone())
             .unwrap()
             .components
             .is_empty());
@@ -2860,23 +3721,27 @@ mod tests {
     #[test]
     fn capture_catalog_and_checklist_commands() {
         // Appearance-only gate rejects commands, accepts colors.
-        let evil = capture_import_validate(
+        let evil = capture_import_validate_blocking(
             r##"{"colors":{"primary":"#FF0000"},"command":"rm -rf /"}"##.into(),
         )
         .unwrap();
         assert!(!evil.valid);
         let clean =
-            capture_import_validate(r##"{"colors":{"primary":"#FF0000"}}"##.into()).unwrap();
+            capture_import_validate_blocking(r##"{"colors":{"primary":"#FF0000"}}"##.into())
+                .unwrap();
         assert!(clean.valid);
         // Checklist is the I2 contract.
-        assert!(export_checklist().iter().any(|i| i.id == "autostart"));
+        assert!(export_checklist_blocking()
+            .iter()
+            .any(|i| i.id == "autostart"));
         // Sanitization preview redacts without writing.
         let preview =
-            sanitize_preview(r#"{"note":"/home/morena/x","autostart":"evil"}"#.into()).unwrap();
+            sanitize_preview_blocking(r#"{"note":"/home/morena/x","autostart":"evil"}"#.into())
+                .unwrap();
         assert_eq!(preview.report.findings.len(), 2);
         assert!(!preview.cleaned.to_string().contains("morena"));
         // Catalog always contains the bundled sample, local only.
-        let scan = catalog_scan(vec![]).unwrap();
+        let scan = catalog_scan_blocking(vec![]).unwrap();
         assert_eq!(scan.entries.len(), 1);
         assert_eq!(scan.entries[0].name, "Midnight");
         assert_eq!(scan.entries[0].is_dark, Some(true));
@@ -2889,10 +3754,10 @@ mod tests {
             unknown_roles: vec!["hover".into()],
             notes: vec![],
         };
-        let diff = capture_diff(sample_tokens().unwrap(), captured.clone());
+        let diff = capture_diff_blocking(sample_tokens().unwrap(), captured.clone());
         assert_eq!(diff.changed_count, 0);
         let path = temp_project_path("capture-snapshot");
-        let view = capture_snapshot(
+        let view = capture_snapshot_blocking(
             path.clone(),
             "org.example.my-desktop".into(),
             "My Desktop".into(),
@@ -2907,19 +3772,19 @@ mod tests {
     #[test]
     fn milestone_m_commands_plan_without_touching_hardware() {
         // Modes: list + dry plan only (no enter in tests).
-        let view = mode_list().unwrap();
+        let view = mode_list_blocking().unwrap();
         assert_eq!(view.modes.len(), 3);
         assert!(view.modes.iter().all(|m| m.process_actions.is_empty()));
-        let plan = mode_plan(view.modes[0].clone()).unwrap();
+        let plan = mode_plan_blocking(view.modes[0].clone()).unwrap();
         assert!(plan.plan.blockers.is_empty());
         assert!(plan.overlay_kdl.contains("animations"));
 
         // Widget gallery + evaluation.
-        let templates = widget_templates_list();
+        let templates = widget_templates_list_blocking();
         assert_eq!(templates.len(), 6);
         let mut values = std::collections::BTreeMap::new();
         values.insert("clock.time".to_string(), serde_json::json!("21:47"));
-        let model = widget_evaluate(
+        let model = widget_evaluate_blocking(
             templates[0].descriptor.clone(),
             values,
             sample_tokens().unwrap(),
@@ -2928,21 +3793,25 @@ mod tests {
         assert_eq!(model.components[0].text, "21:47");
 
         // AI agent interface.
-        assert_eq!(ai_agent_info().format, "scarlix.agent-info");
+        assert_eq!(ai_agent_info_blocking().format, "scarlix.agent-info");
         assert!(
-            ai_agent_validate("theme.propose".into(), serde_json::json!({"brief": "calm"})).valid
+            ai_agent_validate_blocking(
+                "theme.propose".into(),
+                serde_json::json!({"brief": "calm"})
+            )
+            .valid
         );
         assert!(
-            !ai_agent_validate(
+            !ai_agent_validate_blocking(
                 "theme.propose".into(),
                 serde_json::json!({"brief": "calm", "temperature": 9})
             )
             .valid
         );
         let current = sample_tokens().unwrap();
-        let verified = ai_verify_tokens(current.clone(), Some(current));
+        let verified = ai_verify_tokens_blocking(current.clone(), Some(current));
         assert!(verified.valid);
-        let applied = ai_apply_approved(
+        let applied = ai_apply_approved_blocking(
             verified.clone(),
             ProposalApproval {
                 proposal_hash: verified.proposal_hash.clone(),
@@ -2956,8 +3825,8 @@ mod tests {
         );
 
         // Display: plan only, sample valid, KDL + argv rendered.
-        let sample = display_sample();
-        let plan = display_plan(sample.clone(), sample);
+        let sample = display_sample_blocking();
+        let plan = display_plan_blocking(sample.clone(), sample);
         assert!(plan.valid);
         assert!(plan.changes.is_empty());
         assert!(!plan.needs_auto_revert);
@@ -2979,42 +3848,45 @@ mod tests {
         )
         .unwrap();
         std::fs::write(format!("{root}/run_once_setup.sh"), "#!/bin/sh\necho hi\n").unwrap();
-        let report = import_scan(root.clone()).unwrap();
+        let report = import_scan_blocking(root.clone()).unwrap();
         assert_eq!(report.format, scarlix_core::ImportFormat::Chezmoi);
         assert!(report.excluded_files.iter().any(|p| p.contains("run_once")));
         assert_eq!(report.tokens.unwrap().colors["background"], "#10131C");
         let dest = temp_project_path("import-dest");
-        let plan = import_plan(import_scan(root.clone()).unwrap(), dest.clone()).unwrap();
+        let plan = import_plan_blocking(import_scan_blocking(root.clone()).unwrap(), dest.clone())
+            .unwrap();
         assert!(!std::path::Path::new(&dest).exists());
-        assert_eq!(import_apply(plan, false).unwrap().written.len(), 2);
+        assert_eq!(import_apply_blocking(plan, false).unwrap().written.len(), 2);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&dest);
     }
     #[test]
     fn milestone_no_rice_commands_draft_plan_apply() {
-        let templates = rice_template_list();
+        let templates = rice_template_list_blocking();
         assert_eq!(templates.len(), 3);
-        let rice = rice_create_from_template(
+        let rice = rice_create_from_template_blocking(
             "cozy-top".into(),
             "Midnight Cozy".into(),
             sample_tokens().unwrap(),
         )
         .unwrap();
-        assert!(rice_validate(rice.clone()).valid);
+        assert!(rice_validate_blocking(rice.clone()).valid);
         let mut draft = rice.clone();
         draft.shell.bar.thickness = 44.0;
-        assert!(rice_diff(rice.clone(), draft.clone())
+        assert!(rice_diff_blocking(rice.clone(), draft.clone())
             .iter()
             .any(|d| d.path == "rice.shell.bar.thickness"));
-        let manifest: ProjectManifest = serde_json::from_str(&sudp_sample_manifest()).unwrap();
+        let manifest: ProjectManifest =
+            serde_json::from_str(&sudp_sample_manifest_blocking()).unwrap();
         let dest = temp_project_path("rice-export");
-        let plan = rice_plan_export(manifest, draft, dest.clone(), "noctalia".into()).unwrap();
+        let plan =
+            rice_plan_export_blocking(manifest, draft, dest.clone(), "noctalia".into()).unwrap();
         assert!(plan
             .files
             .iter()
             .any(|f| f.relative_path == "noctalia/scarlix-rice.toml"));
         assert!(!std::path::Path::new(&dest).exists());
-        let report = rice_apply_export(plan, false).unwrap();
+        let report = rice_apply_export_blocking(plan, false).unwrap();
         assert_eq!(report.written.len(), 4);
         assert!(report.transaction_id.is_some());
         let _ = std::fs::remove_dir_all(&dest);
@@ -3022,29 +3894,30 @@ mod tests {
 
     #[test]
     fn milestone_p_compositor_commands() {
-        let info = rice_compositor_info();
+        let info = rice_compositor_info_blocking();
         assert_eq!(info.tested_niri_version, "26.04");
         assert!(info.actions.iter().any(|a| a.id == "launch-app"));
         assert!(!info.actions.iter().any(|a| a.id.contains("spawn")));
         assert!(info.capabilities.iter().all(|c| c.hyprland == "unknown"));
-        let rice = rice_create_from_template(
+        let rice = rice_create_from_template_blocking(
             "cozy-top".into(),
             "Midnight Cozy".into(),
             sample_tokens().unwrap(),
         )
         .unwrap();
-        assert!(rice_validate(rice.clone()).valid);
+        assert!(rice_validate_blocking(rice.clone()).valid);
         let mut conflict = rice.clone();
         conflict.compositor.keybinds[1].chord = conflict.compositor.keybinds[0].chord.clone();
-        let report = rice_validate(conflict);
+        let report = rice_validate_blocking(conflict);
         assert!(!report.valid);
         assert!(report
             .errors
             .iter()
             .any(|e| e.message.contains("keybind conflict")));
-        let manifest: ProjectManifest = serde_json::from_str(&sudp_sample_manifest()).unwrap();
+        let manifest: ProjectManifest =
+            serde_json::from_str(&sudp_sample_manifest_blocking()).unwrap();
         let dest = temp_project_path("rice-niri-export");
-        let plan = rice_plan_export(manifest, rice, dest.clone(), "niri".into()).unwrap();
+        let plan = rice_plan_export_blocking(manifest, rice, dest.clone(), "niri".into()).unwrap();
         let kdl = plan
             .files
             .iter()
@@ -3055,7 +3928,7 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.contains("include optional=true")));
-        let report = rice_apply_export(plan, false).unwrap();
+        let report = rice_apply_export_blocking(plan, false).unwrap();
         assert_eq!(report.written.len(), 3);
         assert!(report.transaction_id.is_some());
         let _ = std::fs::remove_dir_all(&dest);
@@ -3064,7 +3937,8 @@ mod tests {
     fn milestone_q_preset_gallery_dotfiles_commands() {
         let tokens = sample_tokens().unwrap();
         let rice =
-            rice_create_from_template("cozy-top".into(), "Cozy".into(), tokens.clone()).unwrap();
+            rice_create_from_template_blocking("cozy-top".into(), "Cozy".into(), tokens.clone())
+                .unwrap();
         let meta = PresetMeta {
             format: "scarlix.preset".into(),
             format_version: "1.0.0".into(),
@@ -3081,7 +3955,7 @@ mod tests {
         let root = temp_project_path("preset-q");
         std::fs::create_dir_all(&root).unwrap();
         let archive = format!("{root}/cozy.tar.gz");
-        let report = preset_export(
+        let report = preset_export_blocking(
             meta.clone(),
             rice.clone(),
             tokens.clone(),
@@ -3091,20 +3965,20 @@ mod tests {
         )
         .unwrap();
         assert!(report.validation.valid);
-        assert!(preset_validate(archive.clone()).unwrap().valid);
-        let scan = preset_gallery_scan(vec![root.clone()]).unwrap();
+        assert!(preset_validate_blocking(archive.clone()).unwrap().valid);
+        let scan = preset_gallery_scan_blocking(vec![root.clone()]).unwrap();
         assert_eq!(scan.cards.len(), 1);
         assert!(scan.cards[0].valid);
-        let imported = preset_import(archive.clone()).unwrap();
+        let imported = preset_import_blocking(archive.clone()).unwrap();
         assert_eq!(imported.rice.name, "Cozy");
         let library = format!("{root}/library");
-        let plan = preset_install_plan(archive.clone(), library).unwrap();
+        let plan = preset_install_plan_blocking(archive.clone(), library).unwrap();
         assert!(!plan.files.is_empty());
-        let installed = preset_install_apply(plan, false).unwrap();
+        let installed = preset_install_apply_blocking(plan, false).unwrap();
         assert!(!installed.written.is_empty());
 
         let dot_dest = format!("{root}/dotfiles");
-        let dot_plan = dotfiles_plan(
+        let dot_plan = dotfiles_plan_blocking(
             meta.clone(),
             rice.clone(),
             tokens.clone(),
@@ -3123,7 +3997,7 @@ mod tests {
             .any(|e| e.path == "niri/scarlix-rice.kdl"));
         assert!(!std::path::Path::new(&dot_dest).exists());
         let dot_report =
-            dotfiles_apply(meta, rice, tokens, dot_dest.clone(), false, false).unwrap();
+            dotfiles_apply_blocking(meta, rice, tokens, dot_dest.clone(), false, false).unwrap();
         assert_eq!(dot_report.written.len(), 6);
         assert!(dot_report.transaction_id.is_some());
         assert!(!std::path::Path::new(&format!("{dot_dest}/.git")).exists());
@@ -3134,7 +4008,7 @@ mod tests {
 
     #[test]
     fn milestone_r_targets_and_import_commands() {
-        let targets = rice_targets_info();
+        let targets = rice_targets_info_blocking();
         assert_eq!(targets.len(), 7);
         assert_eq!(
             targets.iter().find(|t| t.id == "dms").unwrap().status,
@@ -3146,28 +4020,34 @@ mod tests {
         );
         let tokens = sample_tokens().unwrap();
         let rice =
-            rice_create_from_template("cozy-top".into(), "Cozy".into(), tokens.clone()).unwrap();
-        let manifest: ProjectManifest = serde_json::from_str(&sudp_sample_manifest()).unwrap();
+            rice_create_from_template_blocking("cozy-top".into(), "Cozy".into(), tokens.clone())
+                .unwrap();
+        let manifest: ProjectManifest =
+            serde_json::from_str(&sudp_sample_manifest_blocking()).unwrap();
         for (target, file) in [
             ("caelestia", "caelestia/shell.json"),
             ("waybar", "waybar/config.jsonc"),
             ("quickshell", "quickshell/scarlix/shell.qml"),
         ] {
             let dest = temp_project_path(&format!("rice-r-{target}"));
-            let plan =
-                rice_plan_export(manifest.clone(), rice.clone(), dest.clone(), target.into())
-                    .unwrap();
+            let plan = rice_plan_export_blocking(
+                manifest.clone(),
+                rice.clone(),
+                dest.clone(),
+                target.into(),
+            )
+            .unwrap();
             assert!(
                 plan.files.iter().any(|f| f.relative_path == file),
                 "{target} plans {file}"
             );
-            let report = rice_apply_export(plan, false).unwrap();
+            let report = rice_apply_export_blocking(plan, false).unwrap();
             assert!(report.transaction_id.is_some());
             let _ = std::fs::remove_dir_all(&dest);
         }
         // DMS refuses with the limit named.
         let dest = temp_project_path("rice-r-dms");
-        let err = rice_plan_export(manifest, rice, dest, "dms".into()).unwrap_err();
+        let err = rice_plan_export_blocking(manifest, rice, dest, "dms".into()).unwrap_err();
         assert_eq!(err.code, "ADAPTER_FORMAT_UNKNOWN");
 
         // Import rebuilds a Waybar rice and reports QML as unknown.
@@ -3180,14 +4060,15 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(format!("{root}/quickshell/mine")).unwrap();
         std::fs::write(format!("{root}/quickshell/mine/shell.qml"), "ShellRoot {}").unwrap();
-        let report = rice_import_dotfiles(root.clone(), "Imported".into(), tokens).unwrap();
+        let report =
+            rice_import_dotfiles_blocking(root.clone(), "Imported".into(), tokens).unwrap();
         assert_eq!(report.detected_target, "waybar");
         assert_eq!(report.rice.shell.bar.thickness, 36.0);
         assert!(report
             .findings
             .iter()
             .any(|f| f.path == "quickshell/" && f.status == "unknown"));
-        assert!(rice_validate(report.rice).valid);
+        assert!(rice_validate_blocking(report.rice).valid);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

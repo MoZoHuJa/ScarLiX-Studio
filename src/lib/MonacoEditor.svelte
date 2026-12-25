@@ -34,15 +34,15 @@
   onMount(async () => {
     try {
       const [monaco, workerModule] = await Promise.all([
-        import("monaco-editor/esm/vs/editor/editor.api"),
-        import("monaco-editor/esm/vs/editor/editor.worker?worker"),
+        import("monaco-editor/editor/editor.api"),
+        import("monaco-editor/editor/editor.worker?worker"),
       ]);
       const EditorWorker = workerModule.default;
       (self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
         getWorker: () => new EditorWorker(),
       };
       // JSON language support (syntax highlighting + basic diagnostics).
-      await import("monaco-editor/esm/vs/language/json/monaco.contribution");
+      await import("monaco-editor/language/json/monaco.contribution");
       if (!host || destroyed) return;
       const created = monaco.editor.create(host, {
         value,

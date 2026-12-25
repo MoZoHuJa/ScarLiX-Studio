@@ -331,10 +331,29 @@ impl OpenAiCompatibleProvider {
     }
 
     fn agent(&self) -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout(Duration::from_secs(self.config.timeout_secs))
+        // ureq 3: no redirects (an Authorization header must never
+        // follow a redirect to another origin) and HTTP status is
+        // handled below so the bounded error excerpt is preserved.
+        ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_global(Some(Duration::from_secs(self.config.timeout_secs)))
+            .max_redirects(0)
+            .http_status_as_error(false)
             .build()
+            .into()
+    }
+
+    fn read_response(&self, response: ureq::http::Response<ureq::Body>) -> Result<String, AiError> {
+        let status = response.status().as_u16();
+        let body = self.read_capped(response.into_body().into_reader())?;
+        if !(200..300).contains(&status) {
+            let excerpt: String = body.chars().take(512).collect();
+            return Err(AiError::new(
+                "AI_HTTP_STATUS",
+                format!("provider returned HTTP {status}: {}", excerpt.trim()),
+            ));
+        }
+        Ok(body)
     }
 
     fn read_capped(&self, reader: impl Read) -> Result<String, AiError> {
@@ -359,10 +378,10 @@ impl OpenAiCompatibleProvider {
     pub fn probe(&self) -> Result<Vec<String>, AiError> {
         let mut request = self.agent().get(&self.url("/models"));
         if let Some(key) = self.config.api_key()? {
-            request = request.set("Authorization", &format!("Bearer {key}"));
+            request = request.header("Authorization", &format!("Bearer {key}"));
         }
         let response = request.call().map_err(map_ureq_error)?;
-        let body = self.read_capped(response.into_reader())?;
+        let body = self.read_response(response)?;
         let value: serde_json::Value = serde_json::from_str(&body)
             .map_err(|e| AiError::new("AI_RESPONSE_INVALID", format!("/models response: {e}")))?;
         let mut warnings = Vec::new();
@@ -384,33 +403,20 @@ impl OpenAiCompatibleProvider {
 }
 
 fn map_ureq_error(error: ureq::Error) -> AiError {
-    match error {
-        ureq::Error::Status(code, response) => {
-            // Read only a bounded excerpt; never echo a full body that
-            // might contain request details back into logs/UI.
-            let mut excerpt = String::new();
-            let _ = response
-                .into_reader()
-                .take(512)
-                .read_to_string(&mut excerpt);
-            AiError::new(
-                "AI_HTTP_STATUS",
-                format!("provider returned HTTP {code}: {}", excerpt.trim()),
-            )
-        }
-        ureq::Error::Transport(t) => {
-            let message = t.to_string();
-            if message.to_lowercase().contains("timed out")
-                || message.to_lowercase().contains("timeout")
-            {
-                AiError::new(
-                    "AI_TIMEOUT",
-                    format!("provider request timed out: {message}"),
-                )
-            } else {
-                AiError::new("AI_UNREACHABLE", format!("provider unreachable: {message}"))
-            }
-        }
+    // HTTP status is handled in `read_response`
+    // (`http_status_as_error(false)`), so every ureq error here is
+    // transport-level: DNS, connect, TLS, timeout or protocol.
+    let message = error.to_string();
+    if matches!(error, ureq::Error::Timeout(_))
+        || message.to_lowercase().contains("timed out")
+        || message.to_lowercase().contains("timeout")
+    {
+        AiError::new(
+            "AI_TIMEOUT",
+            format!("provider request timed out: {message}"),
+        )
+    } else {
+        AiError::new("AI_UNREACHABLE", format!("provider unreachable: {message}"))
     }
 }
 
@@ -463,12 +469,12 @@ impl AiProvider for OpenAiCompatibleProvider {
         let mut http = self
             .agent()
             .post(&self.url("/chat/completions"))
-            .set("Content-Type", "application/json");
+            .header("Content-Type", "application/json");
         if let Some(key) = self.config.api_key()? {
-            http = http.set("Authorization", &format!("Bearer {key}"));
+            http = http.header("Authorization", &format!("Bearer {key}"));
         }
-        let response = http.send_json(body).map_err(map_ureq_error)?;
-        let text = self.read_capped(response.into_reader())?;
+        let response = http.send_json(&body).map_err(map_ureq_error)?;
+        let text = self.read_response(response)?;
         let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
             AiError::new(
                 "AI_RESPONSE_INVALID",
@@ -973,7 +979,11 @@ mod tests {
                 .contains("authorization: bearer test-key-value"),
             "{raw_request}"
         );
-        assert!(raw_request.contains("\"model\":\"test-model\""));
+        // ureq 3 serializes JSON with spaces; parse the body
+        // instead of matching one exact byte shape.
+        let request_body = raw_request.split("\r\n\r\n").nth(1).unwrap_or("");
+        let request_json: serde_json::Value = serde_json::from_str(request_body).unwrap();
+        assert_eq!(request_json["model"], "test-model");
         std::env::remove_var("SCARLIX_TEST_AI_KEY");
     }
 

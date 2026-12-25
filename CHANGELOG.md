@@ -6,6 +6,22 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Technical debt (2026-12-25, point 10)
+
+- All 115 Tauri commands are now async wrappers running their
+  synchronous bodies via `spawn_blocking` (audit S11), so
+  filesystem, network and other long operations no longer block
+  the UI thread. Command signatures and behavior are unchanged.
+- Major dependency updates: `ureq` 2.12.1 → 3.6.0 (no redirects,
+  HTTP status handled with the same bounded error excerpt),
+  Vite 7.3.8 → 8.4.6 with `@sveltejs/vite-plugin-svelte` 6.2.4 →
+  7.4.0, Monaco 0.52.2 → 0.58.0 (new export paths; `dompurify`
+  overridden to ^3.5.2 for GHSA fixes), TypeScript 5.9.3 → 7.1.2
+  (svelte-check experimental TS7 support via
+  `@sveltejs/ts-content-mapper`). Node >= 22.12 required.
+- `cargo audit` added to CI (workflow file must reach GitHub via
+  the web editor; the snapshot route cannot upload workflows).
+
 ### Security / audit fixes (2026-12-25)
 
 - Full code audit worked through (3 critical, 14 high, 19 medium,
