@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scarlix.example/schemas/registry/index-1.0.0.json",
+  "title": "ScarLiX registry index",
+  "description": "Static preset/plugin registry index (point 9). Every entry pins the artifact SHA-256 and size; index and entries may carry an HMAC-SHA256 signature (shared-key proof, not a public publisher identity). Unknown fields are preserved and covered by signatures.",
+  "type": "object",
+  "required": ["format", "version", "name", "entries"],
+  "properties": {
+    "format": { "const": "scarlix.registry" },
+    "version": { "const": "1.0.0" },
+    "name": { "type": "string", "minLength": 1 },
+    "description": { "type": ["string", "null"] },
+    "entries": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "$defs": {
+    "signature": {
+      "type": ["object", "null"],
+      "required": ["algorithm", "signer", "value"],
+      "properties": {
+        "algorithm": { "type": "string", "minLength": 1 },
+        "signer": { "type": "string", "minLength": 1 },
+        "value": { "type": "string", "minLength": 1 }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": ["id", "kind", "name", "version", "channel", "license", "author", "trust", "artifact"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$" },
+        "kind": { "enum": ["preset", "plugin", "theme", "widget"] },
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "channel": { "enum": ["stable", "beta", "rolling"] },
+        "license": { "type": "string", "minLength": 1 },
+        "author": { "type": "string", "minLength": 1 },
+        "description": { "type": ["string", "null"] },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "trust": { "enum": ["native", "sandboxed", "try-then-promote"] },
+        "artifact": {
+          "type": "object",
+          "required": ["url", "sha256", "size"],
+          "properties": {
+            "url": { "type": "string", "minLength": 1 },
+            "sha256": { "type": "string", "pattern": "^[0-9A-Fa-f]{64}$" },
+            "size": { "type": "integer", "minimum": 1, "maximum": 67108864 }
+          }
+        },
+        "signature": { "$ref": "#/$defs/signature" }
+      }
+    }
+  }
+}

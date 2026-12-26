@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["prototypes/gpui-shell"]
 members = [
     "crates/scarlix-core",
     "crates/scarlix-adapter-sdk",

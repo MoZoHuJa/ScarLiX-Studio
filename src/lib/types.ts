@@ -1370,3 +1370,66 @@ export interface DotfilesReport {
   gitInitialized: boolean;
   warnings: string[];
 }
+
+// --- Registry / marketplace (point 9) ---
+
+export interface RegistrySource {
+  id: string;
+  name: string;
+  /** Local directory/index file, or HTTPS index URL (HTTP loopback only). */
+  location: string;
+  channel: "stable" | "beta" | "rolling";
+  requireSignature: boolean;
+  signingKeyEnv?: string | null;
+  description?: string | null;
+}
+
+export interface RegistryArtifact {
+  url: string;
+  sha256: string;
+  size: number;
+}
+
+export interface RegistryEntry {
+  id: string;
+  kind: "preset" | "plugin" | "theme" | "widget";
+  name: string;
+  version: string;
+  channel: "stable" | "beta" | "rolling";
+  license: string;
+  author: string;
+  description?: string | null;
+  tags?: string[];
+  trust: "native" | "sandboxed" | "try-then-promote";
+  artifact: RegistryArtifact;
+  signature?: { algorithm: string; signer: string; value: string } | null;
+}
+
+export interface RegistryEntryView {
+  entry: RegistryEntry;
+  signatureStatus: SignatureStatus;
+  installable: boolean;
+  warnings: string[];
+}
+
+export interface RegistryFetch {
+  source: RegistrySource;
+  indexName: string;
+  indexSha256: string;
+  signatureStatus: SignatureStatus;
+  entries: RegistryEntryView[];
+  warnings: string[];
+}
+
+export interface RegistryInstallPlan {
+  source: RegistrySource;
+  entry: RegistryEntry;
+  indexSha256: string;
+  indexSignatureStatus: SignatureStatus;
+  entrySignatureStatus: SignatureStatus;
+  artifactPath: string;
+  artifactSha256: string;
+  trustAssessment: TrustAssessment;
+  installPlan: InstallPlan;
+  warnings?: string[];
+}

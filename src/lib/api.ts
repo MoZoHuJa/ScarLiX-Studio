@@ -60,6 +60,9 @@ import type {
   PresetGalleryScan,
   DotfilesPlan,
   DotfilesReport,
+  RegistryFetch,
+  RegistryInstallPlan,
+  RegistrySource,
   RiceTemplateInfo,
   RiceTargetInfo,
   RiceImportReport,
@@ -982,5 +985,73 @@ export function dotfilesApply(
 ): Promise<DotfilesReport> {
   return invoke<DotfilesReport>("dotfiles_apply", {
     meta, rice, tokens, destDir, approveOverwrite, gitInit,
+  });
+}
+
+// --- Registry / marketplace (point 9) ---
+// Sources are user-added definitions; remote fetch/download need
+// explicit network approval. Install is plan/apply; nothing is
+// enabled or executed.
+
+export function registrySourcesList(
+  sourcesPath: string,
+): Promise<RegistrySource[]> {
+  return invoke<RegistrySource[]>("registry_sources_list", { sourcesPath });
+}
+
+export function registrySourceAdd(
+  sourcesPath: string,
+  source: RegistrySource,
+): Promise<RegistrySource[]> {
+  return invoke<RegistrySource[]>("registry_source_add", {
+    sourcesPath,
+    source,
+  });
+}
+
+export function registrySourceRemove(
+  sourcesPath: string,
+  sourceId: string,
+): Promise<RegistrySource[]> {
+  return invoke<RegistrySource[]>("registry_source_remove", {
+    sourcesPath,
+    sourceId,
+  });
+}
+
+export function registryFetch(
+  source: RegistrySource,
+  approveNetwork: boolean,
+): Promise<RegistryFetch> {
+  return invoke<RegistryFetch>("registry_fetch", { source, approveNetwork });
+}
+
+export function registryInstallPlan(
+  source: RegistrySource,
+  entryId: string,
+  version: string,
+  cacheDir: string,
+  installRoot: string,
+  approveNetwork: boolean,
+): Promise<RegistryInstallPlan> {
+  return invoke<RegistryInstallPlan>("registry_install_plan", {
+    source,
+    entryId,
+    version,
+    cacheDir,
+    installRoot,
+    approveNetwork,
+  });
+}
+
+export function registryInstallApply(
+  plan: RegistryInstallPlan,
+  approveOverwrite: boolean,
+  acknowledgeUnsandboxed: boolean,
+): Promise<InstallReport> {
+  return invoke<InstallReport>("registry_install_apply", {
+    plan,
+    approveOverwrite,
+    acknowledgeUnsandboxed,
   });
 }

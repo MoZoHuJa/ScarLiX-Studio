@@ -157,7 +157,7 @@ pub fn signing_key_from_env(env_name: &str) -> Result<Vec<u8>, ProjectError> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignatureStatus {
     /// `unsigned`, `verified`, `failed`, `no-key` or

@@ -34,6 +34,7 @@
   import PackageLibrary from "./lib/PackageLibrary.svelte";
   import CaptureStudio from "./lib/CaptureStudio.svelte";
   import Catalog from "./lib/Catalog.svelte";
+  import Registry from "./lib/Registry.svelte";
   import type { CatalogEntry } from "./lib/types";
 
   type LoadState<T> =
@@ -426,6 +427,7 @@
       <a href="#adapter-heading">{$t("nav.adapters")}</a>
       <a href="#capture-heading">{$t("nav.capture")}</a>
       <a href="#catalog-heading">{$t("nav.catalog")}</a>
+      <a href="#registry-heading">{$t("nav.registry")}</a>
       <a href="#rice-heading">{$t("nav.shellRice")}</a>
       <a href="#studios-heading">{$t("nav.widgetPlugin")}</a>
       <a href="#palette-heading">{$t("nav.midnight")}</a>
@@ -659,6 +661,8 @@
     onRevert={revertTry}
     onKeep={keepTry}
   />
+
+  <Registry {inDesktopShell} />
 
   <PackageLibrary projectPath={current?.path ?? null} {inDesktopShell} />
 

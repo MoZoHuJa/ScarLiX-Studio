@@ -9,7 +9,7 @@ The GUI is localized in English and Slovak (top-bar EN/SK
 switcher, persisted choice, Slovak systems start in Slovak);
 see `docs/i18n.md`.
 
-> Status: **Milestones A–R complete in code, plus the 2026-12-25 audit-fix pass** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS/Dux Shell and COSMIC theme targets partial (point 7), dotfiles rice import, and apply-path revalidation after a full code audit — see `docs/audit-2026-12-25.md`). SUDP 1.0 schemas, a sample
+> Status: **Milestones A–R complete in code, plus the 2026-12-25 audit-fix pass** (Shell/Rice Studio rice editor for Noctalia/niri incl. compositor layer, preset packages with allowlist validation, local gallery, dotfiles export, Caelestia/Waybar/own-Quickshell targets, DMS/Dux Shell and COSMIC theme targets partial (point 7), a standalone GPUI 0.3.0 layer-shell shell prototype outside the workspace build (point 8, `prototypes/gpui-shell/`, verdict in `docs/gpui-prototype.md`), a static preset/plugin registry with pinned artifact hashes, channels and HMAC-signed index/entries (point 9, `docs/registry/README.md`; local or HTTPS sources the user adds, nothing fetched automatically), dotfiles rice import, and apply-path revalidation after a full code audit — see `docs/audit-2026-12-25.md`). SUDP 1.0 schemas, a sample
 > theme project, a zero-dependency fixture validator and the Rust core
 > crate (`crates/scarlix-core`: manifest + theme token model,
 > validation, project create/open/save with atomic writes, migration

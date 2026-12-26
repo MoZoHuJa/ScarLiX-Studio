@@ -22,6 +22,7 @@ pub mod plugin;
 pub mod preset;
 pub mod profile;
 pub mod project;
+pub mod registry;
 pub mod rice;
 pub mod rice_import;
 pub mod sanitize;
@@ -131,6 +132,16 @@ pub use rice::{
 };
 
 pub use rice_import::{import_rice_from_dotfiles, RiceImportFinding, RiceImportReport};
+
+pub use registry::{
+    add_registry_source, apply_registry_install, download_registry_artifact, fetch_registry,
+    is_allowed_remote_url, load_registry_sources, plan_registry_install,
+    registry_entry_for_package, remove_registry_source, sign_registry_entry, sign_registry_index,
+    verify_registry_entry_signature, verify_registry_index_signature, RegistryArtifact,
+    RegistryEntry, RegistryEntryView, RegistryFetch, RegistryIndex, RegistryInstallPlan,
+    RegistrySource, REGISTRY_CHANNELS, REGISTRY_FORMAT, REGISTRY_INDEX_FILE, REGISTRY_KINDS,
+    REGISTRY_SOURCES_FORMAT, REGISTRY_VERSION,
+};
 
 pub use preset::{
     apply_dotfiles_export, audit_license, dotfiles_readme, export_preset_package,

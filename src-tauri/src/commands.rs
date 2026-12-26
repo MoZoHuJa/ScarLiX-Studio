@@ -2297,6 +2297,86 @@ pub fn preset_install_apply_blocking(
     )?)
 }
 
+// --- Registry / marketplace (point 9) ---
+//
+// Sources are user-added definitions persisted in a JSON file the
+// UI names. Fetching a remote index and downloading an artifact
+// are the only network steps and both need explicit approval;
+// local sources are offline. Install is plan/apply over the
+// transactional package install; nothing is enabled or executed.
+
+use scarlix_core::{RegistryFetch, RegistryInstallPlan, RegistrySource};
+
+pub fn registry_sources_list_blocking(
+    sources_path: String,
+) -> Result<Vec<RegistrySource>, CommandError> {
+    Ok(scarlix_core::load_registry_sources(&expand_path(
+        &sources_path,
+    )?)?)
+}
+
+pub fn registry_source_add_blocking(
+    sources_path: String,
+    mut source: RegistrySource,
+) -> Result<Vec<RegistrySource>, CommandError> {
+    // Expand a local ~/ location once, at add time; remote URLs
+    // are stored verbatim.
+    if !source.is_remote() {
+        source.location = expand_path(&source.location)?.display().to_string();
+    }
+    Ok(scarlix_core::add_registry_source(
+        &expand_path(&sources_path)?,
+        source,
+    )?)
+}
+
+pub fn registry_source_remove_blocking(
+    sources_path: String,
+    source_id: String,
+) -> Result<Vec<RegistrySource>, CommandError> {
+    Ok(scarlix_core::remove_registry_source(
+        &expand_path(&sources_path)?,
+        &source_id,
+    )?)
+}
+
+pub fn registry_fetch_blocking(
+    source: RegistrySource,
+    approve_network: bool,
+) -> Result<RegistryFetch, CommandError> {
+    Ok(scarlix_core::fetch_registry(&source, approve_network)?)
+}
+
+pub fn registry_install_plan_blocking(
+    source: RegistrySource,
+    entry_id: String,
+    version: String,
+    cache_dir: String,
+    install_root: String,
+    approve_network: bool,
+) -> Result<RegistryInstallPlan, CommandError> {
+    Ok(scarlix_core::plan_registry_install(
+        &source,
+        &entry_id,
+        &version,
+        &expand_path(&cache_dir)?,
+        &expand_path(&install_root)?,
+        approve_network,
+    )?)
+}
+
+pub fn registry_install_apply_blocking(
+    plan: RegistryInstallPlan,
+    approve_overwrite: bool,
+    acknowledge_unsandboxed: bool,
+) -> Result<scarlix_core::InstallReport, CommandError> {
+    Ok(scarlix_core::apply_registry_install(
+        &plan,
+        approve_overwrite,
+        acknowledge_unsandboxed,
+    )?)
+}
+
 fn dotfiles_files(
     meta: &PresetMeta,
     rice: &RiceProject,
@@ -3292,6 +3372,71 @@ pub async fn dotfiles_apply(
 ) -> Result<DotfilesReport, CommandError> {
     blocking(move || {
         dotfiles_apply_blocking(meta, rice, tokens, dest_dir, approve_overwrite, git_init)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn registry_sources_list(
+    sources_path: String,
+) -> Result<Vec<RegistrySource>, CommandError> {
+    blocking(move || registry_sources_list_blocking(sources_path)).await
+}
+
+#[tauri::command]
+pub async fn registry_source_add(
+    sources_path: String,
+    source: RegistrySource,
+) -> Result<Vec<RegistrySource>, CommandError> {
+    blocking(move || registry_source_add_blocking(sources_path, source)).await
+}
+
+#[tauri::command]
+pub async fn registry_source_remove(
+    sources_path: String,
+    source_id: String,
+) -> Result<Vec<RegistrySource>, CommandError> {
+    blocking(move || registry_source_remove_blocking(sources_path, source_id)).await
+}
+
+#[tauri::command]
+pub async fn registry_fetch(
+    source: RegistrySource,
+    approve_network: bool,
+) -> Result<RegistryFetch, CommandError> {
+    blocking(move || registry_fetch_blocking(source, approve_network)).await
+}
+
+#[tauri::command]
+pub async fn registry_install_plan(
+    source: RegistrySource,
+    entry_id: String,
+    version: String,
+    cache_dir: String,
+    install_root: String,
+    approve_network: bool,
+) -> Result<RegistryInstallPlan, CommandError> {
+    blocking(move || {
+        registry_install_plan_blocking(
+            source,
+            entry_id,
+            version,
+            cache_dir,
+            install_root,
+            approve_network,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn registry_install_apply(
+    plan: RegistryInstallPlan,
+    approve_overwrite: bool,
+    acknowledge_unsandboxed: bool,
+) -> Result<scarlix_core::InstallReport, CommandError> {
+    blocking(move || {
+        registry_install_apply_blocking(plan, approve_overwrite, acknowledge_unsandboxed)
     })
     .await
 }

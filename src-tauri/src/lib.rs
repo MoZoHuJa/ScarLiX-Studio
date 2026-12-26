@@ -124,6 +124,12 @@ pub fn run() {
             commands::preset_install_apply,
             commands::dotfiles_plan,
             commands::dotfiles_apply,
+            commands::registry_sources_list,
+            commands::registry_source_add,
+            commands::registry_source_remove,
+            commands::registry_fetch,
+            commands::registry_install_plan,
+            commands::registry_install_apply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ScarLiX Studio");

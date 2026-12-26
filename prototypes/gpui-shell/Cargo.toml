@@ -1,0 +1,16 @@
+[package]
+name = "scarlix-gpui-shell-prototype"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Standalone GPUI prototype for a native ScarLiX shell/widget runtime (point 8); not part of the Studio workspace build"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+
+[profile.release]
+strip = true
+
+[workspace]

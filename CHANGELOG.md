@@ -6,6 +6,42 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Registry / marketplace (2026-12-26, point 9)
+
+- Static preset/plugin registry: `scarlix.registry` 1.0.0 index
+  (`index.json`, schema in `schemas/registry/`) with kind, channel
+  (stable/beta/rolling), license, declared trust and a pinned
+  artifact SHA-256 + size per entry. Sources are user-added local
+  directories/index files (offline) or HTTPS index URLs (plain
+  HTTP loopback only, for local test servers), persisted in a
+  sources JSON file; nothing is fetched automatically and remote
+  fetch/download need explicit network approval.
+- Index and entry HMAC-SHA256 signatures reuse the Milestone K3
+  shared-key model (key from a named environment variable, never
+  stored); failed verification blocks install, a source may
+  require verified signatures, and unsigned/no-key/Ed25519 states
+  are reported unverified. Artifact hash/size mismatch is a hard
+  refusal before anything is written.
+- Install is plan/apply over the existing transactional package
+  install, with manifest cross-check and declared-trust
+  revalidation against the payload; Studio never enables a plugin
+  or executes artifact code. New Registry GUI section (EN/SK).
+  Verified offline with fixtures and a loopback HTTP test server;
+  no public registry exists yet. See `docs/registry/README.md`.
+
+### GPUI prototype (2026-12-26, point 8)
+
+- Standalone native-Rust shell/widget prototype in
+  `prototypes/gpui-shell/`, outside the workspace build: GPUI 0.3.0
+  (Apache-2.0, pinned) layer-shell top bar with workspace indicators,
+  live clock and demo buttons, themed from the Midnight tokens.
+  Studio GUI stays Tauri + Svelte; this is not a migration.
+- GPUI 0.3.0 does expose Wayland layer-shell
+  (`WindowKind::LayerShell`), removing the blocker assumed earlier.
+  Measured on hugox: 28 MB stripped binary, 587-crate tree, 6m01s
+  first build, 5/5 logic tests. Live session behaviour unverified.
+  Verdict and recommendation: `docs/gpui-prototype.md`.
+
 ### Card text overflow fix (2026-12-26, hugox maximized window)
 
 - Long lines inside cards (Shell / Rice Studio, desktop modes)
