@@ -393,13 +393,13 @@
 <style>
   .preset-studio { display: grid; gap: 0.7rem; }
   .preset-studio h3 { margin: 0.6rem 0 0; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
-  @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+  .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.6rem; }
+  @media (max-width: 720px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
   .row { display: flex; gap: 0.6rem; align-items: end; flex-wrap: wrap; }
   .grow { flex: 1; min-width: 12rem; }
   label { display: grid; gap: 0.25rem; }
   .check { display: inline-flex; align-items: center; gap: 0.4rem; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.9rem; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 0.9rem; }
   .card {
     border: 1px solid var(--studio-border);
     border-radius: 18px;

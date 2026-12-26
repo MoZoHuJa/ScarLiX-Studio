@@ -61,3 +61,29 @@ test("no UI font-size below 0.9rem in styles or components", () => {
     }
   }
 });
+
+test("long lines wrap inside cards instead of being cut off", () => {
+  // Third hugox report (2026-12-26, maximized window): long lines
+  // in Shell/Rice and Modes cards overflowed and were cut mid-word
+  // at the card edge, with dead strips beside the layout. Grid
+  // tracks must be shrinkable and long tokens must wrap.
+  assert.match(css, /width: min\(96rem, 100%\)/);
+  assert.match(css, /\.content > \*, section > \* \{ min-width: 0/);
+  assert.match(css, /code \{ overflow-wrap: anywhere/);
+  assert.match(css, /pre \{ max-width: 100%; overflow-wrap: anywhere/);
+  assert.match(css, /input, textarea, select \{ min-width: 0; max-width: 100%/);
+  // No bare 1fr grid track anywhere: its automatic minimum is the
+  // content size, which is what stretched the cards.
+  const libDir = new URL("../src/lib/", import.meta.url);
+  const sources = [css, ...readdirSync(libDir)
+    .filter((f) => f.endsWith(".svelte"))
+    .map((f) => readFileSync(new URL(f, libDir), "utf8"))];
+  for (const source of sources) {
+    for (const match of source.matchAll(/grid-template-columns: ([^;]+);/g)) {
+      assert.doesNotMatch(match[1], /(^|[\s(])1fr(\s|$)/,
+        `bare 1fr track can overflow: ${match[1]}`);
+      assert.doesNotMatch(match[1], /minmax\(\d+(\.\d+)?(rem|px), 1fr\)/,
+        `uncapped minmax floor can overflow: ${match[1]}`);
+    }
+  }
+});

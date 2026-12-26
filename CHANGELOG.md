@@ -6,6 +6,20 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Card text overflow fix (2026-12-26, hugox maximized window)
+
+- Long lines inside cards (Shell / Rice Studio, desktop modes)
+  overflowed and were cut off mid-word at the card edge: bare
+  `1fr` grid tracks cannot shrink below their content, so long
+  paths, argv and JSON in `code`/`pre` stretched the card and
+  the layout's `overflow-x: hidden` clipped it. All grid tracks
+  are now `minmax(0, 1fr)` (auto-fill floors capped at 100%),
+  grid/flex children may shrink (`min-width: 0`), and long
+  tokens wrap (`overflow-wrap: anywhere` on `code`/`pre`).
+- Main layout uses the full window width up to 96rem instead of
+  82rem, so a maximized 1600px window no longer leaves wide
+  empty strips beside the navigation and the scrollbar.
+
 ### Scrollbar second fix (2026-12-26, hugox TailRemote re-check)
 
 - The styled native scrollbar from the previous fix was still

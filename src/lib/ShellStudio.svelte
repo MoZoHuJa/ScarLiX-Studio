@@ -311,7 +311,7 @@
   .shell-studio { display: flex; flex-direction: column; gap: 1rem; }
   .picker {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
     gap: 1rem;
   }
   .shell-card {
@@ -329,7 +329,7 @@
   .shell-name { font-size: 1.5rem; font-weight: 650; }
   .shell-meta { color: var(--studio-text-secondary); font-size: 0.92rem; }
   .split {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0;
     border-radius: var(--studio-radius); overflow: hidden;
     border: 1px solid var(--studio-border);
   }
@@ -397,7 +397,7 @@
   .status-unsupported { color: var(--studio-danger); }
   .domains {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
     gap: 1rem;
   }
   .domain {
@@ -406,6 +406,6 @@
     background: var(--studio-surface);
   }
   @media (max-width: 720px) {
-    .split { grid-template-columns: 1fr; }
+    .split { grid-template-columns: minmax(0, 1fr); }
   }
 </style>
