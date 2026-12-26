@@ -327,7 +327,7 @@
     box-shadow: 0 8px 28px color-mix(in srgb, var(--studio-primary) 30%, transparent);
   }
   .shell-name { font-size: 1.5rem; font-weight: 650; }
-  .shell-meta { color: var(--studio-text-muted); font-size: 0.92rem; }
+  .shell-meta { color: var(--studio-text-secondary); font-size: 0.92rem; }
   .split {
     display: grid; grid-template-columns: 1fr 1fr; gap: 0;
     border-radius: var(--studio-radius); overflow: hidden;
@@ -360,8 +360,8 @@
   .steps code, .keybinds code, .domain code { font-size: 0.9em; }
   .badge {
     border: 1px solid var(--studio-border); border-radius: 999px;
-    padding: 0.1rem 0.55rem; font-size: 0.8rem;
-    color: var(--studio-text-muted);
+    padding: 0.1rem 0.55rem; font-size: 0.9rem;
+    color: var(--studio-text-secondary);
   }
   .guard {
     display: flex; gap: 0.75rem; align-items: center;
@@ -393,7 +393,7 @@
   .status-native { color: var(--studio-success); }
   .status-adapted { color: var(--studio-secondary); }
   .status-partial { color: var(--studio-warning); }
-  .status-unknown { color: var(--studio-text-muted); }
+  .status-unknown { color: var(--studio-text-secondary); }
   .status-unsupported { color: var(--studio-danger); }
   .domains {
     display: grid;

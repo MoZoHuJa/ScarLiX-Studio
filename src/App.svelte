@@ -249,7 +249,7 @@
       `--studio-secondary: ${safeColor(c.secondary, "#59d6d1")}`,
       `--studio-accent: ${safeColor(c.accent, "#f0b66a")}`,
       `--studio-text: ${safeColor(c.text, "#f1f1f8")}`,
-      `--studio-text-muted: ${safeColor(c.textMuted, "#a7aec0")}`,
+      `--studio-text-muted: ${safeColor(c.textMuted, "#c3c9d8")}`,
       `--studio-border: ${safeColor(c.border, "#343c50")}`,
       `--studio-success: ${safeColor(c.success, "#63c995")}`,
       `--studio-warning: ${safeColor(c.warning, "#e8b75a")}`,
@@ -364,19 +364,31 @@
         {$t("env.unavailable", { message: environment.message })}
       </p>
     {:else}
-      <dl>
-        <dt>{$t("env.appVersion")}</dt>
-        <dd>{environment.value.appVersion}</dd>
-        <dt>{$t("env.coreVersion")}</dt>
-        <dd>{environment.value.coreVersion}</dd>
-        <dt>{$t("env.osArch")}</dt>
-        <dd>{environment.value.os} / {environment.value.arch}</dd>
-        <dt>{$t("env.sessionType")}</dt>
-        <dd>{environment.value.sessionType ?? $t("common.unknown")}</dd>
-        <dt>{$t("env.desktop")}</dt>
-        <dd>{environment.value.currentDesktop ?? $t("common.unknown")}</dd>
-        <dt>{$t("env.waylandDisplay")}</dt>
-        <dd>{environment.value.waylandDisplay ?? $t("common.none")}</dd>
+      <dl class="env-grid">
+        <div class="env-item">
+          <dt>{$t("env.appVersion")}</dt>
+          <dd>{environment.value.appVersion}</dd>
+        </div>
+        <div class="env-item">
+          <dt>{$t("env.coreVersion")}</dt>
+          <dd>{environment.value.coreVersion}</dd>
+        </div>
+        <div class="env-item">
+          <dt>{$t("env.osArch")}</dt>
+          <dd>{environment.value.os} / {environment.value.arch}</dd>
+        </div>
+        <div class="env-item">
+          <dt>{$t("env.sessionType")}</dt>
+          <dd>{environment.value.sessionType ?? $t("common.unknown")}</dd>
+        </div>
+        <div class="env-item">
+          <dt>{$t("env.desktop")}</dt>
+          <dd>{environment.value.currentDesktop ?? $t("common.unknown")}</dd>
+        </div>
+        <div class="env-item">
+          <dt>{$t("env.waylandDisplay")}</dt>
+          <dd>{environment.value.waylandDisplay ?? $t("common.none")}</dd>
+        </div>
       </dl>
     {/if}
   </section>

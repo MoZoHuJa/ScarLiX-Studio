@@ -1075,16 +1075,16 @@
   .pos-left .lane, .pos-right .lane { flex-direction: column; }
   .lane-center { position: absolute; left: 50%; transform: translateX(-50%); }
   .pos-left .lane-center, .pos-right .lane-center { left: auto; top: 50%; transform: translateY(-50%); }
-  .bar-chip { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; white-space: nowrap; padding: 0.18rem 0.45rem; border-radius: 999px; }
+  .bar-chip { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; white-space: nowrap; padding: 0.18rem 0.45rem; border-radius: 999px; }
   .bar-chip.capsule { background: color-mix(in srgb, var(--studio-surface-elevated) 72%, transparent); }
   .bar-chip i { width: 0.45rem; height: 0.45rem; border-radius: 50%; display: inline-block; }
   .plate-widget { position: absolute; z-index: 2; display: grid; gap: 0.1rem; min-width: 7rem; padding: 0.65rem 0.8rem; border: 1px solid; border-radius: 14px; backdrop-filter: blur(12px); cursor: grab; text-align: left; }
   .plate-widget:active { cursor: grabbing; }
   .plate-widget.highlight { box-shadow: 0 0 0 2px var(--studio-primary); }
-  .plate-widget small { color: var(--studio-text-muted); }
+  .plate-widget small { color: var(--studio-text-secondary); }
   .plate-window { position: absolute; left: 7%; bottom: 9%; width: 38%; min-height: 24%; border: 1px solid; border-radius: 14px; padding: 0.7rem; backdrop-filter: blur(10px); }
   .plate-window span { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.3rem; }
-  .plate-window em { display: block; margin-top: 0.6rem; font-style: normal; font-size: 0.8rem; }
+  .plate-window em { display: block; margin-top: 0.6rem; font-style: normal; font-size: 0.9rem; }
   .plate-meta { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.6rem; }
   .issues { color: var(--studio-danger); }
   .diff-box { margin-top: 0.5rem; }
@@ -1092,13 +1092,13 @@
   .chapter-tabs { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
   .chapter-tabs button.active { background: var(--studio-primary); color: var(--studio-background); border-color: transparent; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
-  .grid-2 label, .rice-create label { display: grid; gap: 0.3rem; font-size: 0.85rem; color: var(--studio-text-muted); }
+  .grid-2 label, .rice-create label { display: grid; gap: 0.3rem; font-size: 0.9rem; color: var(--studio-text-secondary); }
   .check { display: inline-flex !important; align-items: center; gap: 0.4rem; }
   .lane-title { text-transform: capitalize; margin: 0.9rem 0 0.35rem; font-size: 0.9rem; }
   .lane-list { list-style: none; margin: 0; padding: 0.35rem; border: 1px dashed var(--studio-border); border-radius: var(--studio-radius-medium); display: grid; gap: 0.3rem; min-height: 2.4rem; }
   .lane-list li { display: flex; align-items: center; gap: 0.55rem; padding: 0.4rem 0.55rem; border-radius: 8px; background: color-mix(in srgb, var(--studio-surface-elevated) 66%, transparent); }
-  .lane-list code, .widget-card code { color: var(--studio-text-muted); font-size: 0.78rem; }
-  .grip { cursor: grab; color: var(--studio-text-muted); }
+  .lane-list code, .widget-card code { color: var(--studio-text-secondary); font-size: 0.9rem; }
+  .grip { cursor: grab; color: var(--studio-text-secondary); }
   .row { display: flex; gap: 0.55rem; align-items: center; flex-wrap: wrap; margin-top: 0.65rem; }
   .row.spread { justify-content: space-between; }
   .grow { flex: 1; display: grid; gap: 0.3rem; }
@@ -1112,16 +1112,16 @@
   .export-box { margin-top: 1rem; border-top: 1px solid var(--studio-border); padding-top: 0.8rem; }
   .apply { text-transform: uppercase; letter-spacing: 0.08em; padding-inline: 1.4rem; }
   .plan-files { list-style: none; padding: 0; display: grid; gap: 0.3rem; }
-  pre { overflow: auto; max-height: 18rem; padding: 0.7rem; border-radius: 10px; background: color-mix(in srgb, var(--studio-background) 72%, transparent); font-size: 0.78rem; }
-  .small { font-size: 0.85rem; }
+  pre { overflow: auto; max-height: 18rem; padding: 0.7rem; border-radius: 10px; background: color-mix(in srgb, var(--studio-background) 72%, transparent); font-size: 0.9rem; }
+  .small { font-size: 0.9rem; }
   .bind-table { display: grid; gap: 0.35rem; }
   .bind-row { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; padding: 0.45rem 0.55rem; border: 1px solid var(--studio-border); border-radius: var(--studio-radius-medium); background: color-mix(in srgb, var(--studio-surface-elevated) 55%, transparent); }
   .bind-row.conflict { border-color: var(--studio-danger); box-shadow: 0 0 0 1px var(--studio-danger); }
   .bind-row .chord { width: 9.5rem; font-family: monospace; }
   .bind-row select { max-width: 15rem; }
-  .cap-table { display: grid; gap: 0.25rem; font-size: 0.82rem; }
+  .cap-table { display: grid; gap: 0.25rem; font-size: 0.9rem; }
   .cap-row { display: grid; grid-template-columns: 1fr 6.5rem 5.5rem 5rem; gap: 0.5rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: color-mix(in srgb, var(--studio-surface-elevated) 45%, transparent); }
-  .cap-head { font-weight: 600; color: var(--studio-text-muted); background: transparent; }
+  .cap-head { font-weight: 600; color: var(--studio-text-secondary); background: transparent; }
   .target-list, .finding-list { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.45rem; }
   .target-list li { border: 1px solid var(--studio-border); border-radius: var(--studio-radius-medium); padding: 0.6rem 0.7rem; background: color-mix(in srgb, var(--studio-surface-elevated) 45%, transparent); }
   .target-list li.active { border-color: var(--studio-primary); box-shadow: 0 0 0 1px var(--studio-primary); }
@@ -1129,9 +1129,9 @@
   .target-list p { margin: 0.35rem 0 0; }
   .finding-list li { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
   .status-supported, .status-imported { color: var(--studio-primary); }
-  .status-partial { color: var(--studio-text-muted); }
+  .status-partial { color: var(--studio-text-secondary); }
   .status-unknown, .status-skipped { color: var(--studio-danger); }
   .cap-supported { color: var(--studio-primary); }
   .cap-unsupported { color: var(--studio-danger); }
-  .cap-unknown, .cap-partial { color: var(--studio-text-muted); }
+  .cap-unknown, .cap-partial { color: var(--studio-text-secondary); }
 </style>

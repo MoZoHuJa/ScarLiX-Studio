@@ -312,11 +312,11 @@
     color: var(--studio-success);
     border-radius: 999px;
     padding: 0.05rem 0.55rem;
-    font-size: 0.75rem;
+    font-size: 0.9rem;
   }
   .effects {
-    font-size: 0.85rem;
-    color: var(--studio-text-muted);
+    font-size: 0.9rem;
+    color: var(--studio-text-secondary);
   }
   .add {
     display: flex;

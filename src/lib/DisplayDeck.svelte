@@ -572,7 +572,7 @@
   .layout-label {
     letter-spacing: 0.25em;
     color: var(--deck-muted);
-    font-size: 0.8rem;
+    font-size: 0.9rem;
   }
   .spacer {
     flex: 1;
@@ -642,7 +642,7 @@
   }
   .monitor-mode {
     color: var(--deck-muted);
-    font-size: 0.85rem;
+    font-size: 0.9rem;
   }
   .panel {
     border-left: 1px solid var(--deck-line);
@@ -660,7 +660,7 @@
     color: var(--deck-accent);
     border-radius: 999px;
     padding: 0.1rem 0.6rem;
-    font-size: 0.7rem;
+    font-size: 0.9rem;
     letter-spacing: 0.18em;
   }
   .row {
@@ -728,7 +728,7 @@
     border-radius: 999px;
     padding: 0.15rem 0.6rem;
     margin: 0.15rem;
-    font-size: 0.85rem;
+    font-size: 0.9rem;
   }
   .chip.risky {
     border-color: var(--deck-accent);
@@ -740,7 +740,7 @@
     border-radius: 10px;
     padding: 0.8rem;
     overflow: auto;
-    font-size: 0.85rem;
+    font-size: 0.9rem;
   }
   .deck-foot {
     display: flex;
@@ -770,7 +770,7 @@
     color: var(--deck-muted);
   }
   .small {
-    font-size: 0.85rem;
+    font-size: 0.9rem;
   }
   .error {
     color: #e47783;

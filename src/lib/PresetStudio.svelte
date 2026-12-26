@@ -428,7 +428,7 @@
     padding: 0.35rem 0.6rem;
     border: 1px solid;
     border-radius: 999px;
-    font-size: 0.75rem;
+    font-size: 0.9rem;
     backdrop-filter: blur(12px);
   }
   .card-bar.pos-top { top: 0.6rem; }
@@ -440,7 +440,7 @@
   .swatches i { width: 1rem; height: 1rem; border-radius: 50%; border: 1px solid rgb(255 255 255 / 0.35); }
   .plan-files { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; }
   .chip {
-    font-size: 0.72rem;
+    font-size: 0.9rem;
     padding: 0.1rem 0.45rem;
     border-radius: 999px;
     border: 1px solid var(--studio-border);

@@ -6,6 +6,17 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### GUI readability fixes (2026-12-26, hugox TailRemote review)
+
+- Main content now scrolls inside the app shell with an always
+  visible styled scrollbar; nothing is cut off at 1600x900 or in
+  smaller windows.
+- Environment card is a responsive grid of data tiles instead of
+  one narrow column with dead space beside it.
+- Base font size 17px, secondary text lifted toward the main
+  text colour (WCAG AA), no UI font below 0.9rem; subtitle and
+  field labels larger and higher contrast.
+
 ### DMS and COSMIC formats (2026-12-25, point 7)
 
 - DMS (renamed Dux Shell in v2.0): the officially documented
