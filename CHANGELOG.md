@@ -6,6 +6,22 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Scrollbar second fix (2026-12-26, hugox TailRemote re-check)
+
+- The styled native scrollbar from the previous fix was still
+  invisible in the running app: WebKitGTK ignores
+  `::-webkit-scrollbar` styling and renders a thin auto-hiding
+  GTK overlay scrollbar, and `scrollbar-width: thin` made it
+  thinner still. The native scrollbar is now hidden and the app
+  draws its own always-visible scrollbar rail (track + thumb,
+  draggable, click-to-jump) whenever the main content overflows.
+- Bottom padding moved from the scroll container to `.content`
+  (WebKit drops scroll-container bottom padding on overflow, so
+  the last section looked cut off); `100vh` fallbacks added
+  before `100dvh` heights.
+- Environment grid is a deterministic 3+3 tile layout (2+2+2,
+  then 1 column when narrow) instead of auto-fit's ragged 4+2.
+
 ### GUI readability fixes (2026-12-26, hugox TailRemote review)
 
 - Main content now scrolls inside the app shell with an always

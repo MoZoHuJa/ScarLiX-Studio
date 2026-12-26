@@ -9,16 +9,34 @@ const css = readFileSync(new URL("../src/app.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../src/App.svelte", import.meta.url), "utf8");
 
 test("main content scrolls inside the shell with a visible scrollbar", () => {
-  assert.match(css, /\.shell \{[^}]*height: 100dvh/);
+  assert.match(css, /\.shell \{[^}]*height: 100vh; height: 100dvh/);
   assert.match(css, /\.layout \{[^}]*overflow-y: auto/);
   assert.match(css, /\.layout \{[^}]*min-height: 0/);
-  assert.match(css, /scrollbar-gutter: stable/);
-  assert.match(css, /\.layout::-webkit-scrollbar \{ width: 12px; \}/);
+  // Second hugox report (2026-12-26): the styled native scrollbar
+  // was still invisible in WebKitGTK, which ignores
+  // ::-webkit-scrollbar and auto-hides its thin GTK overlay
+  // scrollbar. The native one is hidden and App.svelte draws an
+  // always-visible custom rail instead.
+  assert.match(css, /\.layout \{[^}]*scrollbar-width: none/);
+  assert.match(css, /\.scroll-rail \{[^}]*position: absolute/);
+  assert.match(css, /\.scroll-thumb \{[^}]*background: var\(--studio-primary\)/);
+  assert.match(app, /class="scroll-rail"/);
+  assert.match(app, /class="scroll-thumb"/);
+  assert.match(app, /onscroll=\{updateScrollThumb\}/);
+  assert.match(app, /new ResizeObserver\(updateScrollThumb\)/);
+  // Bottom padding on .content, not the scroll container (WebKit
+  // drops scroll-container bottom padding on overflow).
+  assert.match(css, /\.content \{[^}]*padding-bottom:/);
 });
 
-test("environment card uses a responsive grid, not one narrow column", () => {
+test("environment card uses an even grid, not a ragged auto-fit row", () => {
   assert.match(app, /<dl class="env-grid">/);
-  assert.match(css, /\.env-grid \{[^}]*auto-fit/);
+  // Six facts in deterministic 3+3 rows; auto-fit left 4+2.
+  assert.match(
+    css,
+    /\.env-grid \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/,
+  );
+  assert.doesNotMatch(css, /\.env-grid \{[^}]*auto-fit/);
   assert.ok((app.match(/class="env-item"/g) ?? []).length >= 6);
 });
 

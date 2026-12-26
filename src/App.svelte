@@ -261,6 +261,88 @@
     ].join("; ");
   });
 
+  // --- Always-visible custom scrollbar for the main content ---
+  // WebKitGTK ignores ::-webkit-scrollbar styling and renders a
+  // thin auto-hiding GTK overlay scrollbar that is effectively
+  // invisible on the dark theme (observed on hugox 2026-12-26,
+  // twice). The native scrollbar is hidden in CSS and this rail
+  // is drawn instead: always visible while content overflows,
+  // draggable, and click-to-jump on the track.
+  let layoutEl = $state<HTMLDivElement | undefined>(undefined);
+  let scrollThumb = $state({ visible: false, top: 0, height: 100 });
+
+  function updateScrollThumb() {
+    const el = layoutEl;
+    if (!el) return;
+    const max = el.scrollHeight - el.clientHeight;
+    if (max <= 1) {
+      scrollThumb = { visible: false, top: 0, height: 100 };
+      return;
+    }
+    const height = Math.max(6, (el.clientHeight / el.scrollHeight) * 100);
+    const top = (el.scrollTop / max) * (100 - height);
+    scrollThumb = { visible: true, top, height };
+  }
+
+  function scrollRailPointer(event: PointerEvent) {
+    const el = layoutEl;
+    const rail = event.currentTarget as HTMLElement;
+    if (!el) return;
+    const rect = rail.getBoundingClientRect();
+    const ratio = (event.clientY - rect.top) / rect.height;
+    const max = el.scrollHeight - el.clientHeight;
+    const thumbRatio = scrollThumb.height / 100;
+    el.scrollTop = Math.min(
+      max,
+      Math.max(0, ((ratio - thumbRatio / 2) / (1 - thumbRatio)) * max),
+    );
+  }
+
+  function scrollThumbDrag(event: PointerEvent) {
+    const el = layoutEl;
+    const thumb = event.currentTarget as HTMLElement;
+    if (!el) return;
+    event.preventDefault();
+    event.stopPropagation();
+    thumb.setPointerCapture(event.pointerId);
+    const startY = event.clientY;
+    const startTop = el.scrollTop;
+    const railHeight = thumb.parentElement?.clientHeight ?? el.clientHeight;
+    const max = el.scrollHeight - el.clientHeight;
+    const travel = railHeight * (1 - scrollThumb.height / 100);
+    const move = (e: PointerEvent) => {
+      if (travel > 0) {
+        el.scrollTop = startTop + ((e.clientY - startY) / travel) * max;
+      }
+    };
+    const up = () => {
+      thumb.removeEventListener("pointermove", move);
+      thumb.removeEventListener("pointerup", up);
+      thumb.removeEventListener("pointercancel", up);
+    };
+    thumb.addEventListener("pointermove", move);
+    thumb.addEventListener("pointerup", up);
+    thumb.addEventListener("pointercancel", up);
+  }
+
+  onMount(() => {
+    updateScrollThumb();
+    const observer = new ResizeObserver(updateScrollThumb);
+    if (layoutEl) {
+      observer.observe(layoutEl);
+      if (layoutEl.firstElementChild) {
+        observer.observe(layoutEl.firstElementChild);
+      }
+      const content = layoutEl.querySelector(".content");
+      if (content) observer.observe(content);
+    }
+    window.addEventListener("resize", updateScrollThumb);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateScrollThumb);
+    };
+  });
+
   onMount(async () => {
     loadRecent();
     try {
@@ -334,7 +416,8 @@
     </div>
   </header>
 
-  <div class="layout">
+  <div class="layout-wrap">
+  <div class="layout" bind:this={layoutEl} onscroll={updateScrollThumb}>
     <nav class="rail" aria-label={$t("app.sections")}>
       <a href="#env-heading">{$t("nav.environment")}</a>
       <a href="#project-heading">{$t("nav.project")}</a>
@@ -671,5 +754,22 @@
     {/if}
   </section>
     </main>
+  </div>
+  {#if scrollThumb.visible}
+    <!-- Decorative duplicate of native scrolling (wheel, keys and
+         anchor links all still work); pointer handlers only. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="scroll-rail"
+      aria-hidden="true"
+      onpointerdown={scrollRailPointer}
+    >
+      <div
+        class="scroll-thumb"
+        style="top: {scrollThumb.top}%; height: {scrollThumb.height}%"
+        onpointerdown={scrollThumbDrag}
+      ></div>
+    </div>
+  {/if}
   </div>
 </div>

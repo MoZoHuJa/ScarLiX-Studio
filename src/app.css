@@ -41,6 +41,7 @@ html, body { height: 100%; }
 
 body {
   margin: 0;
+  height: 100vh;
   height: 100dvh;
   overflow: hidden;
   background:
@@ -52,7 +53,10 @@ body {
   color: var(--studio-text);
 }
 
-.shell { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.shell {
+  height: 100vh; height: 100dvh;
+  display: flex; flex-direction: column; overflow: hidden;
+}
 
 .topbar {
   flex: none; z-index: 10;
@@ -87,26 +91,50 @@ h1 { margin: 0; font-size: 1.45rem; letter-spacing: 0.01em; }
 .chip-warning { color: var(--studio-warning);
   border-color: color-mix(in srgb, var(--studio-warning) 55%, transparent); }
 
+/* The native scrollbar is hidden and replaced by the always
+   visible .scroll-rail drawn by App.svelte: WebKitGTK ignores
+   ::-webkit-scrollbar and its thin auto-hiding GTK overlay
+   scrollbar was invisible on the dark theme (hugox, 2026-12-26),
+   so content looked cut off at the bottom edge. */
+.layout-wrap {
+  flex: 1; min-height: 0; position: relative; display: flex;
+}
 .layout {
   display: grid; grid-template-columns: 13.5rem minmax(0, 1fr);
   gap: 1.5rem; width: min(82rem, 100%); margin: 0 auto;
-  padding: 1.5rem 1.75rem 3.5rem; align-items: start;
-  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--studio-primary) var(--studio-surface);
+  padding: 1.5rem 2.5rem 1.5rem 1.75rem; align-items: start;
+  flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  scrollbar-width: none;
 }
-.layout::-webkit-scrollbar { width: 12px; }
-.layout::-webkit-scrollbar-track { background: var(--studio-surface); }
-.layout::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--studio-primary) 65%, var(--studio-surface-elevated));
-  border-radius: 999px; border: 3px solid var(--studio-surface);
+.layout::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.scroll-rail {
+  position: absolute; top: 0.75rem; bottom: 0.75rem; right: 0.45rem;
+  width: 16px; z-index: 20; cursor: pointer; touch-action: none;
 }
-.layout::-webkit-scrollbar-thumb:hover { background: var(--studio-primary); }
+.scroll-rail::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 50%;
+  width: 6px; transform: translateX(-50%); border-radius: 999px;
+  background: color-mix(in srgb, var(--studio-border) 85%, var(--studio-text));
+  opacity: 0.55;
+}
+.scroll-thumb {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  width: 10px; min-height: 3rem; border-radius: 999px;
+  background: var(--studio-primary);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.45);
+  cursor: grab; touch-action: none;
+}
+.scroll-thumb:hover, .scroll-thumb:active {
+  width: 14px; background: var(--studio-secondary); cursor: grabbing;
+}
 section { scroll-margin-top: 1rem; }
 
 .rail {
-  position: sticky; top: 0; max-height: calc(100dvh - 9rem); overflow-y: auto; display: grid; gap: 0.35rem;
+  position: sticky; top: 0;
+  max-height: calc(100vh - 9rem); max-height: calc(100dvh - 9rem);
+  overflow-y: auto; display: grid; gap: 0.35rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--studio-primary) transparent;
   padding: 0.75rem;
   background: color-mix(in srgb, var(--studio-surface) 82%, transparent);
   border: 1px solid var(--studio-border);
@@ -122,7 +150,10 @@ section { scroll-margin-top: 1rem; }
   border-color: var(--studio-border);
 }
 
-.content { display: grid; gap: 1.5rem; min-width: 0; }
+/* Bottom padding lives on .content, not on the scroll container:
+   WebKit drops a scroll container's bottom padding when content
+   overflows, which made the last section look cut off. */
+.content { display: grid; gap: 1.5rem; min-width: 0; padding-bottom: 2.5rem; }
 
 @media (max-width: 860px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
@@ -160,9 +191,17 @@ code {
 
 dl { display: grid; grid-template-columns: max-content minmax(0, 1fr);
   gap: 0.45rem 1.5rem; }
+/* Six environment facts: deterministic 3+3 / 2+2+2 / 1 column
+   rows instead of auto-fit, which left a ragged 4+2 second row. */
 .env-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.9rem; margin: 0;
+}
+@media (max-width: 1250px) {
+  .env-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .env-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .env-item {
   display: grid; gap: 0.3rem; align-content: start;
