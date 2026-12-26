@@ -3441,6 +3441,52 @@ pub async fn registry_install_apply(
     .await
 }
 
+/// Live system snapshot for the rice bar preview (point 12):
+/// read-only `/proc` + `/sys`, no network, no subprocess. Missing
+/// hardware (e.g. no battery on a desktop) stays `None`.
+pub fn live_system_data_blocking() -> scarlix_core::live_data::LiveSystemData {
+    scarlix_core::live_data::read_live_system_data()
+}
+
+#[tauri::command]
+pub async fn live_system_data() -> scarlix_core::live_data::LiveSystemData {
+    blocking(live_system_data_blocking).await
+}
+
+/// Explicit weather fetch (point 12): only ever called from the
+/// preview's button with the coordinates the user configured on
+/// the weather widget. Validates the opt-in configuration again
+/// in the core; there is no background or silent fetching.
+pub fn fetch_weather_blocking(
+    latitude: f64,
+    longitude: f64,
+) -> Result<scarlix_core::live_data::WeatherReading, CommandError> {
+    let mut settings = std::collections::BTreeMap::new();
+    settings.insert(
+        "weatherSource".to_string(),
+        serde_json::json!(scarlix_core::live_data::WEATHER_SOURCE_OPEN_METEO),
+    );
+    settings.insert("latitude".to_string(), serde_json::json!(latitude));
+    settings.insert("longitude".to_string(), serde_json::json!(longitude));
+    let config =
+        scarlix_core::live_data::WeatherConfig::from_settings(&settings).ok_or_else(|| {
+            CommandError::new(
+                "WEATHER_CONFIG_INVALID",
+                "latitude must be in [-90, 90] and longitude in [-180, 180]",
+            )
+        })?;
+    scarlix_core::live_data::fetch_open_meteo(&config)
+        .map_err(|e| CommandError::new("WEATHER_FETCH_FAILED", e))
+}
+
+#[tauri::command]
+pub async fn fetch_weather(
+    latitude: f64,
+    longitude: f64,
+) -> Result<scarlix_core::live_data::WeatherReading, CommandError> {
+    blocking(move || fetch_weather_blocking(latitude, longitude)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

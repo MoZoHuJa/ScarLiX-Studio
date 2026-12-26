@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod display;
 pub mod export_formats;
 pub mod import_dotfiles;
+pub mod live_data;
 pub mod migration;
 pub mod modes;
 pub mod package;

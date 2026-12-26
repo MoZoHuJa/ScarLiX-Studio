@@ -322,6 +322,11 @@ pub struct BarItem {
     pub label: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Adapter-checked settings (allowlisted per target), e.g. the
+    /// explicit opt-in weather location (point 12). Empty for most
+    /// kinds; omitted from JSON then, so older rices round-trip.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, serde_json::Value>,
 }
 
 fn default_true() -> bool {
@@ -994,6 +999,30 @@ impl RiceProject {
                     ));
                 }
                 ids.push(&item.id);
+                if item.settings.len() > 16 {
+                    errors.push(ValidationError::new(
+                        format!("{at}.settings"),
+                        "at most 16 settings allowed",
+                    ));
+                }
+                // Weather is opt-in only: a configured source must
+                // carry valid explicit coordinates, and coordinates
+                // without a named source are rejected so no shell
+                // can guess a location or call the network silently.
+                if item.kind == "weather" && !item.settings.is_empty() {
+                    let has_source = item.settings.contains_key("weatherSource");
+                    let has_coords = item.settings.contains_key("latitude")
+                        || item.settings.contains_key("longitude");
+                    if has_source || has_coords {
+                        if crate::live_data::WeatherConfig::from_settings(&item.settings).is_none()
+                        {
+                            errors.push(ValidationError::new(
+                                format!("{at}.settings"),
+                                "weather needs weatherSource \"open-meteo\" with latitude in [-90, 90] and longitude in [-180, 180]",
+                            ));
+                        }
+                    }
+                }
             }
         }
         for (group, widgets) in [
@@ -1354,6 +1383,7 @@ fn bar_item(id: &str, kind: &str, label: &str) -> BarItem {
         kind: kind.into(),
         label: label.into(),
         enabled: true,
+        settings: BTreeMap::new(),
     }
 }
 

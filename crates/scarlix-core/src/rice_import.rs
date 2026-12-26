@@ -162,6 +162,7 @@ fn unique_bar_items(
                     kind: kind.to_string(),
                     label: kind.replace('_', " "),
                     enabled: true,
+                    settings: Default::default(),
                 });
             }
             None => unknown.push(module.clone()),
@@ -368,6 +369,7 @@ fn import_caelestia(root: &Path, rice: &mut RiceProject, findings: &mut Vec<Rice
                         kind: kind.to_string(),
                         label: kind.replace('_', " "),
                         enabled,
+                        settings: Default::default(),
                     });
                 }
                 None => unknown.push(id.to_string()),
@@ -402,6 +404,7 @@ fn import_caelestia(root: &Path, rice: &mut RiceProject, findings: &mut Vec<Rice
                     kind: kind.to_string(),
                     label: kind.replace('_', " "),
                     enabled,
+                    settings: Default::default(),
                 });
             }
         }

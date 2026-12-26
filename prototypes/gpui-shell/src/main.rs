@@ -7,8 +7,11 @@
 //! also the fallback where layer-shell is unavailable.
 //!
 //! The bar shows workspace indicators (local state, click to switch),
-//! a live clock, and demo buttons, themed from the Studio Midnight tokens.
-//! It does not talk to niri yet and never touches the live desktop config.
+//! a live clock, live CPU/RAM/network/battery chips read from
+//! `/proc` + `/sys` (point 12; missing hardware shows nothing, never
+//! a faked value), and demo buttons, themed from the Studio Midnight
+//! tokens. It does not talk to niri yet, makes no network calls and
+//! never touches the live desktop config.
 
 use std::time::{Duration, Instant};
 
@@ -18,6 +21,7 @@ use gpui::{
     Size, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
 };
 use gpui_platform::application;
+use scarlix_gpui_shell_prototype::live::{cpu_percent, read_live, CpuTimes, LiveSnapshot};
 use scarlix_gpui_shell_prototype::{format_clock, Tokens, Workspaces};
 
 struct Bar {
@@ -25,6 +29,9 @@ struct Bar {
     workspaces: Workspaces,
     clicks: usize,
     accent_on: bool,
+    live: LiveSnapshot,
+    prev_cpu: Option<CpuTimes>,
+    ticks: u64,
 }
 
 impl Bar {
@@ -34,7 +41,16 @@ impl Bar {
             cx.background_executor()
                 .timer(Duration::from_millis(500))
                 .await;
-            if this.update(cx, |_, cx| cx.notify()).is_err() {
+            let updated = this.update(cx, |bar, cx| {
+                bar.ticks += 1;
+                // Refresh live chips about every 2 s (4 x 500 ms).
+                if bar.ticks % 4 == 0 {
+                    bar.prev_cpu = bar.live.cpu;
+                    bar.live = read_live();
+                }
+                cx.notify();
+            });
+            if updated.is_err() {
                 break;
             }
         })
@@ -44,6 +60,9 @@ impl Bar {
             workspaces: Workspaces::new(5),
             clicks: 0,
             accent_on: false,
+            live: read_live(),
+            prev_cpu: None,
+            ticks: 0,
         }
     }
 }
@@ -79,6 +98,35 @@ impl Render for Bar {
             );
         }
 
+        let mut live_chips = div().flex().items_center().gap_2();
+        let chip = |text: String| {
+            div()
+                .px_3()
+                .py_1()
+                .rounded(px(t.radius_medium))
+                .bg(rgb(t.surface_elevated))
+                .text_color(rgb(t.text_muted))
+                .child(text)
+        };
+        if let (Some(prev), Some(cur)) = (self.prev_cpu, self.live.cpu) {
+            if let Some(pct) = cpu_percent(prev, cur) {
+                live_chips = live_chips.child(chip(format!("CPU {:.0}%", pct)));
+            }
+        }
+        if let Some(pct) = self.live.mem_used_percent {
+            live_chips = live_chips.child(chip(format!("RAM {:.0}%", pct)));
+        }
+        if let Some(name) = &self.live.network {
+            live_chips = live_chips.child(chip(name.clone()));
+        }
+        if let Some(battery) = &self.live.battery {
+            live_chips = live_chips.child(chip(format!(
+                "{}%{}",
+                battery.percent,
+                if battery.charging { "+" } else { "" }
+            )));
+        }
+
         div()
             .size_full()
             .flex()
@@ -90,6 +138,7 @@ impl Render for Bar {
             .border_color(rgb(t.border))
             .text_color(rgb(t.text))
             .child(workspaces)
+            .child(live_chips)
             .child(
                 div()
                     .flex()
@@ -162,10 +211,21 @@ fn self_test() -> i32 {
     let start = Instant::now();
     let t = Tokens::midnight();
     let mut ws = Workspaces::new(5);
+    let live = read_live();
     let ok = Tokens::parse_hex("#9B87FF") == Some(t.primary)
         && format_clock(86_461) == "00:01:01"
         && ws.select(4)
-        && !ws.select(5);
+        && !ws.select(5)
+        && scarlix_gpui_shell_prototype::live::parse_mem_used_percent(
+            "MemTotal: 16000 kB\nMemAvailable: 4000 kB\n",
+        ) == Some(75.0);
+    println!(
+        "live: cpu={:?} ram={:?} network={:?} battery={:?}",
+        live.cpu.is_some(),
+        live.mem_used_percent.map(|p| format!("{p:.0}%")),
+        live.network,
+        live.battery
+    );
     println!(
         "self-test {} in {:?}; tokens bg=#{:06x} primary=#{:06x} accent=#{:06x}",
         if ok { "OK" } else { "FAILED" },

@@ -12,6 +12,8 @@ import type {
   PluginManifest,
   ProjectView,
   WidgetDescriptor,
+  LiveSystemData,
+  WeatherReading,
   ThemeTokens,
   TokenMetadata,
   ValidationReport,
@@ -1054,4 +1056,20 @@ export function registryInstallApply(
     approveOverwrite,
     acknowledgeUnsandboxed,
   });
+}
+
+/** Live /proc + /sys snapshot for the rice bar preview (point 12). */
+export function liveSystemData(): Promise<LiveSystemData> {
+  return invoke<LiveSystemData>("live_system_data");
+}
+
+/**
+ * Explicit weather fetch (point 12): call only from a user click
+ * with the coordinates configured on the weather widget.
+ */
+export function fetchWeather(
+  latitude: number,
+  longitude: number,
+): Promise<WeatherReading> {
+  return invoke<WeatherReading>("fetch_weather", { latitude, longitude });
 }

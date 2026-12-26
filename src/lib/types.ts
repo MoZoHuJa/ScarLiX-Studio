@@ -1142,6 +1142,24 @@ export interface BarItem {
   kind: string;
   label: string;
   enabled: boolean;
+  /** Adapter-checked settings, e.g. opt-in weather location. */
+  settings?: Record<string, unknown>;
+}
+
+/** Live system snapshot for the bar preview (point 12). */
+export interface LiveSystemData {
+  cpu: { total: number; idle: number } | null;
+  mem: { totalKb: number; availableKb: number } | null;
+  battery: {
+    percent: number;
+    state: "charging" | "discharging" | "full" | "not-charging" | "unknown";
+  } | null;
+  interfaces: { name: string; up: boolean; wireless: boolean }[];
+}
+
+export interface WeatherReading {
+  temperatureC: number;
+  weatherCode: number;
 }
 
 export interface BarLayout {

@@ -6,6 +6,29 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Live bar widget data (2026-12-26, point 12)
+
+- Generated Quickshell shell pills now show live values instead
+  of labels where a verified source exists: clock/date (ticking),
+  battery via UPower (hidden without a battery, `+` charging),
+  network via Quickshell Networking (connected device/SSID),
+  volume via Pipewire default sink, CPU/RAM via `/proc/stat` +
+  `/proc/meminfo` FileView readers. Imports/code are emitted
+  only for kinds in the rice; brightness/temperature/bluetooth
+  stay labels — no faked data.
+- Weather is strictly opt-in: a weather bar item needs explicit
+  latitude/longitude + `open-meteo` source settings (edited in
+  Rice Studio). Only then does the generated shell contain a
+  visible Open-Meteo `XMLHttpRequest` (30 min refresh, export
+  plan warns); otherwise it is a label and the shell contains no
+  network code at all. Studio fetches only on an explicit click.
+- Rice Studio plate preview shows live values from this machine
+  (battery/network/CPU/RAM/clock, polled every 2 s from
+  `/proc` + `/sys`); GPUI prototype bar gained the same live
+  chips with mirrored parsers. Core parsers in
+  `scarlix-core::live_data` with fixture tests; EN/SK texts.
+  See `docs/rice/live-widgets.md`.
+
 ### Registry / marketplace (2026-12-26, point 9)
 
 - Static preset/plugin registry: `scarlix.registry` 1.0.0 index

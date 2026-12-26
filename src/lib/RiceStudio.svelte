@@ -1,8 +1,10 @@
 <script lang="ts">
   import { t } from "./i18n";
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
+    fetchWeather,
+    liveSystemData,
     riceApplyExport,
     riceCompositorInfo,
     riceCreateFromTemplate,
@@ -15,7 +17,7 @@
   } from "./api";
   import ApplyTransaction from "./ApplyTransaction.svelte";
   import PresetStudio from "./PresetStudio.svelte";
-  import { conflictingBindIds } from "./riceLogic.js";
+  import { conflictingBindIds, liveChipText, weatherConfig } from "./riceLogic.js";
   import type {
     BarItem,
     CommandError,
@@ -26,6 +28,7 @@
     RiceKeybind,
     RiceImportReport,
     RiceProject,
+    LiveSystemData,
     RiceTargetInfo,
     RiceTemplateInfo,
     RiceWindowRule,
@@ -33,6 +36,7 @@
     ThemeTokens,
     TokenDiff,
     ValidationReport,
+    WeatherReading,
     WidgetAnchor,
   } from "./types";
 
@@ -58,7 +62,7 @@
     ["brightness", "Brightness"], ["battery", "Battery"],
     ["control-center", "Control Center"], ["session", "Session"],
     ["active_window", "Active Window"], ["cpu", "CPU"], ["ram", "RAM"],
-    ["temp", "Temperature"], ["spacer", "Spacer"],
+    ["temp", "Temperature"], ["weather", "Weather"], ["spacer", "Spacer"],
   ];
   const DESKTOP_CATALOG: [string, string][] = [
     ["clock", "Clock"], ["calendar", "Calendar"], ["weather", "Weather"],
@@ -99,6 +103,74 @@
   let importDir = $state("~/dotfiles");
   let importReport = $state<RiceImportReport | null>(null);
   let newChord = $state("Mod+Return");
+  // Live preview data (point 12): polled from /proc + /sys via the
+  // backend while this studio is open; weather only after an
+  // explicit fetch click with configured coordinates.
+  let live = $state<LiveSystemData | null>(null);
+  let prevCpu = $state<{ total: number; idle: number } | null>(null);
+  let nowTick = $state(new Date());
+  let weatherReading = $state<WeatherReading | null>(null);
+  let liveTimer: ReturnType<typeof setInterval> | null = null;
+
+  async function pollLive() {
+    nowTick = new Date();
+    if (!inDesktopShell) return;
+    try {
+      const next = await liveSystemData();
+      prevCpu = live?.cpu ?? null;
+      live = next;
+    } catch {
+      // Preview degrades to labels; editing must not break.
+    }
+  }
+
+  function chipText(item: BarItem): string {
+    return (
+      liveChipText(item.kind, live, prevCpu, nowTick, weatherReading) ??
+      item.label
+    );
+  }
+
+  function weatherItems(): BarItem[] {
+    if (!draft) return [];
+    const bar = draft.shell.bar;
+    return (["start", "center", "end"] as Lane[]).flatMap((lane) =>
+      bar[lane].filter((i) => i.kind === "weather"),
+    );
+  }
+
+  function setWeatherSetting(item: BarItem, key: string, value: unknown) {
+    item.settings = { ...(item.settings ?? {}), [key]: value };
+    weatherReading = null;
+    touch();
+  }
+
+  function toggleWeather(item: BarItem, enabled: boolean) {
+    if (enabled) {
+      item.settings = {
+        weatherSource: "open-meteo",
+        latitude: 48.1486,
+        longitude: 17.1077,
+        locationName: "Bratislava",
+        ...(item.settings ?? {}),
+      };
+    } else {
+      item.settings = {};
+      weatherReading = null;
+    }
+    touch();
+  }
+
+  async function fetchWeatherNow(item: BarItem) {
+    const config = weatherConfig(item.settings);
+    if (!config) return;
+    error = "";
+    try {
+      weatherReading = await fetchWeather(config.latitude, config.longitude);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
   let newAction = $state("close-window");
 
   const dirty = $derived(
@@ -471,6 +543,8 @@
   }
 
   onMount(async () => {
+    void pollLive();
+    liveTimer = setInterval(() => void pollLive(), 2000);
     if (!inDesktopShell) return;
     try {
       templates = await riceTemplateList();
@@ -479,6 +553,10 @@
     } catch (e) {
       error = errorMessage(e);
     }
+  });
+
+  onDestroy(() => {
+    if (liveTimer) clearInterval(liveTimer);
   });
 </script>
 
@@ -546,7 +624,7 @@
                       style="gap: {safeNumber(draft.shell.bar.widgetSpacing, 0, 128, 0)}px"
                       title={item.kind}
                     >
-                      <i style="background: {safeColor(colors.primary)}"></i>{item.label}
+                      <i style="background: {safeColor(colors.primary)}"></i>{chipText(item)}
                     </span>
                   {/each}
                 </div>
@@ -565,7 +643,7 @@
               title={$t("rice.dragToMove", { kind: widget.kind, anchor: widget.anchor })}
             >
               <strong>{widget.label}</strong>
-              <small>{widget.kind === "clock" ? "21:47" : widget.kind}</small>
+              <small>{liveChipText(widget.kind, live, prevCpu, nowTick, weatherReading) ?? widget.kind}</small>
             </button>
           {/each}
 
@@ -577,6 +655,7 @@
           </div>
         </div>
 
+        <p class="muted small">{$t("rice.livePreview")}</p>
         <div class="plate-meta">
           <span class="chip">{$t("rice.shellChip", { target: draft.shell.target })}</span>
           <span class="chip">{$t("rice.compositorChip", { target: draft.compositor.target })}</span>
@@ -700,6 +779,52 @@
             </select>
             <button onclick={addBarItem}>{$t("rice.addToEndLane")}</button>
           </div>
+          {#each weatherItems() as item (item.id)}
+            <div class="widget-card">
+              <div class="row spread">
+                <strong>{item.label}</strong><code>weather</code>
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    checked={weatherConfig(item.settings) !== null}
+                    onchange={(e) => toggleWeather(item, e.currentTarget.checked)}
+                  />
+                  {$t("rice.weather.optIn")}
+                </label>
+              </div>
+              {#if weatherConfig(item.settings)}
+                <div class="grid-2">
+                  <label>{$t("rice.weather.latitude")}
+                    <input
+                      type="number" step="0.0001" min="-90" max="90"
+                      value={weatherConfig(item.settings)?.latitude}
+                      onchange={(e) => setWeatherSetting(item, "latitude", Number(e.currentTarget.value))}
+                    />
+                  </label>
+                  <label>{$t("rice.weather.longitude")}
+                    <input
+                      type="number" step="0.0001" min="-180" max="180"
+                      value={weatherConfig(item.settings)?.longitude}
+                      onchange={(e) => setWeatherSetting(item, "longitude", Number(e.currentTarget.value))}
+                    />
+                  </label>
+                  <label>{$t("rice.weather.locationName")}
+                    <input
+                      value={weatherConfig(item.settings)?.locationName ?? ""}
+                      onchange={(e) => setWeatherSetting(item, "locationName", e.currentTarget.value)}
+                    />
+                  </label>
+                </div>
+                <p class="muted small">{$t("rice.weather.sourceNote")}</p>
+                <button onclick={() => fetchWeatherNow(item)}>{$t("rice.weather.fetch")}</button>
+                {#if weatherReading}
+                  <span class="chip">{Math.round(weatherReading.temperatureC)}°C</span>
+                {/if}
+              {:else}
+                <p class="muted small">{$t("rice.weather.notConfigured")}</p>
+              {/if}
+            </div>
+          {/each}
         {:else if chapter === "desktop" || chapter === "lock"}
           <p class="muted small">{$t("rice.dragWidgets")}</p>
           {#each widgetList() as widget (widget.id)}

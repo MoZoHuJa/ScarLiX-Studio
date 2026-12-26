@@ -51,3 +51,82 @@ export function conflictingBindIds(binds) {
   }
   return ids;
 }
+
+/**
+ * Live bar preview values (point 12), mirroring the Rust core
+ * parsers in `live_data.rs`. The backend sends raw counters; the
+ * CPU percentage needs two samples, so it is computed here from
+ * the previous poll. Anything unknown returns null and the
+ * preview keeps the widget label — never a faked number.
+ */
+export function cpuPercent(prev, cur) {
+  if (!prev || !cur) return null;
+  const total = cur.total - prev.total;
+  if (!(total > 0)) return null;
+  const idle = Math.min(Math.max(cur.idle - prev.idle, 0), total);
+  return ((total - idle) * 100) / total;
+}
+
+export function memUsedPercent(mem) {
+  if (!mem || !(mem.totalKb > 0)) return null;
+  return ((mem.totalKb - mem.availableKb) * 100) / mem.totalKb;
+}
+
+export function primaryInterface(interfaces) {
+  return (interfaces ?? []).find((i) => i.up && i.name !== "lo") ?? null;
+}
+
+/** Explicit opt-in weather config from widget settings, or null. */
+export function weatherConfig(settings) {
+  if (!settings || settings.weatherSource !== "open-meteo") return null;
+  const { latitude, longitude } = settings;
+  if (typeof latitude !== "number" || latitude < -90 || latitude > 90) return null;
+  if (typeof longitude !== "number" || longitude < -180 || longitude > 180) return null;
+  return {
+    latitude,
+    longitude,
+    locationName:
+      typeof settings.locationName === "string" && settings.locationName.trim()
+        ? settings.locationName.trim()
+        : null,
+  };
+}
+
+/**
+ * Live chip text for a bar item kind, or null to keep the label.
+ * `live` is the backend snapshot, `prevCpu` the previous sample,
+ * `now` a Date, `weather` an explicitly fetched reading or null.
+ */
+export function liveChipText(kind, live, prevCpu, now, weather) {
+  switch (kind) {
+    case "clock":
+      return now
+        ? `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
+        : null;
+    case "date":
+      return now
+        ? `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`
+        : null;
+    case "battery":
+      return live?.battery
+        ? `${live.battery.percent}%${live.battery.state === "charging" ? "+" : ""}`
+        : null;
+    case "network": {
+      const iface = primaryInterface(live?.interfaces);
+      return iface ? iface.name : null;
+    }
+    case "cpu": {
+      const pct = cpuPercent(prevCpu, live?.cpu);
+      return pct === null ? null : `${Math.round(pct)}%`;
+    }
+    case "ram":
+    case "memory": {
+      const pct = memUsedPercent(live?.mem);
+      return pct === null ? null : `${Math.round(pct)}%`;
+    }
+    case "weather":
+      return weather ? `${Math.round(weather.temperatureC)}°C` : null;
+    default:
+      return null;
+  }
+}

@@ -52,3 +52,45 @@ Monaco). kpui (Kotlin Multiplatform reimplementation, 0.1.0,
 XWayland on desktop) is inspiration only (three-layer theming,
 headless screenshot tests). Nothing GPUI/kpui is implemented in
 Milestone R.
+
+## Live bar data (2026-12-26, point 12)
+
+Verified the same way, from the installed QML type info
+(`*.qmltypes` under `/usr/lib/qt6/qml/Quickshell/`) on hugox:
+
+- `Quickshell.Services.UPower`: singleton `UPower`
+  (`displayDevice`, `devices`, `onBattery`); `UPowerDevice`
+  properties `ready`, `isPresent`, `isLaptopBattery`,
+  `percentage` (0..1 fraction), `state`, `timeToEmpty`,
+  `timeToFull`; `UPowerDeviceState` values `Unknown`, `Charging`,
+  `Discharging`, `Empty`, `FullyCharged`, `PendingCharge`,
+  `PendingDischarge`.
+- `Quickshell.Networking`: singleton `Networking` (`devices`,
+  `backend`, `wifiEnabled`, `connectivity`); `NetworkDevice`
+  (`name`, `connected`, `state`, `type`); `WifiDevice`
+  (`networks`, `scannerEnabled`); `WifiNetwork` (`name`,
+  `connected`, `signalStrength` — the generated shell shows the
+  SSID only, not a guessed signal scale).
+- `Quickshell.Services.Pipewire`: singleton `Pipewire`
+  (`defaultAudioSink`, `ready`); `PwNode.audio` with
+  `PwNodeAudio.volume`/`muted`; `PwObjectTracker` is required
+  for live audio properties (Quickshell documentation/examples).
+- `Quickshell.Io.FileView`: `path`, `text()`, `reload()`,
+  `watchChanges`, `printErrors`, `onLoaded`/`onLoadFailed`
+  signals (documentation/examples; the type info exposes the
+  internal `__path`/`__text` backing properties). The generated
+  CPU/RAM readers poll `/proc/stat` and `/proc/meminfo` with a
+  2 s Timer + `reload()` instead of `watchChanges`, because
+  procfs does not deliver reliable change notifications.
+
+Weather has no Quickshell service. It is generated only from an
+explicit opt-in rice configuration (latitude/longitude +
+`open-meteo` source) as a visible `XMLHttpRequest` to
+`api.open-meteo.com` every 30 minutes; without the configuration
+the generated file contains no network code. Details:
+`docs/rice/live-widgets.md`.
+
+Still not claimed: live rendering of any of these bindings in a
+session (battery/network/volume values on real hardware are
+owner-verified), brightness/temperature/bluetooth live data
+(no verified source wired yet — those pills stay labels).

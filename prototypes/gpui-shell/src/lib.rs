@@ -1,6 +1,9 @@
 //! Pure logic for the GPUI shell prototype: Studio theme tokens, clock
-//! formatting and workspace state. Kept GPUI-free so it is unit-testable
+//! formatting, workspace state and live system-data parsers
+//! (`live`, point 12). Kept GPUI-free so it is unit-testable
 //! headless; `main.rs` is the thin GPUI view over it.
+
+pub mod live;
 
 /// Colours taken from the Studio Midnight sample tokens
 /// (`examples/themes/midnight/theme/tokens.json`), as `0xRRGGBB`.

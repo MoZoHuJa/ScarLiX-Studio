@@ -27,12 +27,31 @@
 //!   creatable` interface warning only — the concrete window type
 //!   is provided by the runtime plugin).
 //!
+//! Live bar data (point 12), verified against the installed
+//! `noctalia-qs 0.0.12` QML type info on hugox 2026-12-26:
+//! battery via `Quickshell.Services.UPower`
+//! (`UPower.displayDevice`: `ready`, `isLaptopBattery`,
+//! `percentage` 0..1, `state`/`UPowerDeviceState`), network via
+//! `Quickshell.Networking` (`Networking.devices.values`,
+//! `NetworkDevice.connected`/`name`, `WifiDevice.networks`,
+//! `WifiNetwork.name`/`connected`), volume via
+//! `Quickshell.Services.Pipewire` (`Pipewire.defaultAudioSink`,
+//! `PwNode.audio.volume`/`muted`, `PwObjectTracker` required for
+//! live audio properties), CPU/RAM via `Quickshell.Io.FileView`
+//! over `/proc/stat` + `/proc/meminfo` (Timer reload, `onLoaded`).
+//! Imports and data code are emitted only for kinds present in
+//! the rice. Weather has no Quickshell service: it is emitted
+//! only when the bar item carries an explicit opt-in
+//! `WeatherConfig` (latitude/longitude + `open-meteo` source),
+//! as a visible `XMLHttpRequest` to that fixed URL every
+//! 30 minutes — without the configuration no network code exists
+//! in the generated file at all. Kinds without a verified live
+//! source (brightness, temperature, bluetooth, …) stay labeled
+//! pills; no system data is faked.
+//!
 //! Honest limits: the generated shell was **not run in a live
 //! session** by Studio; rendering, launcher focus and notification
-//! behavior are owner-verified only. Bar items render as labeled
-//! pills (clock shows live time, launcher pill toggles the
-//! launcher); kinds without a Studio template render as their
-//! label only — no system data is faked. The editor owns the
+//! behavior are owner-verified only. The editor owns the
 //! generated files: re-export replaces them through the
 //! transactional plan/apply, and hand edits belong in the rice.
 
@@ -94,7 +113,14 @@ fn qml_string(value: &str) -> String {
     out
 }
 
-fn pill_qml(id: &str, kind: &str, label: &str, indent: &str) -> String {
+/// Bar kinds with a verified live data source in the generated
+/// shell (point 12). Everything else renders as its label.
+pub const LIVE_KINDS: &[&str] = &[
+    "clock", "date", "battery", "network", "volume", "cpu", "ram", "memory", "weather",
+];
+
+fn pill_qml(item: &scarlix_core::rice::BarItem, indent: &str) -> String {
+    let (id, kind, label) = (&item.id, item.kind.as_str(), item.label.as_str());
     // QML ids must be unique per file; derive from the rice item id.
     let text_id: String = format!(
         "pill_{}",
@@ -102,14 +128,49 @@ fn pill_qml(id: &str, kind: &str, label: &str, indent: &str) -> String {
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
             .collect::<String>()
     );
-    // The clock pill shows live time; the launcher pill toggles the
-    // launcher; every other kind is an honest labeled pill (no
-    // faked system data).
-    let text = if kind == "clock" || kind == "date" {
-        "Qt.formatDateTime(new Date(), \"hh:mm\")".to_string()
-    } else {
-        qml_string(label)
+    let fallback = qml_string(label);
+    // Live kinds bind to root data properties (see live_data_qml);
+    // an empty live value falls back to the label, never to a
+    // made-up number. Battery hides entirely without a battery.
+    let (text, visible) = match kind {
+        "clock" => ("Qt.formatDateTime(root.now, \"hh:mm\")".to_string(), None),
+        "date" => (
+            "Qt.formatDateTime(root.now, \"dd.MM.yyyy\")".to_string(),
+            None,
+        ),
+        "battery" => (
+            format!("root.batteryText !== \"\" ? root.batteryText : {fallback}"),
+            Some("root.batteryPresent".to_string()),
+        ),
+        "network" => (
+            format!("root.networkText !== \"\" ? root.networkText : {fallback}"),
+            None,
+        ),
+        "volume" => (
+            format!("root.volumeText !== \"\" ? root.volumeText : {fallback}"),
+            None,
+        ),
+        "cpu" => (
+            format!("root.cpuText !== \"\" ? root.cpuText : {fallback}"),
+            None,
+        ),
+        "ram" | "memory" => (
+            format!("root.ramText !== \"\" ? root.ramText : {fallback}"),
+            None,
+        ),
+        "weather"
+            if scarlix_core::live_data::WeatherConfig::from_settings(&item.settings).is_some() =>
+        {
+            (
+                format!("root.weatherText !== \"\" ? root.weatherText : {fallback}"),
+                None,
+            )
+        }
+        _ => (fallback, None),
     };
+    let visible = visible
+        .map(|v| format!("{indent}    visible: {v}\n"))
+        .unwrap_or_default();
     let click = if kind == "launcher" {
         format!(
             "{indent}    MouseArea {{ anchors.fill: parent; onClicked: root.launcherOpen = !root.launcherOpen }}\n"
@@ -119,6 +180,7 @@ fn pill_qml(id: &str, kind: &str, label: &str, indent: &str) -> String {
     };
     format!(
         "{indent}Rectangle {{\n\
+         {visible}\
          {indent}    radius: root.radius\n\
          {indent}    color: root.surface\n\
          {indent}    implicitWidth: {text_id}.implicitWidth + root.padding * 2\n\
@@ -136,6 +198,190 @@ fn pill_qml(id: &str, kind: &str, label: &str, indent: &str) -> String {
     )
 }
 
+/// Which live-data blocks a rice needs, from its enabled bar items.
+struct LiveNeeds {
+    clock: bool,
+    battery: bool,
+    network: bool,
+    volume: bool,
+    cpu: bool,
+    ram: bool,
+    weather: Option<scarlix_core::live_data::WeatherConfig>,
+}
+
+fn live_needs(rice: &RiceProject) -> LiveNeeds {
+    let mut needs = LiveNeeds {
+        clock: false,
+        battery: false,
+        network: false,
+        volume: false,
+        cpu: false,
+        ram: false,
+        weather: None,
+    };
+    for (_, items) in rice.shell.bar.lanes() {
+        for item in items.iter().filter(|i| i.enabled) {
+            match item.kind.as_str() {
+                "clock" | "date" => needs.clock = true,
+                "battery" => needs.battery = true,
+                "network" => needs.network = true,
+                "volume" => needs.volume = true,
+                "cpu" => needs.cpu = true,
+                "ram" | "memory" => needs.ram = true,
+                "weather" => {
+                    if needs.weather.is_none() {
+                        needs.weather =
+                            scarlix_core::live_data::WeatherConfig::from_settings(&item.settings);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    needs
+}
+
+/// QML imports for the live blocks actually emitted.
+fn live_imports(needs: &LiveNeeds) -> String {
+    let mut out = String::new();
+    if needs.battery {
+        out.push_str("import Quickshell.Services.UPower\n");
+    }
+    if needs.network {
+        out.push_str("import Quickshell.Networking\n");
+    }
+    if needs.volume {
+        out.push_str("import Quickshell.Services.Pipewire\n");
+    }
+    if needs.cpu || needs.ram {
+        out.push_str("import Quickshell.Io\n");
+    }
+    out
+}
+
+/// Root-level live data properties/objects. Only the blocks the
+/// rice uses are emitted; weather network code exists only with
+/// an explicit opt-in configuration (point 12).
+fn live_data_qml(needs: &LiveNeeds) -> String {
+    let mut out = String::new();
+    if needs.clock {
+        out.push_str(
+            "    property var now: new Date()\n\
+             \x20   Timer { interval: 10000; running: true; repeat: true; onTriggered: root.now = new Date() }\n",
+        );
+    }
+    if needs.battery {
+        out.push_str(
+            "    readonly property bool batteryPresent: UPower.displayDevice !== null && UPower.displayDevice.ready && UPower.displayDevice.isLaptopBattery\n\
+             \x20   readonly property string batteryText: root.batteryPresent ? Math.round(UPower.displayDevice.percentage * 100) + \"%\" + (UPower.displayDevice.state === UPowerDeviceState.Charging ? \"+\" : \"\") : \"\"\n",
+        );
+    }
+    if needs.network {
+        out.push_str(
+            "    readonly property string networkText: {\n\
+             \x20       const dev = Networking.devices.values.find(d => d.connected);\n\
+             \x20       if (!dev) return \"\";\n\
+             \x20       if (dev.networks) {\n\
+             \x20           const net = dev.networks.values.find(n => n.connected);\n\
+             \x20           if (net) return net.name;\n\
+             \x20       }\n\
+             \x20       return dev.name;\n\
+             \x20   }\n",
+        );
+    }
+    if needs.volume {
+        out.push_str(
+            "    PwObjectTracker { objects: Pipewire.defaultAudioSink ? [Pipewire.defaultAudioSink] : [] }\n\
+             \x20   readonly property string volumeText: Pipewire.defaultAudioSink && Pipewire.defaultAudioSink.audio ? (Pipewire.defaultAudioSink.audio.muted ? \"muted \" : \"\") + Math.round(Pipewire.defaultAudioSink.audio.volume * 100) + \"%\" : \"\"\n",
+        );
+    }
+    if needs.cpu {
+        out.push_str(
+            "    property string cpuText: \"\"\n\
+             \x20   property var cpuPrev: null\n\
+             \x20   FileView {\n\
+             \x20       id: procStat\n\
+             \x20       path: \"/proc/stat\"\n\
+             \x20       printErrors: false\n\
+             \x20       onLoaded: {\n\
+             \x20           const line = text().split(\"\\n\").find(l => l.startsWith(\"cpu \"));\n\
+             \x20           if (!line) return;\n\
+             \x20           const f = line.trim().split(/\\s+/).slice(1, 9).map(Number);\n\
+             \x20           const total = f.reduce((a, b) => a + b, 0);\n\
+             \x20           const idle = f[3] + f[4];\n\
+             \x20           if (root.cpuPrev && total > root.cpuPrev.total) {\n\
+             \x20               const dt = total - root.cpuPrev.total;\n\
+             \x20               const di = Math.min(idle - root.cpuPrev.idle, dt);\n\
+             \x20               root.cpuText = Math.round((dt - di) * 100 / dt) + \"%\";\n\
+             \x20           }\n\
+             \x20           root.cpuPrev = { total: total, idle: idle };\n\
+             \x20       }\n\
+             \x20   }\n",
+        );
+    }
+    if needs.ram {
+        out.push_str(
+            "    property string ramText: \"\"\n\
+             \x20   FileView {\n\
+             \x20       id: procMeminfo\n\
+             \x20       path: \"/proc/meminfo\"\n\
+             \x20       printErrors: false\n\
+             \x20       onLoaded: {\n\
+             \x20           const total = /^MemTotal:\\s+(\\d+)/m.exec(text());\n\
+             \x20           const avail = /^MemAvailable:\\s+(\\d+)/m.exec(text());\n\
+             \x20           if (total && avail && Number(total[1]) > 0)\n\
+             \x20               root.ramText = Math.round((Number(total[1]) - Number(avail[1])) * 100 / Number(total[1])) + \"%\";\n\
+             \x20       }\n\
+             \x20   }\n",
+        );
+    }
+    if needs.cpu || needs.ram {
+        let reloads = [
+            needs.cpu.then_some("procStat.reload();"),
+            needs.ram.then_some("procMeminfo.reload();"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+        out.push_str(&format!(
+            "    Timer {{ interval: 2000; running: true; repeat: true; onTriggered: {{ {reloads} }} }}\n"
+        ));
+    }
+    if let Some(weather) = &needs.weather {
+        let url = weather.open_meteo_url();
+        let place = weather
+            .location_name
+            .as_deref()
+            .map(|n| format!("{n}: "))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "    // Weather is opt-in: the rice explicitly configures Open-Meteo\n\
+             \x20   // for {place}latitude {lat:.4}, longitude {lon:.4}. This is the\n\
+             \x20   // only network call in this shell; remove the weather widget\n\
+             \x20   // or its settings in Studio and re-export to disable it.\n\
+             \x20   property string weatherText: \"\"\n\
+             \x20   function fetchWeather() {{\n\
+             \x20       const xhr = new XMLHttpRequest();\n\
+             \x20       xhr.onreadystatechange = function() {{\n\
+             \x20           if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;\n\
+             \x20           try {{\n\
+             \x20               const cur = JSON.parse(xhr.responseText).current;\n\
+             \x20               const labels = {{ 0: \"clear\", 1: \"partly cloudy\", 2: \"partly cloudy\", 3: \"overcast\", 45: \"fog\", 48: \"fog\", 51: \"drizzle\", 53: \"drizzle\", 55: \"drizzle\", 61: \"rain\", 63: \"rain\", 65: \"rain\", 71: \"snow\", 73: \"snow\", 75: \"snow\", 80: \"showers\", 81: \"showers\", 82: \"showers\", 95: \"thunderstorm\", 96: \"thunderstorm\", 99: \"thunderstorm\" }};\n\
+             \x20               root.weatherText = Math.round(cur.temperature_2m) + \"°C\" + (labels[cur.weather_code] ? \" \" + labels[cur.weather_code] : \"\");\n\
+             \x20           }} catch (e) {{}}\n\
+             \x20       }};\n\
+             \x20       xhr.open(\"GET\", {url:?});\n\
+             \x20       xhr.send();\n\
+             \x20   }}\n\
+             \x20   Timer {{ interval: 1800000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.fetchWeather() }}\n",
+            lat = weather.latitude,
+            lon = weather.longitude,
+        ));
+    }
+    out
+}
+
 fn lane_qml(rice: &RiceProject, lane: &str) -> String {
     let items = match lane {
         "start" => &rice.shell.bar.start,
@@ -147,12 +393,7 @@ fn lane_qml(rice: &RiceProject, lane: &str) -> String {
         if item.kind == "spacer" {
             out.push_str("                    Item { Layout.fillWidth: true }\n");
         } else {
-            out.push_str(&pill_qml(
-                &item.id,
-                &item.kind,
-                &item.label,
-                "                    ",
-            ));
+            out.push_str(&pill_qml(item, "                    "));
         }
     }
     if out.is_empty() {
@@ -201,6 +442,7 @@ pub fn render_shell_qml(rice: &RiceProject) -> String {
     } else {
         "RowLayout"
     };
+    let needs = live_needs(rice);
     format!(
         "// Generated by ScarLiX Studio from a universal rice. Edit the rice, not this file.\n\
          // Studio-owned templates; Quickshell (LGPL-3.0) is an external runtime.\n\
@@ -209,6 +451,7 @@ pub fn render_shell_qml(rice: &RiceProject) -> String {
          import QtQuick.Layouts\n\
          import Quickshell\n\
          import Quickshell.Services.Notifications\n\
+         {live_imports}\
          \n\
          ShellRoot {{\n\
          \x20   id: root\n\
@@ -224,6 +467,7 @@ pub fn render_shell_qml(rice: &RiceProject) -> String {
          \x20   readonly property int padding: {padding:.0}\n\
          \x20   readonly property int radius: {radius:.0}\n\
          \x20   readonly property int spacing: {spacing:.0}\n\
+         {live_data}\
          \n\
          \x20   NotificationServer {{\n\
          \x20       id: notifs\n\
@@ -358,6 +602,8 @@ pub fn render_shell_qml(rice: &RiceProject) -> String {
         center = lane_qml(rice, "center"),
         end = lane_qml(rice, "end"),
         launcher_title = qml_string(&format!("{} launcher", rice.name)),
+        live_imports = live_imports(&needs),
+        live_data = live_data_qml(&needs),
     )
 }
 
@@ -372,7 +618,8 @@ pub fn render_shell_readme(rice: &RiceProject) -> String {
          ```sh\ncp -r quickshell/scarlix ~/.config/quickshell/scarlix\nqs -c scarlix\n```\n\n\
          Stop it with Ctrl+C in its terminal, or kill the exact process you started. Studio never starts or stops it for you outside the guarded shell-switching flow.\n\n\
          ## What it does\n\n\
-         - Bar from the rice lanes (clock shows live time; the launcher pill toggles the launcher; other pills are labels — no system data is faked).\n\
+         - Bar from the rice lanes with live data where a verified source exists: clock/date, battery (UPower, hidden without a battery, `+` while charging), network (connected device/SSID via Quickshell Networking), volume (Pipewire default sink), CPU/RAM (`/proc/stat`, `/proc/meminfo`, refreshed every 2 s). The launcher pill toggles the launcher; kinds without a verified source (brightness, temperature, bluetooth, …) stay labels — no system data is faked.\n\
+         - Weather is opt-in only: it appears solely when the weather bar item carries an explicit latitude/longitude and the `open-meteo` source in Studio, and then this shell calls `api.open-meteo.com` every 30 minutes for exactly those coordinates (visible in `shell.qml`). Without that configuration the generated shell contains no network code.\n\
          - Launcher listing installed desktop entries; click launches the app.\n\
          - Notification popups via Quickshell's notification server; click dismisses. Only one notification server can own the bus name — if another shell/daemon runs, notifications stay with it.\n\n\
          ## Verification\n\n\
@@ -431,9 +678,32 @@ pub fn plan_quickshell_rice_export(
         format!(
             "Run manually with Quickshell (external LGPL-3.0 runtime): qs -p <dest>/quickshell/scarlix, or copy the folder to ~/.config/quickshell/scarlix and run qs -c scarlix. Templates are lint-verified against {LINT_VERIFIED_RUNTIME}; live rendering is owner-verified only."
         ),
-        "Bar pills other than clock/launcher are labels only — no system data is faked. Desktop/lock widgets are not rendered by this shell yet; they stay in rice/rice.json.".into(),
+        "Live bar data: clock/date, battery (UPower), network (Quickshell Networking), volume (Pipewire), CPU/RAM (/proc). Kinds without a verified source stay labels — no system data is faked. Desktop/lock widgets are not rendered by this shell yet; they stay in rice/rice.json.".into(),
         "Only one notification server can own the bus name; if another shell or daemon is running, notifications stay with it.".into(),
     ];
+    if let Some(weather) = live_needs(rice).weather {
+        warnings.push(format!(
+            "Weather widget is configured (opt-in): the generated shell will call Open-Meteo every 30 minutes for latitude {:.4}, longitude {:.4}{}. Remove the widget settings in Studio to disable all network calls.",
+            weather.latitude,
+            weather.longitude,
+            weather
+                .location_name
+                .as_deref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default()
+        ));
+    } else if rice
+        .shell
+        .bar
+        .lanes()
+        .iter()
+        .flat_map(|(_, items)| items.iter())
+        .any(|i| i.enabled && i.kind == "weather")
+    {
+        warnings.push(
+            "Weather widget has no explicit location/source configured, so it renders as a label and the shell makes no network calls. Set latitude, longitude and the open-meteo source on the widget in Studio to opt in.".into(),
+        );
+    }
     let files = vec![
         plan_file(dest_dir, SHELL_QML_PATH, qml_content, None, &mut warnings)?,
         plan_file(
@@ -495,7 +765,7 @@ pub fn shell_descriptor() -> ShellDescriptor {
         actions: ShellAction::all().iter().map(|a| unknown(*a)).collect(),
         compositors: vec!["niri".into(), "hyprland".into(), "sway".into()],
         notes: format!(
-            "Studio-owned generated shell (bar/launcher/notifications). Lint-verified against {LINT_VERIFIED_RUNTIME}; live session unverified."
+            "Studio-owned generated shell (bar with live battery/network/volume/CPU/RAM data, launcher, notifications; weather opt-in only). Lint-verified against {LINT_VERIFIED_RUNTIME}; live session unverified."
         ),
     }
 }
@@ -591,7 +861,7 @@ impl DesktopAdapter for QuickshellAdapter {
                 CapabilitySupport::new("theme.icons", Unsupported, Some("SUDP 1.0 has no icon tokens.")),
                 CapabilitySupport::new("widget.static", Partial, Some("Bar pills are generated; desktop widgets are not rendered yet.")),
                 CapabilitySupport::new("plugin.lifecycle", Unsupported, Some("No plugin system in the generated shell.")),
-                CapabilitySupport::new("rice.bar-layout", Partial, Some("Lanes/position/thickness render; clock and launcher are live, other pills are labels (no faked data).")),
+                CapabilitySupport::new("rice.bar-layout", Partial, Some("Lanes/position/thickness render; clock/date, battery (UPower), network (Networking), volume (Pipewire) and CPU/RAM (/proc) are live, weather only with explicit opt-in location+source, other pills are labels (no faked data).")),
                 CapabilitySupport::new("rice.desktop-widgets", Unsupported, Some("Desktop/lock widgets are not rendered by the generated shell yet.")),
                 CapabilitySupport::new("rice.compositor-keybinds", Unsupported, Some("Keybinds belong to the compositor layer.")),
                 CapabilitySupport::new("rice.window-rules", Unsupported, Some("Window rules belong to the compositor layer.")),
@@ -678,6 +948,66 @@ mod tests {
         assert!(qml.contains("trackedNotifications"));
         assert!(qml.contains("root.launcherOpen = !root.launcherOpen"));
         assert!(qml.contains("Launch \\\"now\\\" \\\\o/"));
+        assert_eq!(qml, render_shell_qml(&rice));
+    }
+
+    #[test]
+    fn live_pills_bind_to_verified_services_only_when_present() {
+        let (_, rice) = sample_rice();
+        let qml = render_shell_qml(&rice);
+        // cozy-top carries network/volume/battery in the end lane.
+        assert!(qml.contains("import Quickshell.Services.UPower"));
+        assert!(qml.contains("UPower.displayDevice.percentage"));
+        assert!(qml.contains("visible: root.batteryPresent"));
+        assert!(qml.contains("import Quickshell.Networking"));
+        assert!(qml.contains("Networking.devices.values.find"));
+        assert!(qml.contains("import Quickshell.Services.Pipewire"));
+        assert!(qml.contains("PwObjectTracker"));
+        assert!(qml.contains("root.now"));
+        // No weather configured: no network code at all.
+        assert!(!qml.contains("XMLHttpRequest"));
+        assert!(!qml.contains("open-meteo"));
+        // No cpu/ram in this template: no /proc readers either.
+        assert!(!qml.contains("/proc/stat"));
+    }
+
+    #[test]
+    fn cpu_ram_and_weather_opt_in_render_explicitly() {
+        let (_, mut rice) = sample_rice();
+        let item = |id: &str, kind: &str| scarlix_core::rice::BarItem {
+            id: id.into(),
+            kind: kind.into(),
+            label: kind.into(),
+            enabled: true,
+            settings: Default::default(),
+        };
+        rice.shell.bar.end.push(item("cpu", "cpu"));
+        rice.shell.bar.end.push(item("ram", "ram"));
+        let mut weather = item("weather", "weather");
+        rice.shell.bar.end.push(weather.clone());
+        // Unconfigured weather: label only, still no network code.
+        let qml = render_shell_qml(&rice);
+        assert!(qml.contains("/proc/stat"));
+        assert!(qml.contains("/proc/meminfo"));
+        assert!(!qml.contains("XMLHttpRequest"));
+
+        weather
+            .settings
+            .insert("weatherSource".into(), serde_json::json!("open-meteo"));
+        weather
+            .settings
+            .insert("latitude".into(), serde_json::json!(48.1486));
+        weather
+            .settings
+            .insert("longitude".into(), serde_json::json!(17.1077));
+        weather
+            .settings
+            .insert("locationName".into(), serde_json::json!("Bratislava"));
+        *rice.shell.bar.end.last_mut().unwrap() = weather;
+        let qml = render_shell_qml(&rice);
+        assert!(qml.contains("XMLHttpRequest"));
+        assert!(qml.contains("https://api.open-meteo.com/v1/forecast?latitude=48.1486"));
+        assert!(qml.contains("root.weatherText"));
         assert_eq!(qml, render_shell_qml(&rice));
     }
 

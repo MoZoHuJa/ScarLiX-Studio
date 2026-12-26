@@ -130,6 +130,8 @@ pub fn run() {
             commands::registry_fetch,
             commands::registry_install_plan,
             commands::registry_install_apply,
+            commands::live_system_data,
+            commands::fetch_weather,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ScarLiX Studio");
