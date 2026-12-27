@@ -6,6 +6,17 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Hardware verification runbook (2026-12-27, point 3 preparation)
+
+- `docs/verification/hw-runbook.md`: step-by-step live-session
+  verification for the owner (Noctalia palette/plugin, desktop
+  modes, Display Deck, own Quickshell shell, GPUI bar, Hyprland
+  Lua module, COSMIC import, registry, AI endpoint/keyring),
+  each with expected result and rollback. Offline checks on
+  hugox re-run without a session: palette theme check, plugin
+  lint, Hyprland `--verify-config`, qmllint, GPUI self-test,
+  cargo 304/304, npm 38/38. Live steps remain owner-verified.
+
 ### Live bar widget data (2026-12-26, point 12)
 
 - Generated Quickshell shell pills now show live values instead
