@@ -3487,6 +3487,187 @@ pub async fn fetch_weather(
     blocking(move || fetch_weather_blocking(latitude, longitude)).await
 }
 
+// --- Diagnostics CLI / preset / live preview / WASM sandbox ---
+// (Starship/Mandara-inspired, own code; see docs/diagnostics-cli.md)
+
+/// Adapter diagnostics shared by the CLI and the GUI doctor.
+pub fn adapter_diagnostics() -> Vec<scarlix_core::AdapterDiagnostic> {
+    let registry = adapter_registry();
+    registry
+        .manifests()
+        .into_iter()
+        .map(|manifest| {
+            let detected = registry
+                .get(&manifest.id)
+                .map(|adapter| adapter.detect_environment());
+            scarlix_core::AdapterDiagnostic {
+                id: manifest.id.clone(),
+                name: manifest.name.clone(),
+                version: manifest.version.clone(),
+                detected_version: detected.as_ref().and_then(|env| env.version.clone()),
+                tested_versions: manifest
+                    .targets
+                    .iter()
+                    .flat_map(|target| target.version.tested.clone())
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+pub fn diagnostics_doctor_blocking(
+    dest_path: Option<String>,
+) -> Result<scarlix_core::DoctorDiagnostics, CommandError> {
+    let dest = match dest_path.filter(|p| !p.trim().is_empty()) {
+        Some(path) => Some(expand_path(&path)?),
+        None => None,
+    };
+    Ok(scarlix_core::doctor_diagnostics(
+        adapter_diagnostics(),
+        dest.as_deref(),
+    ))
+}
+
+#[tauri::command]
+pub async fn diagnostics_doctor(
+    dest_path: Option<String>,
+) -> Result<scarlix_core::DoctorDiagnostics, CommandError> {
+    blocking(move || diagnostics_doctor_blocking(dest_path)).await
+}
+
+#[tauri::command]
+pub async fn diagnostics_timings() -> Vec<scarlix_core::TimingEntry> {
+    blocking(scarlix_core::timings).await
+}
+
+#[tauri::command]
+pub async fn diagnostics_explain(topic: Option<String>) -> Vec<scarlix_core::ExplainEntry> {
+    blocking(move || scarlix_core::explain(topic.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn diagnostics_print_config() -> scarlix_core::EffectiveConfig {
+    blocking(|| scarlix_core::print_config(adapter_diagnostics())).await
+}
+
+#[tauri::command]
+pub async fn diagnostics_commands() -> Vec<scarlix_core::CommandCatalogueEntry> {
+    blocking(scarlix_core::command_catalogue).await
+}
+
+#[tauri::command]
+pub async fn builtin_preset_list() -> Vec<scarlix_core::BuiltinPreset> {
+    blocking(scarlix_core::builtin_presets).await
+}
+
+pub fn builtin_preset_apply_blocking(
+    preset_id: String,
+    dest_path: String,
+    approve_overwrite: bool,
+) -> Result<scarlix_core::BuiltinPresetReport, CommandError> {
+    let dest = expand_path(&dest_path)?;
+    Ok(scarlix_core::apply_builtin_preset(
+        &preset_id,
+        &dest,
+        approve_overwrite,
+    )?)
+}
+
+#[tauri::command]
+pub async fn builtin_preset_apply(
+    preset_id: String,
+    dest_path: String,
+    approve_overwrite: bool,
+) -> Result<scarlix_core::BuiltinPresetReport, CommandError> {
+    blocking(move || builtin_preset_apply_blocking(preset_id, dest_path, approve_overwrite)).await
+}
+
+#[tauri::command]
+pub async fn live_preview_status() -> scarlix_core::LivePreviewStatus {
+    blocking(|| scarlix_core::live_preview_status(&scarlix_core::default_preview_dir())).await
+}
+
+pub fn live_preview_publish_blocking(
+    tokens: ThemeTokens,
+    rice: Option<scarlix_core::RiceProject>,
+    label: String,
+) -> Result<scarlix_core::LivePreviewStatus, CommandError> {
+    Ok(scarlix_core::live_preview_publish(
+        &scarlix_core::default_preview_dir(),
+        &tokens,
+        rice.as_ref(),
+        &label,
+    )?)
+}
+
+#[tauri::command]
+pub async fn live_preview_publish(
+    tokens: ThemeTokens,
+    rice: Option<scarlix_core::RiceProject>,
+    label: String,
+) -> Result<scarlix_core::LivePreviewStatus, CommandError> {
+    blocking(move || live_preview_publish_blocking(tokens, rice, label)).await
+}
+
+#[tauri::command]
+pub async fn live_preview_revert() -> Result<scarlix_core::LivePreviewStatus, CommandError> {
+    blocking(|| {
+        scarlix_core::live_preview_revert(&scarlix_core::default_preview_dir())
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn wasm_test_plugin() -> Result<scarlix_core::WasmRunReport, CommandError> {
+    blocking(|| {
+        scarlix_core::run_wasm_plugin(
+            "org.scarlix.test-plugin",
+            scarlix_core::TEST_PLUGIN_WAT.as_bytes(),
+            &[],
+            scarlix_core::WasmLimits::default(),
+            0,
+        )
+        .map_err(CommandError::from)
+    })
+    .await
+}
+
+/// Run a user-chosen `.wasm` plugin file in the sandbox. The file
+/// is read bounded (8 MiB cap in the core); permissions are the
+/// declared list from the UI, re-validated in the core.
+pub fn wasm_run_plugin_blocking(
+    plugin_path: String,
+    permissions: Vec<String>,
+) -> Result<scarlix_core::WasmRunReport, CommandError> {
+    let path = expand_path(&plugin_path)?;
+    let bytes = std::fs::read(&path).map_err(|e| {
+        CommandError::new(
+            "WASM_READ_FAILED",
+            format!("reading {}: {e}", path.display()),
+        )
+    })?;
+    let plugin_id = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "plugin".into());
+    Ok(scarlix_core::run_wasm_plugin(
+        &plugin_id,
+        &bytes,
+        &permissions,
+        scarlix_core::WasmLimits::default(),
+        0,
+    )?)
+}
+
+#[tauri::command]
+pub async fn wasm_run_plugin(
+    plugin_path: String,
+    permissions: Vec<String>,
+) -> Result<scarlix_core::WasmRunReport, CommandError> {
+    blocking(move || wasm_run_plugin_blocking(plugin_path, permissions)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

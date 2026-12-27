@@ -13,6 +13,14 @@ import type {
   ProjectView,
   WidgetDescriptor,
   LiveSystemData,
+  DoctorDiagnostics,
+  TimingEntry,
+  ExplainEntry,
+  CommandCatalogueEntry,
+  BuiltinPreset,
+  BuiltinPresetReport,
+  LivePreviewStatus,
+  WasmRunReport,
   WeatherReading,
   ThemeTokens,
   TokenMetadata,
@@ -1072,4 +1080,63 @@ export function fetchWeather(
   longitude: number,
 ): Promise<WeatherReading> {
   return invoke<WeatherReading>("fetch_weather", { latitude, longitude });
+}
+
+
+// --- Diagnostics / builtin preset / live preview / WASM sandbox ---
+export function diagnosticsDoctor(
+  destPath: string | null,
+): Promise<DoctorDiagnostics> {
+  return invoke<DoctorDiagnostics>("diagnostics_doctor", { destPath });
+}
+export function diagnosticsTimings(): Promise<TimingEntry[]> {
+  return invoke<TimingEntry[]>("diagnostics_timings");
+}
+export function diagnosticsExplain(
+  topic: string | null,
+): Promise<ExplainEntry[]> {
+  return invoke<ExplainEntry[]>("diagnostics_explain", { topic });
+}
+export function diagnosticsCommands(): Promise<CommandCatalogueEntry[]> {
+  return invoke<CommandCatalogueEntry[]>("diagnostics_commands");
+}
+export function builtinPresetList(): Promise<BuiltinPreset[]> {
+  return invoke<BuiltinPreset[]>("builtin_preset_list");
+}
+export function builtinPresetApply(
+  presetId: string,
+  destPath: string,
+  approveOverwrite: boolean,
+): Promise<BuiltinPresetReport> {
+  return invoke<BuiltinPresetReport>("builtin_preset_apply", {
+    presetId,
+    destPath,
+    approveOverwrite,
+  });
+}
+export function livePreviewStatus(): Promise<LivePreviewStatus> {
+  return invoke<LivePreviewStatus>("live_preview_status");
+}
+export function livePreviewPublish(
+  tokens: ThemeTokens,
+  rice: RiceProject | null,
+  label: string,
+): Promise<LivePreviewStatus> {
+  return invoke<LivePreviewStatus>("live_preview_publish", {
+    tokens,
+    rice,
+    label,
+  });
+}
+export function livePreviewRevert(): Promise<LivePreviewStatus> {
+  return invoke<LivePreviewStatus>("live_preview_revert");
+}
+export function wasmTestPlugin(): Promise<WasmRunReport> {
+  return invoke<WasmRunReport>("wasm_test_plugin");
+}
+export function wasmRunPlugin(
+  pluginPath: string,
+  permissions: string[],
+): Promise<WasmRunReport> {
+  return invoke<WasmRunReport>("wasm_run_plugin", { pluginPath, permissions });
 }

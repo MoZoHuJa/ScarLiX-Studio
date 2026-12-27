@@ -20,7 +20,7 @@ use crate::validate::{
 /// Runtime kinds the universal model knows. A kind is a claim about
 /// the entrypoint language, not a support claim for any target
 /// version — adapters verify and report that separately.
-pub const RUNTIME_KINDS: &[&str] = &["noctalia-luau", "quickshell-qml", "generic"];
+pub const RUNTIME_KINDS: &[&str] = &["noctalia-luau", "quickshell-qml", "wasm", "generic"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,6 +106,7 @@ impl PluginManifest {
             let expected = match self.runtime.kind.as_str() {
                 "noctalia-luau" => Some(".luau"),
                 "quickshell-qml" => Some(".qml"),
+                "wasm" => Some(".wasm"),
                 _ => None,
             };
             if let Some(ext) = expected {

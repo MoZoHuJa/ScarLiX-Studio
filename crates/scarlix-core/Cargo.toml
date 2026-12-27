@@ -20,3 +20,6 @@ flate2 = "1"
 # licences (zune-jpeg MIT/Apache/Zlib, image-webp MIT/Apache).
 zune-jpeg = "0.5"
 image-webp = "0.2"
+# WASM plugin sandbox: wasmi interpreter (MIT/Apache-2.0), fuel +
+# store limits, no WASI/filesystem/network imports.
+wasmi = "2"

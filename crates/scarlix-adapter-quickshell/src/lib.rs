@@ -228,11 +228,9 @@ fn live_needs(rice: &RiceProject) -> LiveNeeds {
                 "volume" => needs.volume = true,
                 "cpu" => needs.cpu = true,
                 "ram" | "memory" => needs.ram = true,
-                "weather" => {
-                    if needs.weather.is_none() {
-                        needs.weather =
-                            scarlix_core::live_data::WeatherConfig::from_settings(&item.settings);
-                    }
+                "weather" if needs.weather.is_none() => {
+                    needs.weather =
+                        scarlix_core::live_data::WeatherConfig::from_settings(&item.settings);
                 }
                 _ => {}
             }

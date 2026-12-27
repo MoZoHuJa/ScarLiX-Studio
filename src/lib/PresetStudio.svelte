@@ -3,6 +3,8 @@
   import { untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
+    builtinPresetApply,
+    builtinPresetList,
     dotfilesApply,
     dotfilesPlan,
     presetExport,
@@ -18,6 +20,7 @@
     DotfilesPlan,
     DotfilesReport,
     InstallPlan,
+    BuiltinPreset,
     PresetCard,
     PresetMeta,
     ProjectManifest,
@@ -66,6 +69,10 @@
   let gitInit = $state(false);
   let dotPlan = $state<DotfilesPlan | null>(null);
   let dotReport = $state<DotfilesReport | null>(null);
+
+  let builtinPresets = $state<BuiltinPreset[]>([]);
+  let builtinDest = $state("~/scarlix-presets/builtin");
+  let approveBuiltinOverwrite = $state(false);
 
   let busy = $state(false);
   let error = $state("");
@@ -146,6 +153,27 @@
     } finally {
       busy = false;
     }
+  }
+
+  function loadBuiltinPresets() {
+    void run(async () => {
+      builtinPresets = await builtinPresetList();
+    });
+  }
+
+  function applyBuiltin(preset: BuiltinPreset) {
+    void run(async () => {
+      const report = await builtinPresetApply(
+        preset.id,
+        builtinDest,
+        approveBuiltinOverwrite,
+      );
+      notice = $t("preset.builtinApplied", {
+        id: report.presetId,
+        dest: report.destDir,
+        tx: report.transactionId,
+      });
+    });
   }
 
   function exportPreset() {
@@ -236,6 +264,25 @@
 </script>
 
 <div class="preset-studio">
+  <h3>{$t("preset.builtinTitle")}</h3>
+  <p class="muted small">{$t("preset.builtinIntro")}</p>
+  <label>{$t("preset.builtinDest")} <input bind:value={builtinDest} /></label>
+  <label class="check">
+    <input type="checkbox" bind:checked={approveBuiltinOverwrite} />
+    {$t("preset.builtinApprove")}
+  </label>
+  <div class="row">
+    <button onclick={loadBuiltinPresets} disabled={busy}>{$t("preset.builtinTitle")}</button>
+  </div>
+  {#each builtinPresets as preset (preset.id)}
+    <div class="row">
+      <span><strong>{preset.name}</strong> — {preset.description}</span>
+      <button onclick={() => applyBuiltin(preset)} disabled={busy}>
+        {$t("preset.builtinApply")}
+      </button>
+    </div>
+  {/each}
+
   <h3>{$t("preset.package")}</h3>
   <p class="muted small">
     {$t("preset.intro")}

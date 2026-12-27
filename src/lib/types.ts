@@ -1451,3 +1451,87 @@ export interface RegistryInstallPlan {
   installPlan: InstallPlan;
   warnings?: string[];
 }
+
+
+// --- Diagnostics CLI / builtin preset / live preview / WASM ---
+export interface AdapterDiagnostic {
+  id: string;
+  name: string;
+  version: string;
+  detectedVersion: string | null;
+  testedVersions: string[];
+}
+export interface DiagnosticFinding {
+  id: string;
+  status: "ok" | "warn" | "info";
+  detail: string;
+}
+export interface DoctorDiagnostics {
+  appVersion: string;
+  coreVersion: string;
+  os: string;
+  arch: string;
+  sessionType: string | null;
+  currentDesktop: string | null;
+  waylandDisplay: string | null;
+  adapters: AdapterDiagnostic[];
+  findings: DiagnosticFinding[];
+  livePreview: LivePreviewStatus;
+  managed: DoctorReport | null;
+}
+export interface TimingEntry {
+  id: string;
+  label: string;
+  iterations: number;
+  totalMicros: number;
+  averageMicros: number;
+}
+export interface ExplainEntry {
+  id: string;
+  title: string;
+  summary: string;
+  details: string;
+  mutating: boolean;
+}
+export interface CommandCatalogueEntry {
+  id: string;
+  usage: string;
+  summary: string;
+  mutating: boolean;
+  risk: string;
+}
+export interface BuiltinPreset {
+  id: string;
+  name: string;
+  description: string;
+  templateId: string;
+  paletteId: string;
+  seedColors: string[];
+}
+export interface BuiltinPresetReport {
+  presetId: string;
+  destDir: string;
+  files: string[];
+  transactionId: string;
+  overwritten: string[];
+}
+export interface LivePreviewStatus {
+  channelDir: string;
+  active: boolean;
+  sessionActive: boolean;
+  revision: number | null;
+  label: string | null;
+  payloadHash: string | null;
+}
+export interface WasmRunReport {
+  pluginId: string;
+  result: number;
+  fuelConsumed: number;
+  fuelLimit: number;
+  memoryLimitBytes: number;
+  logCodes: number[];
+  grantedPermissions: string[];
+  unsupportedPermissions: string[];
+  imports: string[];
+  exports: string[];
+}

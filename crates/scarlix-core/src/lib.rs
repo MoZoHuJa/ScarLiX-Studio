@@ -6,12 +6,15 @@
 pub mod ai;
 pub mod ai_agent;
 pub mod ai_credentials;
+pub mod builtin_preset;
 pub mod capture;
 pub mod catalog;
+pub mod diagnostics;
 pub mod display;
 pub mod export_formats;
 pub mod import_dotfiles;
 pub mod live_data;
+pub mod live_preview;
 pub mod migration;
 pub mod modes;
 pub mod package;
@@ -33,6 +36,7 @@ pub mod theme;
 pub mod theme_engine;
 pub mod transaction;
 pub mod validate;
+pub mod wasm_sandbox;
 pub mod widget;
 pub mod widget_layer;
 
@@ -149,4 +153,20 @@ pub use preset::{
     import_preset_package, plan_dotfiles_export, scan_preset_gallery, validate_preset_package,
     validate_preset_payload, DotfileFile, DotfilesPlan, DotfilesReport, PresetCard,
     PresetExportReport, PresetGalleryScan, PresetImport, PresetMeta, PresetValidation,
+};
+
+pub use builtin_preset::{
+    apply_builtin_preset, builtin_preset, builtin_presets, BuiltinPreset, BuiltinPresetReport,
+};
+pub use diagnostics::{
+    command_catalogue, doctor_diagnostics, explain, explain_catalogue, print_config, timings,
+    AdapterDiagnostic, CommandCatalogueEntry, DiagnosticFinding, DoctorDiagnostics,
+    EffectiveConfig, ExplainEntry, TimingEntry,
+};
+pub use live_preview::{
+    default_preview_dir, live_preview_begin, live_preview_publish, live_preview_revert,
+    live_preview_status, LivePreviewPayload, LivePreviewStatus,
+};
+pub use wasm_sandbox::{
+    run_wasm_manifest, run_wasm_plugin, WasmLimits, WasmRunReport, TEST_PLUGIN_WAT,
 };

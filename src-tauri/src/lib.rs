@@ -1,3 +1,4 @@
+pub mod cli;
 mod commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -132,6 +133,18 @@ pub fn run() {
             commands::registry_install_apply,
             commands::live_system_data,
             commands::fetch_weather,
+            commands::diagnostics_doctor,
+            commands::diagnostics_timings,
+            commands::diagnostics_explain,
+            commands::diagnostics_print_config,
+            commands::diagnostics_commands,
+            commands::builtin_preset_list,
+            commands::builtin_preset_apply,
+            commands::live_preview_status,
+            commands::live_preview_publish,
+            commands::live_preview_revert,
+            commands::wasm_test_plugin,
+            commands::wasm_run_plugin,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ScarLiX Studio");

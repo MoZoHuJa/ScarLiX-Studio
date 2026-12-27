@@ -1013,14 +1013,13 @@ impl RiceProject {
                     let has_source = item.settings.contains_key("weatherSource");
                     let has_coords = item.settings.contains_key("latitude")
                         || item.settings.contains_key("longitude");
-                    if has_source || has_coords {
-                        if crate::live_data::WeatherConfig::from_settings(&item.settings).is_none()
-                        {
-                            errors.push(ValidationError::new(
-                                format!("{at}.settings"),
-                                "weather needs weatherSource \"open-meteo\" with latitude in [-90, 90] and longitude in [-180, 180]",
-                            ));
-                        }
+                    if (has_source || has_coords)
+                        && crate::live_data::WeatherConfig::from_settings(&item.settings).is_none()
+                    {
+                        errors.push(ValidationError::new(
+                            format!("{at}.settings"),
+                            "weather needs weatherSource \"open-meteo\" with latitude in [-90, 90] and longitude in [-180, 180]",
+                        ));
                     }
                 }
             }

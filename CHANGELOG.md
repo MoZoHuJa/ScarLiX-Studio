@@ -6,6 +6,29 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Diagnostics CLI, preset, live preview, WASM sandbox (2026-12-27)
+
+- Diagnostic CLI in the same binary (Starship-inspired):
+  `doctor` (environment, adapters, managed-path health),
+  `timings` (core operation µs), `explain`, `print-config`,
+  `commands --json` catalogue for scripts/AI agents. GUI
+  Diagnostics & Tools section mirrors it. EN/SK texts.
+- Built-in presets, one command: `preset --list`,
+  `preset <id> -o <dir> [--force]` and a GUI one-click section.
+  Transactional write with backup/undo; overwrite refused
+  without explicit approval.
+- Live preview channel: draft theme/rice publishes atomically
+  to `$XDG_STATE_HOME/scarlix-studio/preview/preview.json` with
+  revision counter; revert restores the previous payload.
+  Shell-side watching is live-session work (point 3).
+- WASM plugin sandbox (wasmi 2.x, MIT/Apache-2.0): fuel and
+  memory/table/instance limits, no filesystem/network/WASI
+  imports, metrics host function only with the declared
+  `system.metrics.read` permission, built-in test plugin.
+  Manifest runtime kind `wasm` with `.wasm` entrypoint.
+- Docs: `docs/diagnostics-cli.md`. Mandara (GPL-3.0) was
+  inspiration only; no code or assets taken.
+
 ### Hardware verification runbook (2026-12-27, point 3 preparation)
 
 - `docs/verification/hw-runbook.md`: step-by-step live-session

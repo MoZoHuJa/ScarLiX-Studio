@@ -35,6 +35,7 @@
   import CaptureStudio from "./lib/CaptureStudio.svelte";
   import Catalog from "./lib/Catalog.svelte";
   import Registry from "./lib/Registry.svelte";
+  import ToolsStudio from "./lib/ToolsStudio.svelte";
   import type { CatalogEntry } from "./lib/types";
 
   type LoadState<T> =
@@ -428,6 +429,7 @@
       <a href="#capture-heading">{$t("nav.capture")}</a>
       <a href="#catalog-heading">{$t("nav.catalog")}</a>
       <a href="#registry-heading">{$t("nav.registry")}</a>
+      <a href="#tools-heading">{$t("nav.tools")}</a>
       <a href="#rice-heading">{$t("nav.shellRice")}</a>
       <a href="#studios-heading">{$t("nav.widgetPlugin")}</a>
       <a href="#palette-heading">{$t("nav.midnight")}</a>
@@ -663,6 +665,8 @@
   />
 
   <Registry {inDesktopShell} />
+
+  <ToolsStudio tokens={tokenDraft} {inDesktopShell} />
 
   <PackageLibrary projectPath={current?.path ?? null} {inDesktopShell} />
 
