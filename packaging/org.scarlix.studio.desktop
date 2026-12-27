@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ScarLiX Studio
+Comment=Desktop customization and development platform for Linux/Wayland
+Comment[sk]=Platforma na prispôsobenie a vývoj desktopu pre Linux/Wayland
+Exec=scarlix-studio
+Icon=org.scarlix.studio
+Terminal=false
+Categories=Settings;DesktopSettings;Development;
+Keywords=theme;rice;shell;desktop;customization;niri;hyprland;noctalia;
+StartupWMClass=scarlix-studio

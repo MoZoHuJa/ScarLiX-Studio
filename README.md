@@ -150,6 +150,20 @@ see `docs/i18n.md`.
 
 ## Installation
 
+### Release packages (0.2.0)
+
+Linux x86_64 artifacts are built by `scripts/build-release.sh`
+into `dist-release/`: a tarball
+(`scarlix-studio-0.2.0-linux-x86_64.tar.gz`, user-local
+`install.sh`, no root) and an AppImage
+(`ScarLiX_Studio-0.2.0-x86_64.AppImage`), with `SHA256SUMS` and
+`release-manifest.json`. Verify downloads with
+`sha256sum -c SHA256SUMS`. Artifacts are checksum-verified, not
+cryptographically signed (no publisher key yet). Runtime needs
+GTK 3 + WebKitGTK 4.1. Release notes EN/SK:
+`docs/release/notes-0.2.0.md`; packaging and publishing:
+`docs/release/README.md`. Building from source is below.
+
 ScarLiX Studio is a Linux desktop app built with Tauri 2, Svelte 5 and
 Rust. It uses the system WebKitGTK 4.1 webview (GTK 3), so on Linux it
 needs the Tauri system dependencies for your distribution, plus:

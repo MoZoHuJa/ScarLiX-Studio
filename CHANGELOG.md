@@ -6,6 +6,22 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+First packaged release (point 1): version 0.2.0 across the
+workspace, final app icon (rounded Midnight tile, geometric S,
+generated deterministically by `scripts/generate-icons.py`),
+`scripts/build-release.sh` producing the Linux x86_64 tarball
+(user-local `install.sh`, desktop entry, icons) and AppImage via
+the Tauri bundler, plus `SHA256SUMS` and `release-manifest.json`.
+No publisher signing key is bundled, so artifacts are checksum-
+verified, not cryptographically signed. Release notes EN/SK in
+`docs/release/notes-0.2.0.md`; publishing steps in
+`docs/release/README.md` (the GitHub connector has no
+tag/release creation tool, so publishing stays a manual owner
+step with a prefilled form link).
+
+
 ### Ready-made ScarLiX templates (2026-12-27)
 
 - Three complete featured environments designed for Morena's work,
