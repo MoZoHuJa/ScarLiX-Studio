@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "./i18n";
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { safeColor, safeNumber, safeFontFamily } from "./cssSafe";
   import {
     builtinPresetApply,
@@ -155,6 +155,10 @@
     }
   }
 
+  onMount(() => {
+    if (inDesktopShell) loadBuiltinPresets();
+  });
+
   function loadBuiltinPresets() {
     void run(async () => {
       builtinPresets = await builtinPresetList();
@@ -274,14 +278,31 @@
   <div class="row">
     <button onclick={loadBuiltinPresets} disabled={busy}>{$t("preset.builtinTitle")}</button>
   </div>
-  {#each builtinPresets as preset (preset.id)}
-    <div class="row">
-      <span><strong>{preset.name}</strong> — {preset.description}</span>
-      <button onclick={() => applyBuiltin(preset)} disabled={busy}>
-        {$t("preset.builtinApply")}
-      </button>
-    </div>
-  {/each}
+  <div class="cards">
+    {#each builtinPresets as preset (preset.id)}
+      <article class="card">
+        <div
+          class="card-plate"
+          style="background:linear-gradient(140deg, {safeColor(preset.seedColors[3], '#10131c')}, color-mix(in srgb, {safeColor(preset.seedColors[0], '#7c6cff')} 38%, {safeColor(preset.seedColors[3], '#10131c')}))"
+        >
+          <div class="card-bar pos-{preset.barPosition}" style="background:color-mix(in srgb, {safeColor(preset.seedColors[3], '#10131c')} 82%, transparent);border-color:{safeColor(preset.seedColors[0], '#7c6cff')}">
+            <span>●</span><span>{preset.compositor} + {preset.shell}</span><span>{preset.barForm}</span>
+          </div>
+          <div class="swatches">
+            {#each preset.seedColors as color}<i style="background:{safeColor(color)}"></i>{/each}
+          </div>
+        </div>
+        <h4>{preset.name}</h4>
+        <p class="muted small">{preset.description}</p>
+        {#if preset.highlights.length}
+          <p class="small">{preset.highlights.join(" · ")}</p>
+        {/if}
+        <button class={preset.featured ? "primary" : ""} onclick={() => applyBuiltin(preset)} disabled={busy}>
+          {$t("preset.builtinApply")}
+        </button>
+      </article>
+    {/each}
+  </div>
 
   <h3>{$t("preset.package")}</h3>
   <p class="muted small">

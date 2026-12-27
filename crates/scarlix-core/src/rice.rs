@@ -1386,11 +1386,84 @@ fn bar_item(id: &str, kind: &str, label: &str) -> BarItem {
     }
 }
 
+fn rice_widget(
+    id: &str,
+    kind: &str,
+    label: &str,
+    anchor: WidgetAnchor,
+    cx: f64,
+    cy: f64,
+) -> RiceWidget {
+    RiceWidget {
+        id: id.into(),
+        kind: kind.into(),
+        label: label.into(),
+        anchor,
+        cx,
+        cy,
+        box_width: 0.0,
+        box_height: 0.0,
+        rotation_degrees: 0.0,
+        enabled: true,
+        settings: BTreeMap::new(),
+    }
+}
+
+fn launch_bind(id: &str, chord: &str, app: &str) -> RiceKeybind {
+    let mut bind = keybind(id, chord, "launch-app");
+    bind.app = Some(app.into());
+    bind
+}
+
+fn workspace_rule(id: &str, label: &str, app_id: &str, workspace: &str) -> RiceWindowRule {
+    RiceWindowRule {
+        id: id.into(),
+        label: label.into(),
+        match_app_id: Some(app_id.into()),
+        match_title: None,
+        open_floating: None,
+        open_on_workspace: Some(workspace.into()),
+        open_maximized: None,
+        open_fullscreen: None,
+        opacity: None,
+        corner_radius: None,
+        clip_to_geometry: None,
+        enabled: true,
+    }
+}
+
+/// The three ready-made environments designed for Morena's work:
+/// development on niri/Noctalia, gaming on Hyprland, and a calm
+/// readable family/focus desktop. They are complete rice data
+/// (shell, compositor, theme intent, bar, widgets, keybinds and
+/// window rules), never executable configuration.
+pub const FEATURED_TEMPLATE_IDS: &[&str] =
+    &["scarlix-dev", "scarlix-gaming", "scarlix-family-focus"];
+
+pub fn is_featured_template(template_id: &str) -> bool {
+    FEATURED_TEMPLATE_IDS.contains(&template_id)
+}
+
 /// Built-in rice templates (Milestone N). Layouts are original
 /// Studio compositions; the theme comes from the caller's tokens so
 /// a template never carries someone else's palette or assets.
 pub fn rice_templates() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
+        (
+            "scarlix-dev",
+            "ScarLiX Dev",
+            "niri + Noctalia development desktop: violet dark theme, live CPU/RAM, terminal and editor workspaces.",
+        ),
+        (
+            "scarlix-gaming",
+            "ScarLiX Gaming",
+            "Hyprland gaming session: minimal bottom bar, no blur or animations, gaming intent and Steam workspace.",
+        ),
+        (
+            "scarlix-family-focus",
+            "ScarLiX Family / Focus",
+            "Calm readable niri desktop for family and focused work: large bar, calendar, welcome card and gentle motion.",
+        ),
         (
             "cozy-top",
             "Cozy Top",
@@ -1420,6 +1493,132 @@ pub fn rice_from_template(
         name.trim()
     };
     let (bar, desktop_widgets) = match template_id {
+        "scarlix-dev" => (
+            BarLayout {
+                enabled: true,
+                position: BarPosition::Top,
+                form: BarForm::Floating,
+                thickness: 40.0,
+                margin_ends: 72.0,
+                margin_edge: 10.0,
+                padding: 14.0,
+                widget_spacing: 6.0,
+                radius: 16.0,
+                background_opacity: 0.94,
+                capsule: true,
+                start: vec![
+                    bar_item("launcher", "launcher", "Launcher"),
+                    bar_item("workspaces", "workspaces", "Workspaces"),
+                    bar_item("active-window", "active_window", "Active Window"),
+                ],
+                center: vec![bar_item("clock", "clock", "Clock")],
+                end: vec![
+                    bar_item("cpu", "cpu", "CPU"),
+                    bar_item("ram", "ram", "RAM"),
+                    bar_item("network", "network", "Network"),
+                    bar_item("volume", "volume", "Volume"),
+                    bar_item("notifications", "notifications", "Notifications"),
+                    bar_item("control-center", "control-center", "Control Center"),
+                    bar_item("session", "session", "Session"),
+                ],
+            },
+            vec![
+                rice_widget(
+                    "dev-sysmon",
+                    "sysmon",
+                    "System Monitor",
+                    WidgetAnchor::TopRight,
+                    1360.0,
+                    170.0,
+                ),
+                rice_widget(
+                    "dev-clock",
+                    "clock",
+                    "Clock",
+                    WidgetAnchor::TopRight,
+                    1360.0,
+                    380.0,
+                ),
+            ],
+        ),
+        "scarlix-gaming" => (
+            BarLayout {
+                enabled: true,
+                position: BarPosition::Bottom,
+                form: BarForm::Pills,
+                thickness: 42.0,
+                margin_ends: 420.0,
+                margin_edge: 10.0,
+                padding: 14.0,
+                widget_spacing: 8.0,
+                radius: 21.0,
+                background_opacity: 0.92,
+                capsule: true,
+                start: vec![bar_item("launcher", "launcher", "Launcher")],
+                center: vec![bar_item("workspaces", "workspaces", "Workspaces")],
+                end: vec![
+                    bar_item("volume", "volume", "Volume"),
+                    bar_item("network", "network", "Network"),
+                    bar_item("clock", "clock", "Clock"),
+                    bar_item("session", "session", "Session"),
+                ],
+            },
+            vec![],
+        ),
+        "scarlix-family-focus" => (
+            BarLayout {
+                enabled: true,
+                position: BarPosition::Top,
+                form: BarForm::Framed,
+                thickness: 48.0,
+                margin_ends: 48.0,
+                margin_edge: 12.0,
+                padding: 18.0,
+                widget_spacing: 10.0,
+                radius: 18.0,
+                background_opacity: 0.96,
+                capsule: true,
+                start: vec![
+                    bar_item("launcher", "launcher", "Launcher"),
+                    bar_item("workspaces", "workspaces", "Workspaces"),
+                ],
+                center: vec![bar_item("clock", "clock", "Clock")],
+                end: vec![
+                    bar_item("weather", "weather", "Weather"),
+                    bar_item("volume", "volume", "Volume"),
+                    bar_item("network", "network", "Network"),
+                    bar_item("battery", "battery", "Battery"),
+                    bar_item("control-center", "control-center", "Control Center"),
+                    bar_item("session", "session", "Session"),
+                ],
+            },
+            vec![
+                rice_widget(
+                    "family-welcome",
+                    "welcome",
+                    "Welcome",
+                    WidgetAnchor::TopLeft,
+                    300.0,
+                    190.0,
+                ),
+                rice_widget(
+                    "family-calendar",
+                    "calendar",
+                    "Calendar",
+                    WidgetAnchor::TopRight,
+                    1340.0,
+                    210.0,
+                ),
+                rice_widget(
+                    "family-clock",
+                    "clock",
+                    "Clock",
+                    WidgetAnchor::TopRight,
+                    1340.0,
+                    430.0,
+                ),
+            ],
+        ),
         "cozy-top" => (
             BarLayout {
                 enabled: true,
@@ -1548,7 +1747,7 @@ pub fn rice_from_template(
             ))
         }
     };
-    let rice = RiceProject {
+    let mut rice = RiceProject {
         schema_version: RICE_SCHEMA_VERSION.into(),
         name: name.to_string(),
         plate_width: 1600.0,
@@ -1598,6 +1797,88 @@ pub fn rice_from_template(
             font_family: None,
         },
     };
+
+    // Featured environments carry their complete compositor, app,
+    // keybind and window-rule intent, not just a bar layout.
+    match template_id {
+        "scarlix-dev" => {
+            rice.compositor.gaps = 10.0;
+            rice.compositor.corner_radius = 14.0;
+            rice.compositor.center_focused_column = CenterFocusedColumn::OnOverflow;
+            rice.compositor.default_column_proportion = Some(0.55);
+            rice.compositor.layout = "scrolling".into();
+            rice.compositor
+                .keybinds
+                .push(launch_bind("launch-editor", "Mod+E", "code"));
+            rice.compositor
+                .keybinds
+                .push(launch_bind("launch-browser", "Mod+B", "firefox"));
+            rice.compositor.window_rules.push(workspace_rule(
+                "editor-workspace",
+                "Editor opens on dev workspace",
+                "code$",
+                "dev",
+            ));
+            rice.compositor.window_rules.push(workspace_rule(
+                "browser-workspace",
+                "Browser opens on web workspace",
+                "firefox$",
+                "web",
+            ));
+            rice.theme.variant = "dark".into();
+            rice.theme.palette_name = "Violet Night".into();
+            rice.apps.font_family = Some("JetBrains Mono".into());
+        }
+        "scarlix-gaming" => {
+            rice.compositor.target = "hyprland".into();
+            rice.compositor.gaps = 6.0;
+            rice.compositor.border_width = 1.0;
+            rice.compositor.corner_radius = 10.0;
+            rice.compositor.blur = false;
+            rice.compositor.focus_ring_width = 2.0;
+            rice.compositor.default_column_proportion = Some(1.0);
+            rice.compositor.layout = "dwindle".into();
+            rice.compositor.animations = false;
+            rice.compositor.autostart_apps = vec!["steam".into()];
+            rice.compositor.gaming = true;
+            rice.compositor
+                .keybinds
+                .push(launch_bind("launch-steam", "Mod+G", "steam"));
+            rice.compositor.window_rules.push(workspace_rule(
+                "steam-workspace",
+                "Steam opens on game workspace",
+                "steam$",
+                "game",
+            ));
+            rice.theme.variant = "dark".into();
+            rice.theme.palette_name = "Ember Dusk".into();
+            rice.apps.font_family = Some("Inter".into());
+        }
+        "scarlix-family-focus" => {
+            rice.compositor.gaps = 16.0;
+            rice.compositor.border_width = 2.0;
+            rice.compositor.corner_radius = 18.0;
+            rice.compositor.focus_ring_width = 5.0;
+            rice.compositor.center_focused_column = CenterFocusedColumn::Always;
+            rice.compositor.default_column_proportion = Some(0.65);
+            rice.compositor.layout = "scrolling".into();
+            rice.compositor
+                .keybinds
+                .push(launch_bind("launch-browser", "Mod+B", "firefox"));
+            let mut browser = workspace_rule(
+                "browser-family",
+                "Browser opens maximized for family",
+                "firefox$",
+                "family",
+            );
+            browser.open_maximized = Some(true);
+            rice.compositor.window_rules.push(browser);
+            rice.theme.variant = "dark".into();
+            rice.theme.palette_name = "Forest Mist".into();
+            rice.apps.font_family = Some("Inter".into());
+        }
+        _ => {}
+    }
     let issues = rice.validate();
     if !issues.is_empty() {
         return Err(ProjectError::invalid(issues));
@@ -1702,9 +1983,32 @@ mod tests {
             let rice = rice_from_template(id, "Test Rice", tokens()).unwrap();
             assert_eq!(rice.validate(), vec![], "template {id}");
             assert_eq!(rice.shell.target, "noctalia");
-            assert_eq!(rice.compositor.target, "niri");
+            assert_eq!(
+                rice.compositor.target,
+                if id == "scarlix-gaming" {
+                    "hyprland"
+                } else {
+                    "niri"
+                }
+            );
         }
         assert!(rice_from_template("nope", "X", tokens()).is_err());
+        let dev = rice_from_template("scarlix-dev", "ScarLiX Dev", tokens()).unwrap();
+        assert!(dev.shell.bar.end.iter().any(|i| i.kind == "cpu"));
+        assert!(dev
+            .compositor
+            .keybinds
+            .iter()
+            .any(|b| b.app.as_deref() == Some("code")));
+        let gaming = rice_from_template("scarlix-gaming", "ScarLiX Gaming", tokens()).unwrap();
+        assert!(
+            gaming.compositor.gaming && !gaming.compositor.blur && !gaming.compositor.animations
+        );
+        assert_eq!(gaming.shell.bar.position, BarPosition::Bottom);
+        let family = rice_from_template("scarlix-family-focus", "Family", tokens()).unwrap();
+        assert_eq!(family.shell.bar.thickness, 48.0);
+        assert_eq!(family.shell.desktop_widgets.len(), 3);
+        assert_eq!(FEATURED_TEMPLATE_IDS.len(), 3);
     }
 
     #[test]

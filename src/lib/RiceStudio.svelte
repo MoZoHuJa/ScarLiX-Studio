@@ -77,8 +77,8 @@
   ];
 
   let templates = $state<RiceTemplateInfo[]>([]);
-  let templateId = $state("cozy-top");
-  let riceName = $state("My Rice");
+  let templateId = $state("scarlix-dev");
+  let riceName = $state("ScarLiX Dev");
   let base = $state<RiceProject | null>(null);
   let draft = $state<RiceProject | null>(null);
   let chapter = $state<Chapter>("bar");
@@ -231,7 +231,21 @@
     }
   }
 
-  async function createDraft() {
+  const featuredTemplates = $derived(templates.filter((template) => template.featured));
+
+  function templateDescription(template: RiceTemplateInfo): string {
+    const key = `rice.template.${template.id}.description`;
+    const translated = $t(key);
+    return translated === key ? template.description : translated;
+  }
+
+  function selectTemplate(template: RiceTemplateInfo) {
+    templateId = template.id;
+    riceName = template.name;
+  }
+
+  async function createDraft(selected?: RiceTemplateInfo) {
+    if (selected) selectTemplate(selected);
     if (!tokens) {
       error = $t("rice.needsTokens");
       return;
@@ -242,7 +256,7 @@
     plan = null;
     applyReport = null;
     try {
-      const created = await riceCreateFromTemplate(templateId, riceName, clone(tokens));
+      const created = await riceCreateFromTemplate(selected?.id ?? templateId, selected?.name ?? riceName, clone(tokens));
       base = clone(created);
       draft = clone(created);
       notice = $t("rice.draftCreated", { name: created.name });
@@ -581,13 +595,54 @@
         {$t("common.name")}
         <input bind:value={riceName} disabled={!inDesktopShell || busy} />
       </label>
-      <button class="primary" onclick={createDraft} disabled={!inDesktopShell || busy || !tokens}>
+      <button class="primary" onclick={() => createDraft()} disabled={!inDesktopShell || busy || !tokens}>
         {$t("rice.newDraft")}
       </button>
     </div>
   </div>
 
-  {#if templates.length}
+
+  {#if featuredTemplates.length}
+    <div class="featured-templates">
+      <h3>{$t("rice.featuredTitle")}</h3>
+      <p class="muted small">{$t("rice.featuredIntro")}</p>
+      <div class="template-cards">
+        {#each featuredTemplates as template (template.id)}
+          <article class="template-card {templateId === template.id ? 'selected' : ''}">
+            <button
+              type="button"
+              class="template-plate"
+              aria-label={$t("rice.templatePreview", { name: template.name })}
+              onclick={() => selectTemplate(template)}
+              style="background: linear-gradient(140deg, {safeColor(template.seedColors[3], '#10131c')}, color-mix(in srgb, {safeColor(template.seedColors[0], '#7c6cff')} 38%, {safeColor(template.seedColors[3], '#10131c')}))"
+            >
+              <span class="template-bar pos-{template.barPosition}" style="background: color-mix(in srgb, {safeColor(template.seedColors[3], '#10131c')} 82%, transparent); border-color: {safeColor(template.seedColors[0], '#7c6cff')}">
+                <i style="background: {safeColor(template.seedColors[0], '#7c6cff')}"></i>
+                <b>{template.compositor}</b><span>{template.shell}</span><em>12:00</em>
+              </span>
+              <span class="template-window" style="border-color: {safeColor(template.seedColors[0], '#7c6cff')}">
+                <i style="background: {safeColor(template.seedColors[1], '#39c2c9')}"></i>
+                <i style="background: {safeColor(template.seedColors[2], '#f2b263')}"></i>
+                <strong>{template.name}</strong>
+              </span>
+              <span class="template-swatches">
+                {#each template.seedColors as color}<i style="background: {safeColor(color)}"></i>{/each}
+              </span>
+            </button>
+            <h4>{template.name}</h4>
+            <p class="muted small">{templateDescription(template)}</p>
+            <ul class="template-highlights">
+              {#each template.highlights as highlight}<li>{highlight}</li>{/each}
+            </ul>
+            <button class="primary" onclick={() => createDraft(template)} disabled={!inDesktopShell || busy || !tokens}>
+              {$t("rice.useTemplate")}
+            </button>
+          </article>
+        {/each}
+      </div>
+    </div>
+  {/if}
+  {#if templates.length && !featuredTemplates.some((t) => t.id === templateId)}
     <p class="muted small">
       {templates.find((t) => t.id === templateId)?.description ?? ""}
     </p>
@@ -1186,6 +1241,25 @@
   .rice-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
   .rice-create { display: flex; gap: 0.6rem; align-items: end; flex-wrap: wrap; }
   .dot { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--studio-primary); margin-right: 0.5rem; }
+
+  .featured-templates { margin-top: 1rem; }
+  .featured-templates h3 { margin-bottom: 0.25rem; }
+  .template-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 0.9rem; margin-top: 0.7rem; }
+  .template-card { display: grid; gap: 0.55rem; align-content: start; padding: 0.8rem; border: 1px solid var(--studio-border); border-radius: 18px; background: var(--studio-surface); }
+  .template-card.selected { border-color: var(--studio-primary); box-shadow: 0 0 0 1px var(--studio-primary); }
+  .template-card h4, .template-card p { margin: 0; }
+  .template-plate { position: relative; aspect-ratio: 16 / 9; overflow: hidden; width: 100%; border: 1px solid var(--studio-border); border-radius: 14px; padding: 0; cursor: pointer; color: #f4f6ff; text-align: left; }
+  .template-bar { position: absolute; left: 0.6rem; right: 0.6rem; display: flex; align-items: center; gap: 0.45rem; padding: 0.38rem 0.6rem; border: 1px solid; border-radius: 999px; font-size: 0.9rem; backdrop-filter: blur(10px); }
+  .template-bar.pos-top { top: 0.6rem; }
+  .template-bar.pos-bottom { bottom: 0.6rem; }
+  .template-bar i, .template-window i { width: 0.55rem; height: 0.55rem; border-radius: 50%; display: inline-block; }
+  .template-bar em { margin-left: auto; font-style: normal; }
+  .template-window { position: absolute; left: 9%; top: 30%; width: 48%; min-height: 38%; padding: 0.65rem; border: 1px solid; border-radius: 12px; background: rgb(10 13 24 / 0.55); backdrop-filter: blur(8px); }
+  .template-window strong { display: block; margin-top: 0.55rem; font-size: 0.95rem; }
+  .template-swatches { position: absolute; right: 0.6rem; bottom: 0.6rem; display: flex; gap: 0.25rem; }
+  .template-bar.pos-bottom ~ .template-swatches { bottom: auto; top: 0.6rem; }
+  .template-swatches i { width: 1rem; height: 1rem; border-radius: 50%; border: 1px solid rgb(255 255 255 / 0.4); }
+  .template-highlights { margin: 0; padding-left: 1.1rem; color: var(--studio-text-secondary); font-size: 0.95rem; }
   .rice-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(min(320px, 100%), 1fr); gap: 1rem; margin-top: 0.8rem; }
   @media (max-width: 980px) { .rice-layout { grid-template-columns: minmax(0, 1fr); } }
   .plate { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--studio-border); box-shadow: 0 18px 50px rgb(0 0 0 / 0.28); touch-action: none; }

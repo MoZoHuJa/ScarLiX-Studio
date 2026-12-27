@@ -1895,9 +1895,7 @@ pub fn display_plan_blocking(current: DisplayProfile, target: DisplayProfile) ->
 // transactional apply into a user-chosen directory; the live
 // Noctalia configuration is never written by Studio.
 
-use scarlix_core::rice::{
-    diff_rice, plan_rice_export, rice_from_template, rice_templates, RiceProject,
-};
+use scarlix_core::rice::{diff_rice, plan_rice_export, rice_from_template, RiceProject};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1905,15 +1903,35 @@ pub struct RiceTemplateInfo {
     pub id: String,
     pub name: String,
     pub description: String,
+    pub featured: bool,
+    pub shell: String,
+    pub compositor: String,
+    pub bar_position: String,
+    pub bar_form: String,
+    pub palette_id: String,
+    pub seed_colors: Vec<String>,
+    pub highlights: Vec<String>,
 }
 
 pub fn rice_template_list_blocking() -> Vec<RiceTemplateInfo> {
-    rice_templates()
+    // Preview metadata comes from the same built-in preset data
+    // the one-click preset system applies, so a card can never
+    // promise a different environment than creation produces.
+    scarlix_core::builtin_presets()
         .into_iter()
-        .map(|(id, name, description)| RiceTemplateInfo {
-            id: id.to_string(),
-            name: name.to_string(),
-            description: description.to_string(),
+        .filter(|preset| preset.id == preset.template_id)
+        .map(|preset| RiceTemplateInfo {
+            id: preset.id,
+            name: preset.name,
+            description: preset.description,
+            featured: preset.featured,
+            shell: preset.shell,
+            compositor: preset.compositor,
+            bar_position: preset.bar_position,
+            bar_form: preset.bar_form,
+            palette_id: preset.palette_id,
+            seed_colors: preset.seed_colors,
+            highlights: preset.highlights,
         })
         .collect()
 }
@@ -1923,6 +1941,17 @@ pub fn rice_create_from_template_blocking(
     name: String,
     tokens: ThemeTokens,
 ) -> Result<RiceProject, CommandError> {
+    // Featured environments are ready-made: their own palette is
+    // part of the template, generated deterministically from the
+    // caller's token structure. Plain layout templates keep the
+    // caller's current theme.
+    let tokens = match scarlix_core::builtin_preset(&template_id) {
+        Some(preset) if preset.featured => {
+            scarlix_core::generate_from_offline(&tokens, &preset.palette_id, PaletteMode::Midnight)?
+                .tokens
+        }
+        _ => tokens,
+    };
     Ok(rice_from_template(&template_id, &name, tokens)?)
 }
 
@@ -4360,7 +4389,28 @@ mod tests {
     #[test]
     fn milestone_no_rice_commands_draft_plan_apply() {
         let templates = rice_template_list_blocking();
-        assert_eq!(templates.len(), 3);
+        assert_eq!(templates.len(), 6);
+        assert_eq!(
+            templates
+                .iter()
+                .take(3)
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["scarlix-dev", "scarlix-gaming", "scarlix-family-focus"]
+        );
+        assert!(templates
+            .iter()
+            .take(3)
+            .all(|t| t.featured && t.seed_colors.len() == 4));
+        let gaming = rice_create_from_template_blocking(
+            "scarlix-gaming".into(),
+            "ScarLiX Gaming".into(),
+            sample_tokens().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(gaming.compositor.target, "hyprland");
+        assert!(gaming.compositor.gaming);
+        assert_eq!(gaming.theme.palette_name, "Ember Dusk");
         let rice = rice_create_from_template_blocking(
             "cozy-top".into(),
             "Midnight Cozy".into(),

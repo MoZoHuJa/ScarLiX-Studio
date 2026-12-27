@@ -6,6 +6,22 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Ready-made ScarLiX templates (2026-12-27)
+
+- Three complete featured environments designed for Morena's work,
+  shown first with plate previews when creating a Shell / Rice
+  draft and as the first built-in presets: **ScarLiX Dev**
+  (niri + Noctalia, Violet Night, live CPU/RAM, editor/browser
+  binds and workspaces), **ScarLiX Gaming** (Hyprland + Noctalia,
+  Ember Dusk, minimal bottom bar, no blur/animations, gaming
+  intent, Steam bind/workspace) and **ScarLiX Family / Focus**
+  (niri + Noctalia, Forest Mist, large readable bar, welcome and
+  calendar widgets, opt-in weather label).
+- Featured creation uses the template palette deterministically;
+  one-click GUI creation and `preset <id> -o <dir>` share the same
+  preview metadata. Draft/preset writes remain data-only and
+  transactional. EN/SK texts, docs in `docs/rice/templates.md`.
+
 ### Diagnostics CLI, preset, live preview, WASM sandbox (2026-12-27)
 
 - Diagnostic CLI in the same binary (Starship-inspired):

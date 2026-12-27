@@ -1279,6 +1279,14 @@ export interface RiceTemplateInfo {
   id: string;
   name: string;
   description: string;
+  featured: boolean;
+  shell: string;
+  compositor: string;
+  barPosition: string;
+  barForm: string;
+  paletteId: string;
+  seedColors: string[];
+  highlights: string[];
 }
 
 /** Rice export targets + dotfiles import (Milestone R). */
@@ -1507,6 +1515,12 @@ export interface BuiltinPreset {
   templateId: string;
   paletteId: string;
   seedColors: string[];
+  featured: boolean;
+  shell: string;
+  compositor: string;
+  barPosition: string;
+  barForm: string;
+  highlights: string[];
 }
 export interface BuiltinPresetReport {
   presetId: string;

@@ -128,12 +128,13 @@ pub use widget_layer::{
 };
 
 pub use rice::{
-    canonical_rice_json, default_keybinds, default_window_rules, diff_rice, keybind_conflicts,
-    merge_rice_keybinds, normalize_chord, plan_rice_export, replace_shell_and_theme,
-    rice_from_template, rice_templates, universal_action, ActionArgument, AppsLayer, BarForm,
-    BarItem, BarLayout, BarPosition, CenterFocusedColumn, CompositorLayer, KeybindConflict,
-    RiceKeybind, RiceProject, RiceWidget, RiceWindowRule, ShellLayer, ThemeLayer, UniversalAction,
-    WidgetAnchor, RICE_PATH, RICE_SCHEMA_VERSION, UNIVERSAL_ACTIONS, UNIVERSAL_ARGUMENT_ACTIONS,
+    canonical_rice_json, default_keybinds, default_window_rules, diff_rice, is_featured_template,
+    keybind_conflicts, merge_rice_keybinds, normalize_chord, plan_rice_export,
+    replace_shell_and_theme, rice_from_template, rice_templates, universal_action, ActionArgument,
+    AppsLayer, BarForm, BarItem, BarLayout, BarPosition, CenterFocusedColumn, CompositorLayer,
+    KeybindConflict, RiceKeybind, RiceProject, RiceWidget, RiceWindowRule, ShellLayer, ThemeLayer,
+    UniversalAction, WidgetAnchor, FEATURED_TEMPLATE_IDS, RICE_PATH, RICE_SCHEMA_VERSION,
+    UNIVERSAL_ACTIONS, UNIVERSAL_ARGUMENT_ACTIONS,
 };
 
 pub use rice_import::{import_rice_from_dotfiles, RiceImportFinding, RiceImportReport};

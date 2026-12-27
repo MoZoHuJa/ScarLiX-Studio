@@ -16,7 +16,10 @@ use serde::Serialize;
 
 use crate::palette::{generate_from_offline, offline_palettes, PaletteMode};
 use crate::project::{Author, Content, ProjectManifest, ProjectMeta, ProjectType, TargetRef};
-use crate::rice::{canonical_rice_json, rice_from_template, rice_templates};
+use crate::rice::{
+    canonical_rice_json, is_featured_template, rice_from_template, rice_templates, BarForm,
+    BarPosition,
+};
 use crate::storage::{atomic_write_bytes, resolve_inside, ProjectError, MANIFEST_FILE};
 use crate::theme::ThemeTokens;
 use crate::transaction::{sha256_hex, Transaction, TransactionEntry};
@@ -30,6 +33,12 @@ pub struct BuiltinPreset {
     pub template_id: String,
     pub palette_id: String,
     pub seed_colors: Vec<String>,
+    pub featured: bool,
+    pub shell: String,
+    pub compositor: String,
+    pub bar_position: String,
+    pub bar_form: String,
+    pub highlights: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -60,6 +69,40 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
     let mut presets = Vec::new();
     if let Some(palette) = default_palette {
         for (template_id, name, description) in rice_templates() {
+            let palette = match template_id {
+                "scarlix-gaming" => palettes
+                    .iter()
+                    .find(|p| p.id == "ember-dusk")
+                    .unwrap_or(palette),
+                "scarlix-family-focus" => palettes
+                    .iter()
+                    .find(|p| p.id == "forest-mist")
+                    .unwrap_or(palette),
+                _ => palette,
+            };
+            let rice = rice_from_template(template_id, name, base_tokens())
+                .expect("built-in rice templates are valid");
+            let highlights = match template_id {
+                "scarlix-dev" => vec![
+                    "niri + Noctalia".into(),
+                    "CPU/RAM live chips".into(),
+                    "Mod+E editor · Mod+B browser".into(),
+                ],
+                "scarlix-gaming" => vec![
+                    "Hyprland + Noctalia".into(),
+                    "No blur, no animations".into(),
+                    "Mod+G Steam · gaming intent".into(),
+                ],
+                "scarlix-family-focus" => vec![
+                    "niri + Noctalia".into(),
+                    "Large readable bar".into(),
+                    "Calendar + welcome card".into(),
+                ],
+                _ => vec![format!(
+                    "{} + {}",
+                    rice.compositor.target, rice.shell.target
+                )],
+            };
             presets.push(BuiltinPreset {
                 id: template_id.to_string(),
                 name: name.to_string(),
@@ -67,6 +110,24 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
                 template_id: template_id.to_string(),
                 palette_id: palette.id.clone(),
                 seed_colors: palette.seed_colors.clone(),
+                featured: is_featured_template(template_id),
+                shell: rice.shell.target.clone(),
+                compositor: rice.compositor.target.clone(),
+                bar_position: match rice.shell.bar.position {
+                    BarPosition::Top => "top",
+                    BarPosition::Bottom => "bottom",
+                    BarPosition::Left => "left",
+                    BarPosition::Right => "right",
+                }
+                .into(),
+                bar_form: match rice.shell.bar.form {
+                    BarForm::Strip => "strip",
+                    BarForm::Floating => "floating",
+                    BarForm::Pills => "pills",
+                    BarForm::Framed => "framed",
+                }
+                .into(),
+                highlights,
             });
         }
     }
@@ -81,6 +142,12 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
             template_id: "cozy-top".into(),
             palette_id: palette.id.clone(),
             seed_colors: palette.seed_colors.clone(),
+            featured: false,
+            shell: "noctalia".into(),
+            compositor: "niri".into(),
+            bar_position: "top".into(),
+            bar_form: "floating".into(),
+            highlights: vec!["niri + Noctalia".into()],
         });
     }
     presets
@@ -142,12 +209,12 @@ pub fn apply_builtin_preset(
         },
         targets: vec![
             TargetRef {
-                adapter_id: "scarlix.noctalia".into(),
+                adapter_id: format!("scarlix.{}", rice.shell.target),
                 version_constraint: None,
                 required: false,
             },
             TargetRef {
-                adapter_id: "scarlix.niri".into(),
+                adapter_id: format!("scarlix.{}", rice.compositor.target),
                 version_constraint: None,
                 required: false,
             },
@@ -280,7 +347,28 @@ mod tests {
     #[test]
     fn presets_cover_templates_and_palettes() {
         let presets = builtin_presets();
-        assert!(presets.len() >= 8, "{presets:?}");
+        assert!(presets.len() >= 11, "{presets:?}");
+        assert_eq!(
+            presets
+                .iter()
+                .take(3)
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["scarlix-dev", "scarlix-gaming", "scarlix-family-focus"]
+        );
+        assert!(presets.iter().take(3).all(|p| p.featured));
+        assert_eq!(
+            builtin_preset("scarlix-dev").unwrap().palette_id,
+            "violet-night"
+        );
+        assert_eq!(
+            builtin_preset("scarlix-gaming").unwrap().compositor,
+            "hyprland"
+        );
+        assert_eq!(
+            builtin_preset("scarlix-family-focus").unwrap().palette_id,
+            "forest-mist"
+        );
         assert!(builtin_preset("cozy-top").is_some());
         assert!(builtin_preset("forest-mist").is_some());
         assert!(builtin_preset("nope").is_none());
