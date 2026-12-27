@@ -212,6 +212,18 @@ rustup default stable
 
 The first block of packages is Tauri's Arch list verbatim [1].
 
+#### AUR (Arch User Repository)
+
+`packaging/aur/` contains a prepared AUR package,
+**`scarlix-studio-bin`** — the prebuilt release tarball
+repackaged for pacman (the `-bin` suffix leaves the plain
+`scarlix-studio` name free for a future source build). It is
+**not published to the AUR yet**, and its source URL only
+resolves once the v0.2.0 GitHub release is published with the
+tarball attached; until then it can be built locally with
+`makepkg` next to a copy of the tarball. Publishing steps and
+details: `docs/packaging/README.md`.
+
 ### CachyOS
 
 CachyOS is Arch-based and uses `pacman` with the Arch repositories
@@ -300,55 +312,34 @@ otherwise use the LTS from nodejs.org. Rust via rustup (above) or
 
 ### NixOS / Nix
 
-Tauri points Nix users to the NixOS Wiki [1][2]. The repository does
-not ship a flake yet, so use a dev shell like this one (adapted from
-the NixOS Wiki Tauri page [2], with Node.js kept because ScarLiX
-Studio has a JavaScript frontend):
-
-```nix
-# flake.nix — proposed, not yet in the repository
-{
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-
-  outputs = { nixpkgs, ... }:
-    let
-      system = "x86_64-linux";
-      pkgs = nixpkgs.legacyPackages.${system};
-    in {
-      devShells.${system}.default = pkgs.mkShell {
-        nativeBuildInputs = with pkgs; [
-          pkg-config
-          wrapGAppsHook4
-          cargo
-          rustc
-          nodejs # >= 22 for the Svelte/Vite frontend
-          git
-        ];
-        buildInputs = with pkgs; [
-          librsvg
-          webkitgtk_4_1
-          gtk3
-        ];
-        shellHook = ''
-          export XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH"
-        '';
-      };
-    };
-}
-```
+The repository ships a `flake.nix` pinned to the stable
+`nixos-26.11` nixpkgs channel (Node.js 24 by default, Rust well
+past 1.92):
 
 ```sh
-nix develop
+git clone https://github.com/MoZoHuJa/ScarLiX-Studio.git
+cd ScarLiX-Studio
+nix flake lock   # first run only: create flake.lock, then commit it
+nix develop      # dev shell: cargo/rustc, cargo-tauri, Node.js,
+                 # GTK 3 + WebKitGTK 4.1 system libraries
+nix build        # packages.default -> ./result/bin/scarlix-studio
+nix run          # build and run (needs a Wayland session)
 ```
 
-The `shellHook` export is needed on Wayland to report the correct
-display scale [2]. The same `mkShell` works as a classic `shell.nix`
-run with `nix-shell`. A plain `nix shell nixpkgs#webkitgtk_4_1 …`
-one-liner is **not** a substitute: it does not set up `pkg-config`
-paths and GApps wrapping the way `mkShell` does, so the Rust build
-typically fails to find WebKitGTK — *expected, unverified*. For
-packaging, nixpkgs provides `cargo-tauri.hook` [2]. *The whole NixOS
-path is unverified for ScarLiX Studio.*
+The package uses the nixpkgs-documented Tauri route
+(`rustPlatform.buildRustPackage` + `cargo-tauri.hook` [2][6]);
+crates come from the committed `Cargo.lock` and npm packages from
+`package-lock.json` (`importNpmLock`), so there are no
+hand-maintained dependency hashes. The dev shell exports
+`XDG_DATA_DIRS="$GSETTINGS_SCHEMAS_PATH"`, needed on Wayland for
+the correct display scale [2]. Details: `docs/packaging/README.md`.
+
+*Verification status: Nix is not installed on the development
+machine, so the flake is statically checked against the nixpkgs
+documentation only — `nix flake check` / `nix develop` /
+`nix build` have not been run yet. Treat the NixOS path as
+unverified until the first real run (and commit the generated
+`flake.lock` then).*
 
 ### Build from source
 
@@ -400,7 +391,7 @@ editor. Only niri + Noctalia is verified for both.
 | Debian 12+ / Ubuntu 22.04+ | Expected (`libwebkit2gtk-4.1-dev` available [3]) | Depends on compositor/shell | Unverified |
 | Fedora (current) | Expected (`webkit2gtk4.1-devel` [1]) | Depends on compositor/shell | Unverified |
 | openSUSE Tumbleweed/Leap | Expected (`webkit2gtk3-devel` = 4.1 API [1]) | Depends on compositor/shell | Unverified |
-| NixOS | Expected via dev shell [2] | Depends on compositor/shell | Unverified, no flake in repo yet |
+| NixOS | Expected via `flake.nix` dev shell / package [2][6] | Depends on compositor/shell | Unverified — flake in repo, not yet run with Nix |
 | WebKitGTK 4.0 (libsoup2) | **No** — Tauri 2 requires the 4.1 API [1][3] | — | By design |
 | GTK 4 / webkitgtk-6.0 | No — Tauri 2 on Linux is GTK 3 + WebKitGTK 4.1 [1] | — | By design |
 | aarch64 (ARM64) | Expected: Tauri supports ARM Linux builds, but AppImage tooling (linuxdeploy) cannot cross-compile ARM AppImages — build natively or via QEMU [4] | Depends on compositor/shell | Unverified |
@@ -429,6 +420,8 @@ unverified for ScarLiX Studio.*
    `libwebkit2gtk-4.1-0` + `libgtk-3-0` runtime deps): https://v2.tauri.app/distribute/debian/
 4. Tauri — AppImage (bundling, glibc, ARM cross-compile limit): https://tauri.app/distribute/appimage/
 5. CachyOS is Arch-based, uses pacman: https://en.wikipedia.org/wiki/CachyOS
+6. Nixpkgs `cargo-tauri.hook` (Tauri packaging in nixpkgs): https://nixos.org/manual/nixpkgs/stable/#tauri-hook
+7. AUR submission guidelines (`-bin` naming, `.SRCINFO`): https://wiki.archlinux.org/title/AUR_submission_guidelines
 
 ---
 

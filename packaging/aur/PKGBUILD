@@ -1,0 +1,70 @@
+# Maintainer: Morena (MoZoHuJa on GitHub) — add a contact e-mail
+# here before publishing to the AUR.
+#
+# scarlix-studio-bin: prebuilt upstream release tarball.
+# The plain name `scarlix-studio` is deliberately left free for a
+# future source build (AUR convention: -bin = binary repackaging);
+# this package provides/conflicts with it so the two can never be
+# installed side by side.
+#
+# NOTE: the source URL only resolves once the v0.2.0 GitHub release
+# is published with scarlix-studio-0.2.0-linux-x86_64.tar.gz
+# attached. Until then, test locally by placing that tarball next to
+# this PKGBUILD under the name in source=() below and running
+# `makepkg` (see docs/packaging/README.md in the upstream repo).
+
+pkgname=scarlix-studio-bin
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Desktop customization and development platform for Linux/Wayland (prebuilt binary)"
+arch=('x86_64')
+url="https://github.com/MoZoHuJa/ScarLiX-Studio"
+license=('MIT')
+# Direct DT_NEEDED libraries of the release binary (ldd, 0.2.0):
+# libwebkit2gtk-4.1, libgtk-3/libgdk-3, libsoup-3, glib/gobject/gio,
+# cairo, gdk-pixbuf, dbus, libgcc_s, libc. libayatana-appindicator
+# and openssl are NOT linked (no tray feature, rustls) and are
+# therefore not dependencies.
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'libsoup3'
+  'glib2'
+  'cairo'
+  'gdk-pixbuf2'
+  'dbus'
+  'gcc-libs'
+  'glibc'
+)
+optdepends=('librsvg: SVG icon rendering via gdk-pixbuf loaders')
+provides=('scarlix-studio')
+conflicts=('scarlix-studio')
+# Keep the upstream binary byte-identical to the checksummed
+# release artifact.
+options=('!strip' '!debug')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/MoZoHuJa/ScarLiX-Studio/releases/download/v$pkgver/scarlix-studio-$pkgver-linux-x86_64.tar.gz")
+sha256sums=('6228ec8acab6621a93023dc203e99dad21d9b46f77ec40804810555826e1fd71')
+
+package() {
+  cd "$srcdir/scarlix-studio-$pkgver-linux-x86_64"
+
+  install -Dm755 scarlix-studio "$pkgdir/usr/bin/scarlix-studio"
+  install -Dm644 org.scarlix.studio.desktop \
+    "$pkgdir/usr/share/applications/org.scarlix.studio.desktop"
+
+  install -Dm644 icons/32x32.png \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/org.scarlix.studio.png"
+  install -Dm644 icons/128x128.png \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/org.scarlix.studio.png"
+  install -Dm644 icons/128x128@2x.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/org.scarlix.studio.png"
+  install -Dm644 icons/icon.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/org.scarlix.studio.png"
+
+  install -Dm644 LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 CHANGELOG.md \
+    "$pkgdir/usr/share/doc/$pkgname/CHANGELOG.md"
+}

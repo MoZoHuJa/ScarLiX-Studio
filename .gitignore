@@ -8,3 +8,6 @@ src-tauri/gen/
 prototypes/gpui-shell/target/
 
 dist-release/
+result
+result-*
+.direnv/

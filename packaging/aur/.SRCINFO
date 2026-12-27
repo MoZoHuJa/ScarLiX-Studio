@@ -1,0 +1,25 @@
+pkgbase = scarlix-studio-bin
+	pkgdesc = Desktop customization and development platform for Linux/Wayland (prebuilt binary)
+	pkgver = 0.2.0
+	pkgrel = 1
+	url = https://github.com/MoZoHuJa/ScarLiX-Studio
+	arch = x86_64
+	license = MIT
+	depends = webkit2gtk-4.1
+	depends = gtk3
+	depends = libsoup3
+	depends = glib2
+	depends = cairo
+	depends = gdk-pixbuf2
+	depends = dbus
+	depends = gcc-libs
+	depends = glibc
+	optdepends = librsvg: SVG icon rendering via gdk-pixbuf loaders
+	provides = scarlix-studio
+	conflicts = scarlix-studio
+	options = !strip
+	options = !debug
+	source = scarlix-studio-bin-0.2.0.tar.gz::https://github.com/MoZoHuJa/ScarLiX-Studio/releases/download/v0.2.0/scarlix-studio-0.2.0-linux-x86_64.tar.gz
+	sha256sums = 6228ec8acab6621a93023dc203e99dad21d9b46f77ec40804810555826e1fd71
+
+pkgname = scarlix-studio-bin

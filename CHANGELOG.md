@@ -6,6 +6,24 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Nix flake and AUR package (point 2, 2026-12-27)
+
+- `flake.nix` pinned to nixpkgs `nixos-26.11`: dev shell
+  (`nix develop`, GTK 3 + WebKitGTK 4.1 stack, cargo/rustc,
+  cargo-tauri, Node.js) and `packages.default` built with
+  `rustPlatform.buildRustPackage` + `cargo-tauri.hook`, crates
+  from `Cargo.lock`, npm deps via `importNpmLock`. Nix is not
+  installed on the development machine, so the flake is
+  statically checked only — `nix flake check`/`nix build` not yet
+  run, no `flake.lock` yet (first run: `nix flake lock`).
+- AUR package prepared in `packaging/aur/` as
+  `scarlix-studio-bin` (prebuilt release tarball; plain name left
+  for a future source build) with `PKGBUILD` + `.SRCINFO`,
+  verified locally with `makepkg`. Not published: the source URL
+  resolves only after the v0.2.0 GitHub release is published, and
+  AUR publishing (account, SSH key, push) is an owner step.
+  Details EN/SK in `docs/packaging/README.md`.
+
 ## [0.2.0] - 2026-12-27
 
 First packaged release (point 1): version 0.2.0 across the
