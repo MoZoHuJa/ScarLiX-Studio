@@ -109,11 +109,26 @@ fn default_max_response() -> usize {
 }
 
 impl AiProviderConfig {
+    /// Full validation for generation: a model must be selected.
     pub fn validate(&self) -> Result<(), AiError> {
+        self.validate_inner(true)
+    }
+
+    /// Validation for a health check (`GET /models`) only. The model
+    /// may be empty here: discovering which models an endpoint
+    /// offers is the point of the check, and the built-in endpoint
+    /// profiles ship with no model selected. Every other rule
+    /// (endpoint shape, key-over-http refusal, timeouts) still
+    /// applies.
+    pub fn validate_for_health_check(&self) -> Result<(), AiError> {
+        self.validate_inner(false)
+    }
+
+    fn validate_inner(&self, require_model: bool) -> Result<(), AiError> {
         if self.id.trim().is_empty() {
             return Err(AiError::config("provider id must not be empty"));
         }
-        if self.model.trim().is_empty() {
+        if require_model && self.model.trim().is_empty() {
             return Err(AiError::config("model must not be empty"));
         }
         let (scheme, host) = parse_endpoint(&self.endpoint)?;
@@ -362,6 +377,19 @@ impl OpenAiCompatibleProvider {
         Ok(Self { config, store })
     }
 
+    /// Provider for a health check only: the model may be empty
+    /// (see [`AiProviderConfig::validate_for_health_check`]).
+    /// `generate` on such a provider still refuses with a
+    /// structured `AI_CONFIG_INVALID` error instead of sending a
+    /// request with no model.
+    pub fn for_health_check(config: AiProviderConfig) -> Result<Self, AiError> {
+        config.validate_for_health_check()?;
+        Ok(Self {
+            config,
+            store: Box::new(crate::ai_credentials::SecretServiceStore),
+        })
+    }
+
     fn api_key(&self) -> Result<Option<String>, AiError> {
         self.config.api_key_with(self.store.as_ref())
     }
@@ -505,6 +533,9 @@ impl AiProvider for OpenAiCompatibleProvider {
     }
 
     fn generate(&self, request: &AiRequest) -> Result<AiResponse, AiError> {
+        // A health-check provider may carry no model; generation
+        // must refuse before any network call.
+        self.config.validate()?;
         request.validate()?;
         let mut body = serde_json::json!({
             "model": self.config.model,
@@ -1297,6 +1328,42 @@ mod tests {
         assert!(health.warnings.is_empty());
         let raw = rx.recv().unwrap();
         assert!(raw.contains("GET /v1/models"), "{raw}");
+    }
+
+    #[test]
+    fn health_check_works_without_a_model() {
+        // Regression: the ai_health example (and the built-in
+        // endpoint profiles) pass an empty model to discover what
+        // the endpoint offers; that used to panic on
+        // "model must not be empty" instead of listing models.
+        let body = serde_json::json!({
+            "data": [{"id": "only-model"}]
+        })
+        .to_string();
+        let (endpoint, _rx) = mock_server(200, body);
+        let mut cfg = config(&endpoint);
+        cfg.model = String::new();
+        // Full validation still requires a model for generation…
+        assert_eq!(cfg.validate().unwrap_err().code, "AI_CONFIG_INVALID");
+        // …but the health-check path accepts the empty model.
+        let provider = OpenAiCompatibleProvider::for_health_check(cfg).unwrap();
+        let health = provider.health().unwrap();
+        assert!(health.reachable);
+        assert_eq!(health.models, vec!["only-model"]);
+        assert!(!health.configured_model_listed);
+        assert!(health.warnings.is_empty());
+        // Generation on a model-less provider is a structured
+        // refusal, never a request with an empty model.
+        let err = provider
+            .generate(&AiRequest {
+                system: "s".into(),
+                prompt: "p".into(),
+                max_tokens: None,
+                temperature: None,
+            })
+            .unwrap_err();
+        assert_eq!(err.code, "AI_CONFIG_INVALID");
+        assert!(err.message.contains("model must not be empty"));
     }
 
     #[test]

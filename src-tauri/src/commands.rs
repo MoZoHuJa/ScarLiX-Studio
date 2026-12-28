@@ -924,11 +924,12 @@ pub fn ai_endpoint_profiles_blocking() -> Vec<scarlix_core::AiEndpointProfile> {
 }
 
 /// Health check: `GET /models`, model list and latency. No project
-/// data is sent.
+/// data is sent. The model may be empty (the built-in profiles
+/// ship without one); discovering the offered models is the point.
 pub fn ai_health_check_blocking(
     config: AiProviderConfig,
 ) -> Result<scarlix_core::AiHealth, CommandError> {
-    let provider = scarlix_core::OpenAiCompatibleProvider::new(config)?;
+    let provider = scarlix_core::OpenAiCompatibleProvider::for_health_check(config)?;
     Ok(provider.health()?)
 }
 

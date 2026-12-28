@@ -6,6 +6,17 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- AI health check without a selected model no longer fails with
+  "model must not be empty" (the `ai_health` example panicked on
+  it). Health checks validate via
+  `AiProviderConfig::validate_for_health_check` /
+  `OpenAiCompatibleProvider::for_health_check`, so the built-in
+  endpoint profiles (which ship with no model) can list what an
+  endpoint offers; generation still requires a model and refuses
+  with a structured `AI_CONFIG_INVALID` error.
+
 ### Nix flake and AUR package (point 2, 2026-12-27)
 
 - `flake.nix` pinned to nixpkgs `nixos-26.11`: dev shell
