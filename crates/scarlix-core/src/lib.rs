@@ -231,6 +231,6 @@ pub use spatial::{
 pub use companion::{
     audio_bars, default_companion_layer, plan_companion_export, AudioReactive, AudioSource,
     AudioVisual, CompanionDeck, CompanionExport, CompanionExportFile, CompanionLayer,
-    DeckContext, DeckDevice, CompanionPage, DeckTile, EffectState, ElasticDrag, LottieTrigger,
+    CompanionPage, DeckContext, DeckDevice, DeckTile, EffectState, ElasticDrag, LottieTrigger,
     LottieWidget, TileStateKind, LOTTIE_MAX_BYTES,
 };
