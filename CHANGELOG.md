@@ -6,6 +6,26 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Canvas editor and glass material (Milestones S+T, 2026-12-28)
+
+- New **Canvas & Glass** section: zoomable simulated desktop
+  (zoom to cursor, pan, fit/100 %/zoom-to-selection), drag and
+  resize of bars/windows/widgets/islands/docks with snap guides,
+  lock/duplicate/remove, undo/redo, semantic zoom, minimap,
+  free and bento layout. Draft stays in the browser profile;
+  the live desktop is never touched from the editor.
+- Glass material tokens (opacity, blur, tint, rim, noise, glow,
+  radius) with milky/dark/Light Table presets, WCAG readability
+  check over light and dark wallpapers, honest blur degradation
+  for targets without compositor blur.
+- Motion tokens with spring presets, reduced-motion support and
+  a gaming fallback that disables blur and animation together.
+- Rice model gained optional `canvas` and `material` layers
+  (core `canvas.rs`/`material.rs`, schema updated); older rices
+  round-trip unchanged. Editor zoom is not desktop zoom — live
+  window zoom needs a canvas compositor (Milestone X).
+  Details in `docs/rice/canvas-glass.md`.
+
 ### Fixed
 
 - AI health check without a selected model no longer fails with

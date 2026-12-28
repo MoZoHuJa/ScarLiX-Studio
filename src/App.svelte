@@ -27,6 +27,7 @@
   import AdapterManager from "./lib/AdapterManager.svelte";
   import ShellStudio from "./lib/ShellStudio.svelte";
   import RiceStudio from "./lib/RiceStudio.svelte";
+  import CanvasStudio from "./lib/CanvasStudio.svelte";
   import ModeStudio from "./lib/ModeStudio.svelte";
   import DisplayDeck from "./lib/DisplayDeck.svelte";
   import ImportStudio from "./lib/ImportStudio.svelte";
@@ -431,6 +432,7 @@
       <a href="#registry-heading">{$t("nav.registry")}</a>
       <a href="#tools-heading">{$t("nav.tools")}</a>
       <a href="#rice-heading">{$t("nav.shellRice")}</a>
+      <a href="#canvas-heading">{$t("nav.canvas")}</a>
       <a href="#studios-heading">{$t("nav.widgetPlugin")}</a>
       <a href="#palette-heading">{$t("nav.midnight")}</a>
     </nav>
@@ -625,6 +627,8 @@
   <ShellStudio tokens={tokenDraft} {inDesktopShell} />
 
   <RiceStudio tokens={tokenDraft} manifest={draftManifest} {inDesktopShell} />
+
+  <CanvasStudio />
 
   <ModeStudio {inDesktopShell} />
 

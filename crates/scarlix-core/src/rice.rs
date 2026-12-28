@@ -20,6 +20,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::canvas::CanvasLayer;
+use crate::material::MaterialLayer;
 use crate::profile::KeybindOrigin;
 use crate::project::ProjectManifest;
 use crate::storage::ProjectError;
@@ -872,6 +874,15 @@ pub struct RiceProject {
     pub theme: ThemeLayer,
     #[serde(default)]
     pub apps: AppsLayer,
+    /// Free-canvas layout (Milestone S). Absent in rices written
+    /// before the canvas existed; omitted from JSON then, so older
+    /// rices round-trip byte-identically.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<CanvasLayer>,
+    /// Glass material and motion tokens (Milestone T). Absent in
+    /// older rices, like `canvas`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<MaterialLayer>,
 }
 
 impl RiceProject {
@@ -1210,6 +1221,13 @@ impl RiceProject {
                     "must be a bounded font family name without control or CSS metacharacters",
                 ));
             }
+        }
+
+        if let Some(canvas) = &self.canvas {
+            errors.extend(canvas.validate_at("canvas"));
+        }
+        if let Some(material) = &self.material {
+            errors.extend(material.validate_at("material"));
         }
 
         if let Ok(raw) = serde_json::to_value(self) {
@@ -1796,6 +1814,8 @@ pub fn rice_from_template(
             launcher: None,
             font_family: None,
         },
+        canvas: None,
+        material: None,
     };
 
     // Featured environments carry their complete compositor, app,

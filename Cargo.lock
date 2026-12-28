@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "example-adapter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2510,7 +2510,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-caelestia"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2520,7 +2520,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-cosmic"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2529,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-dms"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-hyprland"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-niri"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2558,7 +2558,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-noctalia"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2568,7 +2568,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-quickshell"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2586,7 +2586,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-adapter-waybar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scarlix-adapter-sdk",
  "scarlix-core",
@@ -2595,7 +2595,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "image-webp",
@@ -2610,7 +2610,7 @@ dependencies = [
 
 [[package]]
 name = "scarlix-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "example-adapter",
  "scarlix-adapter-caelestia",

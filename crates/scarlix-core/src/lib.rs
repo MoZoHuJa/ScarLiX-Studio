@@ -7,6 +7,7 @@ pub mod ai;
 pub mod ai_agent;
 pub mod ai_credentials;
 pub mod builtin_preset;
+pub mod canvas;
 pub mod capture;
 pub mod catalog;
 pub mod diagnostics;
@@ -15,6 +16,7 @@ pub mod export_formats;
 pub mod import_dotfiles;
 pub mod live_data;
 pub mod live_preview;
+pub mod material;
 pub mod migration;
 pub mod modes;
 pub mod package;
@@ -135,6 +137,18 @@ pub use rice::{
     KeybindConflict, RiceKeybind, RiceProject, RiceWidget, RiceWindowRule, ShellLayer, ThemeLayer,
     UniversalAction, WidgetAnchor, FEATURED_TEMPLATE_IDS, RICE_PATH, RICE_SCHEMA_VERSION,
     UNIVERSAL_ACTIONS, UNIVERSAL_ARGUMENT_ACTIONS,
+};
+
+pub use canvas::{
+    bento_pack, clamp_to_plate, semantic_zoom, snap_rect, snap_value, CanvasElement,
+    CanvasElementKind, CanvasLayer, CanvasMode, Guide, GuideOrientation, Rect, SemanticZoom,
+    MAX_CANVAS_ELEMENTS,
+};
+
+pub use material::{
+    composite_over, contrast_ratio as material_contrast_ratio, glass_presets, motion_presets,
+    readability, resolve_material, GlassMaterial, GlassPreset, MaterialLayer, MotionPreset,
+    MotionTokens, ReadabilityReport, ResolvedMaterial, AA_CONTRAST,
 };
 
 pub use rice_import::{import_rice_from_dotfiles, RiceImportFinding, RiceImportReport};
