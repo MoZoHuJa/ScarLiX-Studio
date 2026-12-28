@@ -28,6 +28,7 @@
   import ShellStudio from "./lib/ShellStudio.svelte";
   import RiceStudio from "./lib/RiceStudio.svelte";
   import CanvasStudio from "./lib/CanvasStudio.svelte";
+  import MorphBlueprintStudio from "./lib/MorphBlueprintStudio.svelte";
   import ModeStudio from "./lib/ModeStudio.svelte";
   import DisplayDeck from "./lib/DisplayDeck.svelte";
   import ImportStudio from "./lib/ImportStudio.svelte";
@@ -433,6 +434,7 @@
       <a href="#tools-heading">{$t("nav.tools")}</a>
       <a href="#rice-heading">{$t("nav.shellRice")}</a>
       <a href="#canvas-heading">{$t("nav.canvas")}</a>
+      <a href="#morph-heading">{$t("nav.morph")}</a>
       <a href="#studios-heading">{$t("nav.widgetPlugin")}</a>
       <a href="#palette-heading">{$t("nav.midnight")}</a>
     </nav>
@@ -629,6 +631,8 @@
   <RiceStudio tokens={tokenDraft} manifest={draftManifest} {inDesktopShell} />
 
   <CanvasStudio />
+
+  <MorphBlueprintStudio />
 
   <ModeStudio {inDesktopShell} />
 

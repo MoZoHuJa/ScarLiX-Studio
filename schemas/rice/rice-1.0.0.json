@@ -1,1 +1,966 @@
-{"$defs":{"bar":{"additionalProperties":false,"properties":{"backgroundOpacity":{"maximum":1,"minimum":0,"type":"number"},"capsule":{"type":"boolean"},"center":{"items":{"$ref":"#/$defs/barItem"},"type":"array"},"enabled":{"type":"boolean"},"end":{"items":{"$ref":"#/$defs/barItem"},"type":"array"},"form":{"enum":["strip","floating","pills","framed"]},"marginEdge":{"maximum":500,"minimum":0,"type":"number"},"marginEnds":{"maximum":2000,"minimum":0,"type":"number"},"padding":{"maximum":200,"minimum":0,"type":"number"},"position":{"enum":["top","bottom","left","right"]},"radius":{"maximum":100,"minimum":0,"type":"number"},"start":{"items":{"$ref":"#/$defs/barItem"},"type":"array"},"thickness":{"maximum":160,"minimum":16,"type":"number"},"widgetSpacing":{"maximum":100,"minimum":0,"type":"number"}},"required":["position","form","thickness","marginEnds","marginEdge","padding","widgetSpacing","radius","backgroundOpacity"],"type":"object"},"barItem":{"additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"id":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"kind":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"label":{"minLength":1,"type":"string"}},"required":["id","kind","label"],"type":"object"},"canvas":{"additionalProperties":false,"properties":{"elements":{"items":{"$ref":"#/$defs/canvasElement"},"maxItems":256,"type":"array"},"mode":{"enum":["free","bento"]},"snapGrid":{"anyOf":[{"const":0},{"maximum":128,"minimum":1}],"type":"number"}},"required":["mode","snapGrid"],"type":"object"},"canvasElement":{"additionalProperties":false,"properties":{"height":{"maximum":16384,"minimum":24,"type":"number"},"id":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"kind":{"enum":["bar","window","widget","island","dock"]},"label":{"minLength":1,"type":"string"},"locked":{"type":"boolean"},"width":{"maximum":16384,"minimum":24,"type":"number"},"x":{"maximum":16384,"minimum":-16384,"type":"number"},"y":{"maximum":16384,"minimum":-16384,"type":"number"},"z":{"type":"integer"}},"required":["id","kind","label","x","y","width","height"],"type":"object"},"glassMaterial":{"additionalProperties":false,"properties":{"blur":{"maximum":64,"minimum":0,"type":"number"},"glow":{"maximum":1,"minimum":0,"type":"number"},"noise":{"maximum":1,"minimum":0,"type":"number"},"opacity":{"maximum":1,"minimum":0,"type":"number"},"preset":{"enum":["milky","dark","light-table","custom"]},"radius":{"maximum":64,"minimum":0,"type":"number"},"rim":{"maximum":1,"minimum":0,"type":"number"},"tint":{"pattern":"^#[0-9a-fA-F]{6}$","type":"string"},"tintStrength":{"maximum":1,"minimum":0,"type":"number"}},"required":["preset","opacity","blur","tint","tintStrength","rim","noise","glow","radius"],"type":"object"},"keybind":{"additionalProperties":false,"properties":{"action":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"app":{"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$","type":"string"},"argument":{"type":"string"},"chord":{"pattern":"^([A-Za-z]+\\+)*[A-Za-z0-9_]+$","type":"string"},"enabled":{"type":"boolean"},"id":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"origin":{"enum":["user","theme","shell-default"]}},"required":["id","chord","action"],"type":"object"},"material":{"additionalProperties":false,"properties":{"glass":{"$ref":"#/$defs/glassMaterial"},"motion":{"$ref":"#/$defs/motionTokens"}},"required":["glass","motion"],"type":"object"},"motionTokens":{"additionalProperties":false,"properties":{"damping":{"maximum":100,"minimum":1,"type":"number"},"durationMs":{"maximum":2000,"minimum":0,"type":"number"},"gamingFallback":{"type":"boolean"},"mass":{"maximum":10,"minimum":0.1,"type":"number"},"preset":{"enum":["calm","spring","snappy","none"]},"reducedMotion":{"type":"boolean"},"stiffness":{"maximum":1000,"minimum":1,"type":"number"}},"required":["preset","stiffness","damping","mass","durationMs"],"type":"object"},"widget":{"additionalProperties":false,"properties":{"anchor":{"enum":["top-left","top-center","top-right","center-left","center","center-right","bottom-left","bottom-center","bottom-right"]},"boxHeight":{"maximum":4096,"minimum":0,"type":"number"},"boxWidth":{"maximum":4096,"minimum":0,"type":"number"},"cx":{"minimum":0,"type":"number"},"cy":{"minimum":0,"type":"number"},"enabled":{"type":"boolean"},"id":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"kind":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"label":{"minLength":1,"type":"string"},"rotationDegrees":{"maximum":360,"minimum":-360,"type":"number"},"settings":{"type":"object"}},"required":["id","kind","label","anchor","cx","cy"],"type":"object"},"windowRule":{"additionalProperties":false,"properties":{"clipToGeometry":{"type":"boolean"},"cornerRadius":{"maximum":100,"minimum":0,"type":"number"},"enabled":{"type":"boolean"},"id":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"label":{"minLength":1,"type":"string"},"matchAppId":{"maxLength":200,"type":"string"},"matchTitle":{"maxLength":200,"type":"string"},"opacity":{"maximum":1,"minimum":0,"type":"number"},"openFloating":{"type":"boolean"},"openFullscreen":{"type":"boolean"},"openMaximized":{"type":"boolean"},"openOnWorkspace":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"}},"required":["id","label"],"type":"object"}},"$id":"https://scarlix.example/schemas/rice/rice-1.0.0.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Universal desktop composition (shell/compositor/theme/apps layers, optional canvas and material layers). Settings only: command/script keys, absolute paths, URLs and secrets are rejected by the core validator. Keybinds bind chords to universal actions; launch-app carries a declared application name only. The $id host is illustrative until schema hosting exists.","properties":{"apps":{"additionalProperties":false,"properties":{"fontFamily":{"type":"string"},"launcher":{"type":"string"},"terminal":{"type":"string"}},"type":"object"},"canvas":{"$ref":"#/$defs/canvas"},"compositor":{"additionalProperties":false,"properties":{"animations":{"type":"boolean"},"autostartApps":{"items":{"pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$"},"maxItems":32,"type":"array"},"blur":{"type":"boolean"},"borderWidth":{"maximum":32,"minimum":0,"type":"number"},"centerFocusedColumn":{"enum":["never","always","on-overflow"]},"cornerRadius":{"maximum":100,"minimum":0,"type":"number"},"defaultColumnProportion":{"maximum":1,"minimum":0.05,"type":"number"},"focusRingWidth":{"maximum":32,"minimum":0,"type":"number"},"gaming":{"type":"boolean"},"gaps":{"maximum":200,"minimum":0,"type":"number"},"keybinds":{"items":{"$ref":"#/$defs/keybind"},"type":"array"},"layout":{"enum":["dwindle","master","scrolling","monocle"]},"target":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"},"windowRules":{"items":{"$ref":"#/$defs/windowRule"},"type":"array"}},"required":["target","gaps","borderWidth","cornerRadius"],"type":"object"},"material":{"$ref":"#/$defs/material"},"name":{"minLength":1,"type":"string"},"plateHeight":{"maximum":16384,"minimum":240,"type":"number"},"plateWidth":{"maximum":16384,"minimum":320,"type":"number"},"schemaVersion":{"pattern":"^1\\.[0-9]+\\.[0-9]+$","type":"string"},"shell":{"additionalProperties":false,"properties":{"bar":{"$ref":"#/$defs/bar"},"desktopWidgets":{"items":{"$ref":"#/$defs/widget"},"type":"array"},"lockWidgets":{"items":{"$ref":"#/$defs/widget"},"type":"array"},"target":{"pattern":"^[a-z0-9][a-z0-9_-]*$","type":"string"}},"required":["target","bar"],"type":"object"},"theme":{"additionalProperties":false,"properties":{"paletteName":{"minLength":1,"type":"string"},"tokens":{"type":"object"},"variant":{"enum":["dark","light","both"]}},"required":["tokens","variant","paletteName"],"type":"object"}},"required":["schemaVersion","name","plateWidth","plateHeight","shell","compositor","theme"],"title":"ScarLiX Rice 1.0.0","type":"object"}
+{
+  "$defs": {
+    "bar": {
+      "additionalProperties": false,
+      "properties": {
+        "backgroundOpacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "capsule": {
+          "type": "boolean"
+        },
+        "center": {
+          "items": {
+            "$ref": "#/$defs/barItem"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "end": {
+          "items": {
+            "$ref": "#/$defs/barItem"
+          },
+          "type": "array"
+        },
+        "form": {
+          "enum": [
+            "strip",
+            "floating",
+            "pills",
+            "framed"
+          ]
+        },
+        "marginEdge": {
+          "maximum": 500,
+          "minimum": 0,
+          "type": "number"
+        },
+        "marginEnds": {
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "padding": {
+          "maximum": 200,
+          "minimum": 0,
+          "type": "number"
+        },
+        "position": {
+          "enum": [
+            "top",
+            "bottom",
+            "left",
+            "right"
+          ]
+        },
+        "radius": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "start": {
+          "items": {
+            "$ref": "#/$defs/barItem"
+          },
+          "type": "array"
+        },
+        "thickness": {
+          "maximum": 160,
+          "minimum": 16,
+          "type": "number"
+        },
+        "widgetSpacing": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "position",
+        "form",
+        "thickness",
+        "marginEnds",
+        "marginEdge",
+        "padding",
+        "widgetSpacing",
+        "radius",
+        "backgroundOpacity"
+      ],
+      "type": "object"
+    },
+    "barItem": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "kind": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label"
+      ],
+      "type": "object"
+    },
+    "canvas": {
+      "additionalProperties": false,
+      "properties": {
+        "elements": {
+          "items": {
+            "$ref": "#/$defs/canvasElement"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "mode": {
+          "enum": [
+            "free",
+            "bento"
+          ]
+        },
+        "snapGrid": {
+          "anyOf": [
+            {
+              "const": 0
+            },
+            {
+              "maximum": 128,
+              "minimum": 1
+            }
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "mode",
+        "snapGrid"
+      ],
+      "type": "object"
+    },
+    "canvasElement": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "maximum": 16384,
+          "minimum": 24,
+          "type": "number"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "bar",
+            "window",
+            "widget",
+            "island",
+            "dock"
+          ]
+        },
+        "label": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "width": {
+          "maximum": 16384,
+          "minimum": 24,
+          "type": "number"
+        },
+        "x": {
+          "maximum": 16384,
+          "minimum": -16384,
+          "type": "number"
+        },
+        "y": {
+          "maximum": 16384,
+          "minimum": -16384,
+          "type": "number"
+        },
+        "z": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "glassMaterial": {
+      "additionalProperties": false,
+      "properties": {
+        "blur": {
+          "maximum": 64,
+          "minimum": 0,
+          "type": "number"
+        },
+        "glow": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "noise": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "preset": {
+          "enum": [
+            "milky",
+            "dark",
+            "light-table",
+            "custom"
+          ]
+        },
+        "radius": {
+          "maximum": 64,
+          "minimum": 0,
+          "type": "number"
+        },
+        "rim": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "tint": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "type": "string"
+        },
+        "tintStrength": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "preset",
+        "opacity",
+        "blur",
+        "tint",
+        "tintStrength",
+        "rim",
+        "noise",
+        "glow",
+        "radius"
+      ],
+      "type": "object"
+    },
+    "keybind": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "app": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "type": "string"
+        },
+        "argument": {
+          "type": "string"
+        },
+        "chord": {
+          "pattern": "^([A-Za-z]+\\+)*[A-Za-z0-9_]+$",
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "user",
+            "theme",
+            "shell-default"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "chord",
+        "action"
+      ],
+      "type": "object"
+    },
+    "material": {
+      "additionalProperties": false,
+      "properties": {
+        "glass": {
+          "$ref": "#/$defs/glassMaterial"
+        },
+        "motion": {
+          "$ref": "#/$defs/motionTokens"
+        }
+      },
+      "required": [
+        "glass",
+        "motion"
+      ],
+      "type": "object"
+    },
+    "motionTokens": {
+      "additionalProperties": false,
+      "properties": {
+        "damping": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "number"
+        },
+        "durationMs": {
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "gamingFallback": {
+          "type": "boolean"
+        },
+        "mass": {
+          "maximum": 10,
+          "minimum": 0.1,
+          "type": "number"
+        },
+        "preset": {
+          "enum": [
+            "calm",
+            "spring",
+            "snappy",
+            "none"
+          ]
+        },
+        "reducedMotion": {
+          "type": "boolean"
+        },
+        "stiffness": {
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "preset",
+        "stiffness",
+        "damping",
+        "mass",
+        "durationMs"
+      ],
+      "type": "object"
+    },
+    "widget": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "enum": [
+            "top-left",
+            "top-center",
+            "top-right",
+            "center-left",
+            "center",
+            "center-right",
+            "bottom-left",
+            "bottom-center",
+            "bottom-right"
+          ]
+        },
+        "boxHeight": {
+          "maximum": 4096,
+          "minimum": 0,
+          "type": "number"
+        },
+        "boxWidth": {
+          "maximum": 4096,
+          "minimum": 0,
+          "type": "number"
+        },
+        "cx": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "cy": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "kind": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "rotationDegrees": {
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        },
+        "settings": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "anchor",
+        "cx",
+        "cy"
+      ],
+      "type": "object"
+    },
+    "windowRule": {
+      "additionalProperties": false,
+      "properties": {
+        "clipToGeometry": {
+          "type": "boolean"
+        },
+        "cornerRadius": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "matchAppId": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "matchTitle": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "opacity": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "openFloating": {
+          "type": "boolean"
+        },
+        "openFullscreen": {
+          "type": "boolean"
+        },
+        "openMaximized": {
+          "type": "boolean"
+        },
+        "openOnWorkspace": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "morph": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surfaces": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "collapsed",
+              "expanded",
+              "trigger"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "kind": {
+                "enum": [
+                  "island",
+                  "bar-card",
+                  "bento-hub"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "collapsed": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "width",
+                  "height",
+                  "radius"
+                ],
+                "properties": {
+                  "width": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "radius": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
+              "expanded": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "width",
+                  "height",
+                  "radius"
+                ],
+                "properties": {
+                  "width": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "radius": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
+              "trigger": {
+                "enum": [
+                  "hover",
+                  "click",
+                  "hotkey",
+                  "notification"
+                ]
+              },
+              "monitor": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "widgets": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "widget"
+                  ],
+                  "properties": {
+                    "widget": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                    },
+                    "syncGroup": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "scenes": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "canvas": {
+                "$ref": "#/$defs/canvas"
+              },
+              "material": {
+                "$ref": "#/$defs/material"
+              },
+              "surfaces": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "kind",
+                    "label",
+                    "collapsed",
+                    "expanded",
+                    "trigger"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                    },
+                    "kind": {
+                      "enum": [
+                        "island",
+                        "bar-card",
+                        "bento-hub"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "collapsed": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "width",
+                        "height",
+                        "radius"
+                      ],
+                      "properties": {
+                        "width": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "height": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "radius": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "expanded": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "width",
+                        "height",
+                        "radius"
+                      ],
+                      "properties": {
+                        "width": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "height": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "radius": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "trigger": {
+                      "enum": [
+                        "hover",
+                        "click",
+                        "hotkey",
+                        "notification"
+                      ]
+                    },
+                    "monitor": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                    },
+                    "widgets": {
+                      "type": "array",
+                      "maxItems": 64,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "widget"
+                        ],
+                        "properties": {
+                          "widget": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                          },
+                          "syncGroup": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "activeScene": {
+          "type": "string"
+        },
+        "glassSaved": {
+          "$ref": "#/$defs/material"
+        }
+      }
+    }
+  },
+  "$id": "https://scarlix.example/schemas/rice/rice-1.0.0.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Universal desktop composition (shell/compositor/theme/apps layers, optional canvas and material layers). Settings only: command/script keys, absolute paths, URLs and secrets are rejected by the core validator. Keybinds bind chords to universal actions; launch-app carries a declared application name only. The $id host is illustrative until schema hosting exists.",
+  "properties": {
+    "apps": {
+      "additionalProperties": false,
+      "properties": {
+        "fontFamily": {
+          "type": "string"
+        },
+        "launcher": {
+          "type": "string"
+        },
+        "terminal": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "canvas": {
+      "$ref": "#/$defs/canvas"
+    },
+    "compositor": {
+      "additionalProperties": false,
+      "properties": {
+        "animations": {
+          "type": "boolean"
+        },
+        "autostartApps": {
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "blur": {
+          "type": "boolean"
+        },
+        "borderWidth": {
+          "maximum": 32,
+          "minimum": 0,
+          "type": "number"
+        },
+        "centerFocusedColumn": {
+          "enum": [
+            "never",
+            "always",
+            "on-overflow"
+          ]
+        },
+        "cornerRadius": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "defaultColumnProportion": {
+          "maximum": 1,
+          "minimum": 0.05,
+          "type": "number"
+        },
+        "focusRingWidth": {
+          "maximum": 32,
+          "minimum": 0,
+          "type": "number"
+        },
+        "gaming": {
+          "type": "boolean"
+        },
+        "gaps": {
+          "maximum": 200,
+          "minimum": 0,
+          "type": "number"
+        },
+        "keybinds": {
+          "items": {
+            "$ref": "#/$defs/keybind"
+          },
+          "type": "array"
+        },
+        "layout": {
+          "enum": [
+            "dwindle",
+            "master",
+            "scrolling",
+            "monocle"
+          ]
+        },
+        "target": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        },
+        "windowRules": {
+          "items": {
+            "$ref": "#/$defs/windowRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "target",
+        "gaps",
+        "borderWidth",
+        "cornerRadius"
+      ],
+      "type": "object"
+    },
+    "material": {
+      "$ref": "#/$defs/material"
+    },
+    "name": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "plateHeight": {
+      "maximum": 16384,
+      "minimum": 240,
+      "type": "number"
+    },
+    "plateWidth": {
+      "maximum": 16384,
+      "minimum": 320,
+      "type": "number"
+    },
+    "schemaVersion": {
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$",
+      "type": "string"
+    },
+    "shell": {
+      "additionalProperties": false,
+      "properties": {
+        "bar": {
+          "$ref": "#/$defs/bar"
+        },
+        "desktopWidgets": {
+          "items": {
+            "$ref": "#/$defs/widget"
+          },
+          "type": "array"
+        },
+        "lockWidgets": {
+          "items": {
+            "$ref": "#/$defs/widget"
+          },
+          "type": "array"
+        },
+        "target": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "bar"
+      ],
+      "type": "object"
+    },
+    "theme": {
+      "additionalProperties": false,
+      "properties": {
+        "paletteName": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tokens": {
+          "type": "object"
+        },
+        "variant": {
+          "enum": [
+            "dark",
+            "light",
+            "both"
+          ]
+        }
+      },
+      "required": [
+        "tokens",
+        "variant",
+        "paletteName"
+      ],
+      "type": "object"
+    },
+    "morph": {
+      "$ref": "#/$defs/morph"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "name",
+    "plateWidth",
+    "plateHeight",
+    "shell",
+    "compositor",
+    "theme"
+  ],
+  "title": "ScarLiX Rice 1.0.0",
+  "type": "object"
+}

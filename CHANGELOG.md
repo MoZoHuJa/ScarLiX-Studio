@@ -6,6 +6,23 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Morph surfaces, Scenes and blueprints (Milestones U+V, 2026-12-28)
+
+- New **Morph & Blueprint** section: island / bar-card /
+  bento-hub surfaces with collapsed and expanded states,
+  animated preview with scrub slider, widgets synchronized
+  across surfaces (a sync group must show the same widget),
+  Scenes/Looks captured and applied in one click, and a glass
+  toggle that restores the exact previous material.
+- Rice model gained an optional `morph` layer (core `morph.rs`,
+  schema `$defs/morph`); older rices round-trip unchanged.
+- Wallpaper blueprints (core `blueprint.rs`): deterministic
+  OKLab palette extraction from samples with locked colours kept
+  exact, shareable pure-data blueprint package with credits and
+  per-resolution variants (URLs/paths/scripts rejected),
+  isolated preview diff, and apply that preserves user
+  overrides. Details in `docs/rice/morph-blueprint.md`.
+
 ### Canvas editor and glass material (Milestones S+T, 2026-12-28)
 
 - New **Canvas & Glass** section: zoomable simulated desktop

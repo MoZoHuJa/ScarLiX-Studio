@@ -6,6 +6,7 @@
 pub mod ai;
 pub mod ai_agent;
 pub mod ai_credentials;
+pub mod blueprint;
 pub mod builtin_preset;
 pub mod canvas;
 pub mod capture;
@@ -19,6 +20,7 @@ pub mod live_preview;
 pub mod material;
 pub mod migration;
 pub mod modes;
+pub mod morph;
 pub mod package;
 pub mod package_source;
 pub mod package_trust;
@@ -149,6 +151,17 @@ pub use material::{
     composite_over, contrast_ratio as material_contrast_ratio, glass_presets, motion_presets,
     readability, resolve_material, GlassMaterial, GlassPreset, MaterialLayer, MotionPreset,
     MotionTokens, ReadabilityReport, ResolvedMaterial, AA_CONTRAST,
+};
+
+pub use blueprint::{
+    apply_blueprint, blueprint_diff, hex_to_oklab, oklab_distance, oklab_to_hex,
+    palette_from_samples, Blueprint, BlueprintChange, BlueprintColor, ColorSample, LockedColor,
+    Oklab, ResolutionVariant, BLUEPRINT_SCHEMA, BLUEPRINT_VERSION,
+};
+
+pub use morph::{
+    interpolate_state, surface_templates, MorphLayer, MorphState, MorphSurface, MorphTrigger,
+    Scene, SurfaceKind, WidgetSlot,
 };
 
 pub use rice_import::{import_rice_from_dotfiles, RiceImportFinding, RiceImportReport};

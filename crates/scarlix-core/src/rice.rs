@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::canvas::CanvasLayer;
 use crate::material::MaterialLayer;
+use crate::morph::MorphLayer;
 use crate::profile::KeybindOrigin;
 use crate::project::ProjectManifest;
 use crate::storage::ProjectError;
@@ -883,6 +884,10 @@ pub struct RiceProject {
     /// older rices, like `canvas`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<MaterialLayer>,
+    /// Morph surfaces and Scenes (Milestone U). Absent in older
+    /// rices, like `canvas`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub morph: Option<MorphLayer>,
 }
 
 impl RiceProject {
@@ -1228,6 +1233,9 @@ impl RiceProject {
         }
         if let Some(material) = &self.material {
             errors.extend(material.validate_at("material"));
+        }
+        if let Some(morph) = &self.morph {
+            errors.extend(morph.validate_at("morph"));
         }
 
         if let Ok(raw) = serde_json::to_value(self) {
@@ -1816,6 +1824,7 @@ pub fn rice_from_template(
         },
         canvas: None,
         material: None,
+        morph: None,
     };
 
     // Featured environments carry their complete compositor, app,
