@@ -27,4 +27,6 @@ scarlix-adapter-caelestia = { path = "../crates/scarlix-adapter-caelestia" }
 scarlix-adapter-dms = { path = "../crates/scarlix-adapter-dms" }
 scarlix-adapter-waybar = { path = "../crates/scarlix-adapter-waybar" }
 scarlix-adapter-quickshell = { path = "../crates/scarlix-adapter-quickshell" }
+scarlix-adapter-driftwm = { path = "../crates/scarlix-adapter-driftwm" }
+scarlix-adapter-mandara = { path = "../crates/scarlix-adapter-mandara" }
 example-adapter = { path = "../examples/adapters/example-adapter" }

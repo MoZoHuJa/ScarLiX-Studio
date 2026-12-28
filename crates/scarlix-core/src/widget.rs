@@ -86,6 +86,26 @@ pub const DATA_PROVIDERS: &[(&str, &str, Option<&str>, &str)] = &[
         "network.http",
     ),
     ("weather.condition", "string", Some("text"), "network.http"),
+    // Milestone W: Docker service widget (local backend, read-only
+    // unix socket; never a frontend or WASM data path).
+    (
+        "docker.containers.running",
+        "number",
+        Some("count"),
+        "docker.containers.read",
+    ),
+    (
+        "docker.containers.total",
+        "number",
+        Some("count"),
+        "docker.containers.read",
+    ),
+    (
+        "docker.containers.names",
+        "string",
+        Some("text"),
+        "docker.containers.read",
+    ),
     (
         "custom.text",
         "string",

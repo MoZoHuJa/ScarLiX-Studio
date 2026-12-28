@@ -142,3 +142,27 @@ against, Studio claims nothing: every Hyprland cell in the
 capability matrix is `unknown` and no Hyprland file is generated.
 The same applies to other compositors and to niri blur intent
 (carried in the rice model only).
+
+## Minimize-to-toast (Milestone X, read 2026-12-28)
+
+niri has no native minimize: the official IPC Action list
+contains no minimize action and window rules have no
+minimize property; Noctalia documents minimise only for
+Umbriel/KDE/labwc, not niri. The toast is therefore an
+emulation, mechanism inspired by Rustnot/Noctaliafloating
+(MIT, config repo): the real window shrinks to a small
+floating card (360x120) stacked at the screen edge via
+`niri msg` IPC (`focus-window --id`,
+`move-window-to-floating`, `set-window-width/height`,
+`move-floating-window`) and restores on the next toggle.
+
+Studio generates its own per-window implementation (python3
+stdlib helper + KDL bind fragment with an absolute spawn
+path placeholder), opt-in via a separate include line.
+Verified KDL/IPC shapes come from the official window-rule
+and include docs (`include` since 25.11, `optional=true`
+since 26.04) and the reference scripts. Unknown until live
+verification: exact `set-window-width --id` support (the
+helper focuses first instead), minimum window sizes of real
+apps at toast size, tiled column position after
+`move-window-to-tiling`, Mod+M conflicts with user binds.

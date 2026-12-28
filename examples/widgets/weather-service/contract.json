@@ -1,0 +1,25 @@
+{
+  "contractVersion": "1.0.0",
+  "id": "org.example.weather-service",
+  "name": "Weather (API key)",
+  "version": "1.0.0",
+  "kind": "service",
+  "capabilities": ["render.declarative", "data.weather", "service.backend-fetch"],
+  "permissions": ["network.http"],
+  "dataProviders": ["weather.temperature", "weather.condition"],
+  "lifecycle": {
+    "activation": "on-visible",
+    "suspendWhenHidden": true,
+    "refreshIntervalMs": 900000,
+    "idleTimeoutMs": 300000
+  },
+  "layout": { "mode": "declarative" },
+  "service": {
+    "serviceId": "weather",
+    "backend": "local",
+    "transport": "https",
+    "credential": "api-key",
+    "credentialRef": "weather-api-key",
+    "endpointHost": "api.openweathermap.org"
+  }
+}

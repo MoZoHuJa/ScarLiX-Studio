@@ -12,6 +12,8 @@ members = [
     "crates/scarlix-adapter-dms",
     "crates/scarlix-adapter-waybar",
     "crates/scarlix-adapter-quickshell",
+    "crates/scarlix-adapter-driftwm",
+    "crates/scarlix-adapter-mandara",
     "examples/adapters/example-adapter",
     "src-tauri",
 ]

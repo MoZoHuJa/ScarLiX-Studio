@@ -11,10 +11,12 @@ pub mod builtin_preset;
 pub mod canvas;
 pub mod capture;
 pub mod catalog;
+pub mod companion;
 pub mod diagnostics;
 pub mod display;
 pub mod export_formats;
 pub mod import_dotfiles;
+pub mod kiosk;
 pub mod live_data;
 pub mod live_preview;
 pub mod material;
@@ -35,7 +37,9 @@ pub mod rice;
 pub mod rice_import;
 pub mod sanitize;
 pub mod shell;
+pub mod spatial;
 pub mod storage;
+pub mod targets;
 pub mod theme;
 pub mod theme_engine;
 pub mod transaction;
@@ -43,6 +47,7 @@ pub mod validate;
 pub mod wasm_sandbox;
 pub mod widget;
 pub mod widget_layer;
+pub mod widget_sdk;
 
 /// Crate version, reported by the desktop shell diagnostics.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -197,4 +202,35 @@ pub use live_preview::{
 };
 pub use wasm_sandbox::{
     run_wasm_manifest, run_wasm_plugin, WasmLimits, WasmRunReport, TEST_PLUGIN_WAT,
+};
+
+pub use widget_sdk::{
+    catalog_entry, credential_present_in_store, docker_service_data, fetch_docker_containers,
+    parse_docker_containers, plan_service_fetch, reference_layout, run_wasm_layout,
+    service_widget_catalog, system_service_data, validate_contract_against_descriptor,
+    weather_service_data, widget_capabilities, CapabilityInfo, DockerContainer, LayoutInput,
+    LayoutPolicy, LayoutResult, LifecycleDecision, LifecyclePolicy, LifecycleState,
+    ServiceFetchPlan, ServicePolicy, ServiceWidgetCatalogEntry, ServiceWidgetData, WidgetContract,
+    WidgetLifecycle, DOCKER_SOCKET_PATH, REFERENCE_LAYOUT_WAT,
+};
+
+pub use kiosk::{
+    default_kiosk_layer, plan_kiosk_export, privacy_manifest, theme_from_rice, ActionKind,
+    ConfirmGesture, DeckPage, DeviceKind, DeviceProfile, KioskExport, KioskLayer, KioskParts,
+    KioskTheme, KioskTile, KioskTimeRules, LocalActionBinding, PagePrivacy, PageTemplate,
+    PrivacyManifest, PushValue, PushValueType, RegisteredAction, SafeArea, PHONEBOX_PINNED_VERSION,
+    PUSH_VALUE_MAX_BYTES,
+};
+
+pub use spatial::{
+    default_spatial_layer, plan_spatial_export, Ambience, OverviewLayer, OverviewLayout,
+    OverviewTrigger, PinScope, SemanticLevel, ShaderKind, ShaderReaction, ShaderState,
+    ShaderWallpaper, SpatialExport, SpatialExportFile, SpatialLayer, SpatialPin, TopicSpace,
+};
+
+pub use companion::{
+    audio_bars, default_companion_layer, plan_companion_export, AudioReactive, AudioSource,
+    AudioVisual, CompanionDeck, CompanionExport, CompanionExportFile, CompanionLayer,
+    DeckContext, DeckDevice, CompanionPage, DeckTile, EffectState, ElasticDrag, LottieTrigger,
+    LottieWidget, TileStateKind, LOTTIE_MAX_BYTES,
 };

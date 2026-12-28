@@ -464,6 +464,8 @@ fn adapter_registry() -> AdapterRegistry {
     registry.register(Box::new(scarlix_adapter_waybar::WaybarAdapter));
     registry.register(Box::new(scarlix_adapter_quickshell::QuickshellAdapter));
     registry.register(Box::new(scarlix_adapter_cosmic::CosmicAdapter));
+    registry.register(Box::new(scarlix_adapter_driftwm::DriftwmAdapter));
+    registry.register(Box::new(scarlix_adapter_mandara::MandaraAdapter));
     registry.register(Box::new(example_adapter::ExampleAdapter));
     registry
 }
@@ -2043,13 +2045,19 @@ pub fn rice_plan_export_blocking(
             scarlix_adapter_quickshell::plan_quickshell_rice_export(&manifest, &rice, &dest)?
         }
         "dms" => scarlix_adapter_dms::plan_dms_rice_export(&manifest, &rice, &dest)?,
+        "driftwm" => {
+            scarlix_adapter_driftwm::plan_driftwm_rice_export(&manifest, &rice, &dest)?
+        }
+        "mandara" => {
+            scarlix_adapter_mandara::plan_mandara_rice_export(&manifest, &rice, &dest)?
+        }
         "cosmic" => scarlix_adapter_cosmic::plan_cosmic_rice_export(&manifest, &rice, &dest)?,
         "universal" => plan_rice_export(&manifest, &rice, &dest)?,
         other => {
             return Err(CommandError::new(
                 "RICE_TARGET_UNKNOWN",
                 format!(
-                    "unknown rice export target {other:?} (expected noctalia, niri, hyprland, caelestia, waybar, quickshell, dms, cosmic or universal)"
+                    "unknown rice export target {other:?} (expected noctalia, niri, hyprland, caelestia, waybar, quickshell, dms, cosmic, driftwm, mandara or universal)"
                 ),
             ))
         }
@@ -2209,12 +2217,37 @@ pub fn rice_targets_info_blocking() -> Vec<RiceTargetInfo> {
             "Importable ThemeBuilder .ron verified from 1.12.0 sources; panel/shortcuts not generated, live import owner-verified only.",
         ),
         info(
+            "driftwm",
+            "driftwm (canvas compositor)",
+            "partial",
+            "Canvas compositor config from the verified format only; the only target with real desktop zoom. Live test in a separate session only.",
+        ),
+        info(
+            "mandara",
+            "Mandara (shell)",
+            "partial",
+            "TOML merge fragment ([bars]/[style]/[typography]/desktop widgets) from the verified documented format; theme seed serialization undocumented, never guessed, no version tested.",
+        ),
+        info(
             "universal",
             "Universal rice",
             "supported",
             "The rice model + theme tokens, target-independent.",
         ),
     ]
+}
+
+/// Capability / degradation matrix for all targets (Milestone X).
+pub fn targets_matrix_blocking() -> Vec<scarlix_core::targets::TargetCapabilities> {
+    scarlix_core::targets::target_capabilities()
+}
+
+/// Per-rice degradation list for one target (Milestone X).
+pub fn targets_degradation_blocking(
+    target: String,
+    rice: RiceProject,
+) -> Vec<scarlix_core::targets::Degradation> {
+    scarlix_core::targets::degradation_for(&target, &rice)
 }
 
 /// Import/rebuild a rice draft from a dotfiles directory
@@ -3326,6 +3359,19 @@ pub async fn rice_targets_info() -> Vec<RiceTargetInfo> {
 }
 
 #[tauri::command]
+pub async fn targets_matrix() -> Vec<scarlix_core::targets::TargetCapabilities> {
+    blocking(targets_matrix_blocking).await
+}
+
+#[tauri::command]
+pub async fn targets_degradation(
+    target: String,
+    rice: RiceProject,
+) -> Vec<scarlix_core::targets::Degradation> {
+    blocking(move || targets_degradation_blocking(target, rice)).await
+}
+
+#[tauri::command]
 pub async fn rice_import_dotfiles(
     dir: String,
     name: String,
@@ -3698,6 +3744,325 @@ pub async fn wasm_run_plugin(
     blocking(move || wasm_run_plugin_blocking(plugin_path, permissions)).await
 }
 
+// --- Milestone W: widget SDK contracts + service catalog ---
+//
+// Contracts are validated hard in the core; service data flows
+// through this local backend only. An API key is read from the OS
+// credential store solely to report presence and is never returned
+// to the frontend.
+
+// --- Milestone Z1: kiosk / companion deck editor ---
+//
+// The portable layer carries registered action ids only. Local
+// payloads reach the export plan solely for explicitly confirmed
+// action ids; Studio opens no server and no LAN listener.
+
+pub fn kiosk_default_blocking() -> scarlix_core::KioskLayer {
+    scarlix_core::default_kiosk_layer()
+}
+
+#[tauri::command]
+pub async fn kiosk_default() -> scarlix_core::KioskLayer {
+    blocking(kiosk_default_blocking).await
+}
+
+pub fn kiosk_validate_blocking(layer: scarlix_core::KioskLayer) -> ValidationReport {
+    report_from(layer.validate())
+}
+
+#[tauri::command]
+pub async fn kiosk_validate(layer: scarlix_core::KioskLayer) -> ValidationReport {
+    blocking(move || kiosk_validate_blocking(layer)).await
+}
+
+pub fn kiosk_privacy_blocking(layer: scarlix_core::KioskLayer) -> scarlix_core::PrivacyManifest {
+    scarlix_core::privacy_manifest(&layer)
+}
+
+#[tauri::command]
+pub async fn kiosk_privacy(layer: scarlix_core::KioskLayer) -> scarlix_core::PrivacyManifest {
+    blocking(move || kiosk_privacy_blocking(layer)).await
+}
+
+pub fn kiosk_export_plan_blocking(
+    layer: scarlix_core::KioskLayer,
+    theme: scarlix_core::KioskTheme,
+    bindings: Vec<scarlix_core::LocalActionBinding>,
+    confirmed_action_ids: Vec<String>,
+) -> Result<scarlix_core::KioskExport, CommandError> {
+    scarlix_core::plan_kiosk_export(&layer, &theme, &bindings, &confirmed_action_ids).map_err(
+        |errors| {
+            CommandError::new(
+                "KIOSK_INVALID",
+                errors
+                    .iter()
+                    .map(|e| e.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        },
+    )
+}
+
+#[tauri::command]
+pub async fn kiosk_export_plan(
+    layer: scarlix_core::KioskLayer,
+    theme: scarlix_core::KioskTheme,
+    bindings: Vec<scarlix_core::LocalActionBinding>,
+    confirmed_action_ids: Vec<String>,
+) -> Result<scarlix_core::KioskExport, CommandError> {
+    blocking(move || kiosk_export_plan_blocking(layer, theme, bindings, confirmed_action_ids)).await
+}
+
+// --- Milestone Y: spatial desktop runtime ---
+//
+// Overview overlay (cards, not live windows), topic spaces,
+// pins and a shader wallpaper that sleeps to 0 fps at rest.
+
+pub fn spatial_default_blocking() -> scarlix_core::SpatialLayer {
+    scarlix_core::default_spatial_layer()
+}
+
+#[tauri::command]
+pub async fn spatial_default() -> scarlix_core::SpatialLayer {
+    blocking(spatial_default_blocking).await
+}
+
+pub fn spatial_validate_blocking(layer: scarlix_core::SpatialLayer) -> ValidationReport {
+    report_from(layer.validate())
+}
+
+#[tauri::command]
+pub async fn spatial_validate(layer: scarlix_core::SpatialLayer) -> ValidationReport {
+    blocking(move || spatial_validate_blocking(layer)).await
+}
+
+pub fn spatial_export_plan_blocking(
+    layer: scarlix_core::SpatialLayer,
+) -> Result<scarlix_core::SpatialExport, CommandError> {
+    scarlix_core::plan_spatial_export(&layer).map_err(|errors| {
+        CommandError::new(
+            "SPATIAL_INVALID",
+            errors
+                .iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn spatial_export_plan(
+    layer: scarlix_core::SpatialLayer,
+) -> Result<scarlix_core::SpatialExport, CommandError> {
+    blocking(move || spatial_export_plan_blocking(layer)).await
+}
+
+// --- Milestone Z: companion deck and advanced effects ---
+//
+// Phone/tablet deck design + export only (no LAN server),
+// audio-reactive widgets, elastic drag, Lottie widgets.
+
+pub fn companion_default_blocking() -> scarlix_core::CompanionLayer {
+    scarlix_core::default_companion_layer()
+}
+
+#[tauri::command]
+pub async fn companion_default() -> scarlix_core::CompanionLayer {
+    blocking(companion_default_blocking).await
+}
+
+pub fn companion_validate_blocking(layer: scarlix_core::CompanionLayer) -> ValidationReport {
+    report_from(layer.validate())
+}
+
+#[tauri::command]
+pub async fn companion_validate(layer: scarlix_core::CompanionLayer) -> ValidationReport {
+    blocking(move || companion_validate_blocking(layer)).await
+}
+
+pub fn companion_export_plan_blocking(
+    layer: scarlix_core::CompanionLayer,
+) -> Result<scarlix_core::CompanionExport, CommandError> {
+    scarlix_core::plan_companion_export(&layer).map_err(|errors| {
+        CommandError::new(
+            "COMPANION_INVALID",
+            errors
+                .iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn companion_export_plan(
+    layer: scarlix_core::CompanionLayer,
+) -> Result<scarlix_core::CompanionExport, CommandError> {
+    blocking(move || companion_export_plan_blocking(layer)).await
+}
+
+pub fn widget_sdk_capabilities_blocking() -> Vec<scarlix_core::CapabilityInfo> {
+    scarlix_core::widget_capabilities()
+}
+
+#[tauri::command]
+pub async fn widget_sdk_capabilities() -> Vec<scarlix_core::CapabilityInfo> {
+    blocking(widget_sdk_capabilities_blocking).await
+}
+
+pub fn widget_sdk_catalog_blocking() -> Vec<scarlix_core::ServiceWidgetCatalogEntry> {
+    scarlix_core::service_widget_catalog()
+}
+
+#[tauri::command]
+pub async fn widget_sdk_catalog() -> Vec<scarlix_core::ServiceWidgetCatalogEntry> {
+    blocking(widget_sdk_catalog_blocking).await
+}
+
+pub fn widget_sdk_validate_blocking(
+    contract_json: String,
+) -> Result<ValidationReport, CommandError> {
+    if contract_json.trim().is_empty() {
+        return Err(CommandError::new(
+            "WIDGET_CONTRACT_EMPTY",
+            "widget contract JSON must not be empty",
+        ));
+    }
+    let errors = match scarlix_core::WidgetContract::from_json(&contract_json) {
+        Ok(contract) => contract.validate(),
+        Err(e) => vec![e],
+    };
+    Ok(report_from(errors))
+}
+
+#[tauri::command]
+pub async fn widget_sdk_validate(contract_json: String) -> Result<ValidationReport, CommandError> {
+    blocking(move || widget_sdk_validate_blocking(contract_json)).await
+}
+
+/// Run the built-in reference layout module as a pure WASM function
+/// under the contract's declared limits. The contract must declare
+/// the wasm-pure layout; anything else is rejected in the core.
+pub fn widget_sdk_layout_test_blocking(
+    contract: scarlix_core::WidgetContract,
+    width_px: i32,
+    height_px: i32,
+    component_count: i32,
+) -> Result<scarlix_core::LayoutResult, CommandError> {
+    Ok(scarlix_core::run_wasm_layout(
+        &contract,
+        scarlix_core::REFERENCE_LAYOUT_WAT.as_bytes(),
+        scarlix_core::LayoutInput {
+            width_px,
+            height_px,
+            component_count,
+        },
+    )?)
+}
+
+#[tauri::command]
+pub async fn widget_sdk_layout_test(
+    contract: scarlix_core::WidgetContract,
+    width_px: i32,
+    height_px: i32,
+    component_count: i32,
+) -> Result<scarlix_core::LayoutResult, CommandError> {
+    blocking(move || {
+        widget_sdk_layout_test_blocking(contract, width_px, height_px, component_count)
+    })
+    .await
+}
+
+/// Service data for a catalog widget, fetched/read by this backend.
+/// Weather requires the explicit coordinates from the UI click;
+/// Docker reads the local unix socket read-only; system reads
+/// /proc + /sys. Values only — never a key.
+pub fn widget_sdk_service_data_blocking(
+    catalog_id: String,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+) -> Result<scarlix_core::ServiceWidgetData, CommandError> {
+    let entry = scarlix_core::catalog_entry(&catalog_id).ok_or_else(|| {
+        CommandError::new(
+            "WIDGET_CATALOG_UNKNOWN",
+            format!("unknown service widget {catalog_id:?}"),
+        )
+    })?;
+    match entry.id.as_str() {
+        "system" => {
+            let first = scarlix_core::live_data::read_live_system_data();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let snapshot = scarlix_core::live_data::read_live_system_data();
+            let cpu = match (first.cpu, snapshot.cpu) {
+                (Some(prev), Some(cur)) => scarlix_core::live_data::cpu_percent(prev, cur),
+                _ => None,
+            };
+            Ok(scarlix_core::system_service_data(
+                &entry.contract,
+                &snapshot,
+                cpu,
+            )?)
+        }
+        "weather" => {
+            let (latitude, longitude) =
+                match (latitude, longitude) {
+                    (Some(lat), Some(lon)) => (lat, lon),
+                    _ => return Err(CommandError::new(
+                        "WEATHER_CONFIG_INVALID",
+                        "weather needs your explicit latitude and longitude; nothing is geolocated",
+                    )),
+                };
+            let reading = fetch_weather_blocking(latitude, longitude)?;
+            Ok(scarlix_core::weather_service_data(
+                &entry.contract,
+                &reading,
+                false,
+            )?)
+        }
+        "docker" => {
+            let containers = scarlix_core::fetch_docker_containers(std::path::Path::new(
+                scarlix_core::DOCKER_SOCKET_PATH,
+            ))?;
+            Ok(scarlix_core::docker_service_data(
+                &entry.contract,
+                &containers,
+            )?)
+        }
+        other => Err(CommandError::new(
+            "WIDGET_CATALOG_UNKNOWN",
+            format!("service widget {other:?} has no backend fetcher yet"),
+        )),
+    }
+}
+
+#[tauri::command]
+pub async fn widget_sdk_service_data(
+    catalog_id: String,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+) -> Result<scarlix_core::ServiceWidgetData, CommandError> {
+    blocking(move || widget_sdk_service_data_blocking(catalog_id, latitude, longitude)).await
+}
+
+/// Fetch plan for a contract: credential reference + presence only.
+pub fn widget_sdk_fetch_plan_blocking(
+    contract: scarlix_core::WidgetContract,
+) -> Result<scarlix_core::ServiceFetchPlan, CommandError> {
+    let store = scarlix_core::ai_credentials::SecretServiceStore;
+    let present = scarlix_core::credential_present_in_store(&contract, &store)?;
+    Ok(scarlix_core::plan_service_fetch(&contract, present)?)
+}
+
+#[tauri::command]
+pub async fn widget_sdk_fetch_plan(
+    contract: scarlix_core::WidgetContract,
+) -> Result<scarlix_core::ServiceFetchPlan, CommandError> {
+    blocking(move || widget_sdk_fetch_plan_blocking(contract)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3869,8 +4234,8 @@ mod tests {
     fn adapter_list_and_manifest() {
         let manifests = adapter_list_blocking();
         // Noctalia + Caelestia + DMS (L2) + Waybar + Quickshell (R)
-        // + COSMIC (point 7) + example adapter.
-        assert_eq!(manifests.len(), 7);
+        // + COSMIC (point 7) + driftwm + Mandara (X) + example adapter.
+        assert_eq!(manifests.len(), 9);
         let ids: Vec<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
         assert!(ids.contains(&"scarlix.caelestia"));
         assert!(ids.contains(&"scarlix.dms"));
@@ -3886,7 +4251,7 @@ mod tests {
         let shells = shell_list_blocking();
         assert_eq!(shells.len(), 5);
         let matrix = shell_support_matrix_blocking();
-        assert_eq!(matrix.adapter_ids.len(), 7);
+        assert_eq!(matrix.adapter_ids.len(), 9);
         let plan = shell_plan_switch_blocking("caelestia".into()).unwrap();
         assert_eq!(plan.to_shell_id, "caelestia");
         // Dry-run guard executes nothing and reports DryRun.
@@ -3984,7 +4349,7 @@ mod tests {
         );
         let bad = widget_validate_blocking(r#"{"schemaVersion":"1.0.0"}"#.into()).unwrap();
         assert!(!bad.valid);
-        assert_eq!(permissions_list_blocking().len(), 10);
+        assert_eq!(permissions_list_blocking().len(), 11);
     }
 
     #[test]
@@ -4481,7 +4846,8 @@ mod tests {
             .iter()
             .any(|w| w.contains("include optional=true")));
         let report = rice_apply_export_blocking(plan, false).unwrap();
-        assert_eq!(report.written.len(), 3);
+        // Rice KDL + toast KDL + toast script (X) + rice.json + manifest.
+        assert_eq!(report.written.len(), 5);
         assert!(report.transaction_id.is_some());
         let _ = std::fs::remove_dir_all(&dest);
 
@@ -4588,7 +4954,27 @@ mod tests {
     #[test]
     fn milestone_r_targets_and_import_commands() {
         let targets = rice_targets_info_blocking();
-        assert_eq!(targets.len(), 9);
+        // 9 from Milestone R/point 7 + driftwm + Mandara (X).
+        assert_eq!(targets.len(), 11);
+        assert_eq!(
+            targets.iter().find(|t| t.id == "driftwm").unwrap().status,
+            "partial"
+        );
+        assert_eq!(
+            targets.iter().find(|t| t.id == "mandara").unwrap().status,
+            "partial"
+        );
+        // Matrix (X): only driftwm + universal zoom live windows.
+        let matrix = targets_matrix_blocking();
+        assert_eq!(matrix.len(), 11);
+        let zoom: Vec<&str> = matrix
+            .iter()
+            .filter(|t| {
+                t.cell("canvas.zoom").unwrap().support == scarlix_core::targets::Support::Supported
+            })
+            .map(|t| t.id.as_str())
+            .collect();
+        assert_eq!(zoom, ["driftwm", "universal"]);
         assert_eq!(
             targets.iter().find(|t| t.id == "dms").unwrap().status,
             "partial"

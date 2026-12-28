@@ -351,6 +351,8 @@ pub fn plan_niri_rice_export(
         ));
     }
     let kdl_content = render_niri_rice_kdl(rice)?;
+    let toast_kdl = render_minimize_toast_kdl();
+    let toast_script = render_minimize_toast_script();
     let rice_content = scarlix_core::rice::canonical_rice_json(rice);
     let provenance = Provenance::studio(ADAPTER_ID, ADAPTER_VERSION, &manifest.project.id);
     let manifest_content = adapter_export_manifest_json_ext(
@@ -359,6 +361,8 @@ pub fn plan_niri_rice_export(
         ADAPTER_VERSION,
         &[
             (RICE_KDL_PATH, &content_hash(&kdl_content)),
+            (TOAST_KDL_PATH, &content_hash(&toast_kdl)),
+            (TOAST_SCRIPT_PATH, &content_hash(&toast_script)),
             (scarlix_core::rice::RICE_PATH, &content_hash(&rice_content)),
         ],
         Some(serde_json::to_value(&provenance).expect("provenance serializes")),
@@ -375,8 +379,19 @@ pub fn plan_niri_rice_export(
             "Blur intent is carried in rice/rice.json only: no verified niri rendering is generated for it (capability unknown).".into(),
         );
     }
+    warnings.push(
+        "Minimize-to-toast (opt-in, Milestone X): niri has no native minimize, so the export also carries a toast KDL fragment + python helper. Nothing is enabled until you copy the script to ~/.local/bin/scarlix-minimize-to-toast (chmod +x, adjust the /home/USER path in the fragment), copy the fragment to ~/.config/niri/ and add its include line. Mod+M may conflict with your existing binds. Live behaviour is owner-verified in session.".into(),
+    );
     let files = vec![
         plan_file(dest_dir, RICE_KDL_PATH, kdl_content, None, &mut warnings)?,
+        plan_file(dest_dir, TOAST_KDL_PATH, toast_kdl, None, &mut warnings)?,
+        plan_file(
+            dest_dir,
+            TOAST_SCRIPT_PATH,
+            toast_script,
+            None,
+            &mut warnings,
+        )?,
         plan_file(
             dest_dir,
             scarlix_core::rice::RICE_PATH,
@@ -409,6 +424,189 @@ pub fn plan_niri_rice_export(
         files,
         warnings,
     })
+}
+
+/// Minimize-to-toast (Milestone X). niri has no native minimize
+/// (no IPC action, no window-rule property; verified against
+/// the official Action list and window-rule docs, read
+/// 2026-12-28 — see `docs/adapters/niri-verification.md`).
+/// The toast is an emulation inspired by Rustnot/
+/// Noctaliafloating (MIT): the real window shrinks to a small
+/// floating card stacked at the screen edge and restores on
+/// the next toggle. Studio generates its own per-window
+/// implementation: a KDL fragment (binds only, absolute spawn
+/// path placeholder the user adjusts) plus a python3-stdlib
+/// helper script. Nothing is enabled until the user adds the
+/// include line and makes the script executable.
+pub const TOAST_KDL_PATH: &str = "niri/scarlix-minimize-to-toast.kdl";
+pub const TOAST_SCRIPT_PATH: &str = "niri/scarlix-minimize-to-toast.py";
+pub const TOAST_INCLUDE_LINE: &str = "include optional=true \"scarlix-minimize-to-toast.kdl\"";
+
+pub fn render_minimize_toast_kdl() -> String {
+    r#"// ScarLiX Studio minimize-to-toast (Milestone X), opt-in.
+// niri has no native minimize; this bind toggles the focused
+// window into a small floating toast card and back.
+// Install: copy scarlix-minimize-to-toast.py to
+// ~/.local/bin/scarlix-minimize-to-toast, chmod +x it, adjust
+// the absolute path below if needed, copy this file to
+// ~/.config/niri/ and add ONE line at the END of config.kdl:
+//     include optional=true "scarlix-minimize-to-toast.kdl"
+// Mod+M may already be bound in your config (newer niri
+// defaults use it for maximize) — change the chord here if
+// it conflicts. Removing the include line disables the
+// feature; run `scarlix-minimize-to-toast restore-all`
+// first to bring toasted windows back.
+
+binds {
+    Mod+M { spawn "/home/USER/.local/bin/scarlix-minimize-to-toast" "toggle"; }
+    Mod+Shift+M { spawn "/home/USER/.local/bin/scarlix-minimize-to-toast" "restore-all"; }
+}
+"#
+    .to_string()
+}
+
+/// The helper script. Own implementation (python3 stdlib, no
+/// jq dependency); mechanism inspired by Noctaliafloating
+/// (MIT). State lives in $XDG_RUNTIME_DIR so a reboot clears
+/// it. All niri calls go through `niri msg` IPC.
+pub fn render_minimize_toast_script() -> String {
+    r##"#!/usr/bin/env python3
+"""ScarLiX minimize-to-toast for niri (Milestone X).
+
+niri has no native minimize. This helper toggles the focused
+window into a small floating toast card stacked at the
+bottom-left edge and restores it on the next toggle.
+Mechanism inspired by Rustnot/Noctaliafloating (MIT);
+this is Studio's own per-window implementation.
+
+Usage: scarlix-minimize-to-toast toggle|restore-all
+State: $XDG_RUNTIME_DIR/scarlix-toast-state.json
+"""
+import json
+import os
+import subprocess
+import sys
+
+TOAST_W = 360
+TOAST_H = 120
+MARGIN = 16
+STEP = 28
+
+
+def niri_json(*args):
+    out = subprocess.run(
+        ["niri", "msg", "--json", *args],
+        capture_output=True, text=True, check=True,
+    )
+    return json.loads(out.stdout)
+
+
+def niri_action(*args):
+    subprocess.run(["niri", "msg", "action", *args], check=True)
+
+
+def state_path():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return os.path.join(runtime, "scarlix-toast-state.json")
+
+
+def load_state():
+    try:
+        with open(state_path(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    if state:
+        with open(state_path(), "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+    else:
+        try:
+            os.unlink(state_path())
+        except OSError:
+            pass
+
+
+def restore(window_id, saved):
+    niri_action("focus-window", "--id", str(window_id))
+    if saved.get("width"):
+        niri_action("set-window-width", str(int(saved["width"])))
+    if saved.get("height"):
+        niri_action("set-window-height", str(int(saved["height"])))
+    if saved.get("is_floating"):
+        if saved.get("x") is not None and saved.get("y") is not None:
+            niri_action(
+                "move-floating-window",
+                "-x", str(int(saved["x"])), "-y", str(int(saved["y"])),
+            )
+    else:
+        niri_action("move-window-to-tiling")
+
+
+def toggle():
+    focused = niri_json("focused-window")
+    if not focused:
+        return 0
+    window_id = str(focused["id"])
+    state = load_state()
+    if window_id in state:
+        restore(window_id, state.pop(window_id))
+        save_state(state)
+        return 0
+    layout = focused.get("layout") or {}
+    size = layout.get("window_size") or [None, None]
+    pos = layout.get("tile_pos_in_workspace_view") or [None, None]
+    state[window_id] = {
+        "is_floating": bool(focused.get("is_floating")),
+        "width": size[0],
+        "height": size[1],
+        "x": pos[0],
+        "y": pos[1],
+    }
+    slot = len(state) - 1
+    niri_action("focus-window", "--id", window_id)
+    if not focused.get("is_floating"):
+        niri_action("move-window-to-floating")
+    niri_action("set-window-width", str(TOAST_W))
+    niri_action("set-window-height", str(TOAST_H))
+    # Stack diagonally from the bottom-left working area.
+    outputs = niri_json("outputs")
+    height = 900
+    for output in outputs.values() if isinstance(outputs, dict) else outputs:
+        logical = (output or {}).get("logical") or {}
+        if logical.get("height"):
+            height = logical["height"]
+            break
+    x = MARGIN + slot * STEP
+    y = max(MARGIN, height - TOAST_H - MARGIN - slot * STEP)
+    niri_action("move-floating-window", "-x", str(x), "-y", str(y))
+    save_state(state)
+    return 0
+
+
+def restore_all():
+    state = load_state()
+    windows = {str(w["id"]) for w in niri_json("windows")}
+    for window_id, saved in list(state.items()):
+        if window_id in windows:
+            restore(window_id, saved)
+    save_state({})
+    return 0
+
+
+if __name__ == "__main__":
+    command = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    if command == "toggle":
+        sys.exit(toggle())
+    if command == "restore-all":
+        sys.exit(restore_all())
+    print(__doc__, file=sys.stderr)
+    sys.exit(2)
+"##
+    .to_string()
 }
 
 #[cfg(test)]
@@ -511,6 +709,20 @@ binds {
     }
 
     #[test]
+    fn minimize_toast_is_opt_in_and_scripted() {
+        let kdl = render_minimize_toast_kdl();
+        assert!(kdl.contains("Mod+M"));
+        assert!(kdl.contains("restore-all"));
+        assert!(!kdl.contains("spawn-sh"));
+        assert!(!kdl.contains("open-floating true"));
+        let script = render_minimize_toast_script();
+        assert!(script.starts_with("#!/usr/bin/env python3"));
+        assert!(script.contains("move-window-to-floating"));
+        assert!(script.contains("restore-all"));
+        assert!(!script.contains("shell=True"));
+    }
+
+    #[test]
     fn capability_matrix_is_honest() {
         let matrix = compositor_capability_matrix();
         let find = |f: &str| matrix.iter().find(|c| c.feature == f).unwrap();
@@ -539,5 +751,11 @@ binds {
         assert!(paths.contains(&"rice/rice.json"));
         assert!(plan.warnings.iter().any(|w| w.contains(INCLUDE_LINE)));
         assert!(plan.warnings.iter().any(|w| w.contains("Blur intent")));
+        assert!(paths.contains(&TOAST_KDL_PATH));
+        assert!(paths.contains(&TOAST_SCRIPT_PATH));
+        assert!(plan
+            .warnings
+            .iter()
+            .any(|w| w.contains("Minimize-to-toast")));
     }
 }

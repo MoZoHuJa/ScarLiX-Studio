@@ -21,10 +21,13 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::canvas::CanvasLayer;
+use crate::companion::CompanionLayer;
+use crate::kiosk::KioskLayer;
 use crate::material::MaterialLayer;
 use crate::morph::MorphLayer;
 use crate::profile::KeybindOrigin;
 use crate::project::ProjectManifest;
+use crate::spatial::SpatialLayer;
 use crate::storage::ProjectError;
 use crate::theme::ThemeTokens;
 use crate::theme_engine::{
@@ -888,6 +891,22 @@ pub struct RiceProject {
     /// rices, like `canvas`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub morph: Option<MorphLayer>,
+    /// Kiosk / companion deck for external devices (Milestone
+    /// Z1). Registered action ids only, never payloads. Absent in
+    /// older rices, like `canvas`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kiosk: Option<KioskLayer>,
+    /// Spatial desktop runtime (Milestone Y): zoom overview,
+    /// topic spaces, pins, sleeping shader wallpaper. Absent in
+    /// older rices, like `canvas`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spatial: Option<SpatialLayer>,
+    /// Companion deck and advanced effects (Milestone Z):
+    /// phone/tablet deck pages, audio-reactive widgets,
+    /// elastic drag, Lottie widgets. Action ids only, no
+    /// server. Absent in older rices, like `canvas`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion: Option<CompanionLayer>,
 }
 
 impl RiceProject {
@@ -1236,6 +1255,15 @@ impl RiceProject {
         }
         if let Some(morph) = &self.morph {
             errors.extend(morph.validate_at("morph"));
+        }
+        if let Some(kiosk) = &self.kiosk {
+            errors.extend(kiosk.validate_at("kiosk"));
+        }
+        if let Some(spatial) = &self.spatial {
+            errors.extend(spatial.validate_at("spatial"));
+        }
+        if let Some(companion) = &self.companion {
+            errors.extend(companion.validate_at("companion"));
         }
 
         if let Ok(raw) = serde_json::to_value(self) {
@@ -1825,6 +1853,9 @@ pub fn rice_from_template(
         canvas: None,
         material: None,
         morph: None,
+        kiosk: None,
+        spatial: None,
+        companion: None,
     };
 
     // Featured environments carry their complete compositor, app,

@@ -764,6 +764,987 @@
           "$ref": "#/$defs/material"
         }
       }
+    },
+    "kiosk": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Kiosk/companion deck (Z1): registered action ids only, never commands, URLs, paths or keys.",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "kind",
+              "width",
+              "height",
+              "touchTargetPx"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "kind": {
+                "enum": [
+                  "phone-portrait",
+                  "phone-landscape",
+                  "tablet-split",
+                  "browser-panel"
+                ]
+              },
+              "width": {
+                "type": "number",
+                "minimum": 100,
+                "maximum": 7680
+              },
+              "height": {
+                "type": "number",
+                "minimum": 100,
+                "maximum": 4320
+              },
+              "safeArea": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "top": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
+                  "bottom": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
+                  "left": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
+                  "right": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 500
+                  }
+                }
+              },
+              "touchTargetPx": {
+                "type": "number",
+                "minimum": 40,
+                "maximum": 200
+              },
+              "oled": {
+                "type": "boolean"
+              },
+              "pixelShift": {
+                "type": "boolean"
+              },
+              "dimAfterMinutes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "canvasX": {
+                "type": "number"
+              },
+              "canvasY": {
+                "type": "number"
+              },
+              "beside": {
+                "enum": [
+                  "auto",
+                  "tasks",
+                  "music",
+                  "agents",
+                  "clock",
+                  "none"
+                ]
+              }
+            }
+          }
+        },
+        "pages": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "template"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "template": {
+                "enum": [
+                  "shortcuts",
+                  "controls",
+                  "standby",
+                  "music",
+                  "tasks",
+                  "agents",
+                  "custom"
+                ]
+              },
+              "deviceId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "tiles": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "label",
+                    "tapActionId"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "maxLength": 64
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "glyph": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "colours": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "tapActionId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "maxLength": 64
+                    },
+                    "holdActionId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "maxLength": 64
+                    },
+                    "confirm": {
+                      "enum": [
+                        "none",
+                        "tap-again",
+                        "hold"
+                      ]
+                    }
+                  }
+                }
+              },
+              "dockTiles": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "label",
+                    "tapActionId"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "maxLength": 64
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "glyph": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "colours": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "tapActionId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "maxLength": 64
+                    },
+                    "holdActionId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "maxLength": 64
+                    },
+                    "confirm": {
+                      "enum": [
+                        "none",
+                        "tap-again",
+                        "hold"
+                      ]
+                    }
+                  }
+                }
+              },
+              "left": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "right": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "up": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "down": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "sensitive": {
+                "type": "boolean"
+              },
+              "optIn": {
+                "type": "boolean"
+              },
+              "showOnLock": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "kind": {
+                "enum": [
+                  "open-app",
+                  "open-url",
+                  "open-path",
+                  "keys",
+                  "media",
+                  "system",
+                  "user-command"
+                ]
+              },
+              "destructive": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "pushValues": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "valueType",
+              "sourceWidgetId",
+              "maxBytes",
+              "staleAfterSeconds"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "valueType": {
+                "enum": [
+                  "text",
+                  "number",
+                  "boolean",
+                  "percent"
+                ]
+              },
+              "sourceWidgetId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "maxBytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
+              },
+              "staleAfterSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 86400
+              },
+              "sensitive": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "timeRules": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "standbyOnLock": {
+              "type": "boolean"
+            },
+            "standbyAfterIdleMinutes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "darkAfterMinutes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "musicPageOnPlay": {
+              "type": "boolean"
+            },
+            "agentWaitingPill": {
+              "type": "boolean"
+            }
+          }
+        },
+        "parts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tasks": {
+              "type": "boolean"
+            },
+            "meetings": {
+              "type": "boolean"
+            },
+            "recorder": {
+              "type": "boolean"
+            },
+            "musicLyrics": {
+              "type": "boolean"
+            }
+          }
+        },
+        "locale": {
+          "type": "string",
+          "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+        }
+      }
+    },
+    "spatial": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Spatial desktop runtime (Y): zoom overview overlay (cards, not live windows), topic spaces, pins, sleeping shader wallpaper.",
+      "required": [
+        "overview",
+        "shader"
+      ],
+      "properties": {
+        "overview": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "trigger",
+            "layout",
+            "zoomMin",
+            "zoomMax",
+            "zoomDefault",
+            "titlesAtZoom",
+            "liveAtZoom",
+            "maxWindows",
+            "animationMs"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "trigger": {
+              "enum": [
+                "shortcut",
+                "hot-corner",
+                "edge-swipe",
+                "launcher"
+              ]
+            },
+            "layout": {
+              "enum": [
+                "canvas",
+                "grid",
+                "cube-visual"
+              ]
+            },
+            "zoomMin": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1
+            },
+            "zoomMax": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "zoomDefault": {
+              "type": "number"
+            },
+            "titlesAtZoom": {
+              "type": "number"
+            },
+            "liveAtZoom": {
+              "type": "number"
+            },
+            "search": {
+              "type": "boolean"
+            },
+            "showWindowTitles": {
+              "type": "boolean"
+            },
+            "maxWindows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            },
+            "animationMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            },
+            "respectReducedMotion": {
+              "type": "boolean"
+            }
+          }
+        },
+        "spaces": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "workspace",
+              "glyph",
+              "ambience"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "workspace": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "glyph": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "ambience": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "accent",
+                  "tint",
+                  "tintStrength",
+                  "temperatureK"
+                ],
+                "properties": {
+                  "accent": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "tint": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "tintStrength": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "temperatureK": {
+                    "type": "integer",
+                    "minimum": 2700,
+                    "maximum": 6500
+                  },
+                  "inactiveDim": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.9
+                  }
+                }
+              },
+              "topicLabel": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "apps": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._+-]+$",
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        },
+        "pins": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "widgetKind",
+              "scope",
+              "x",
+              "y"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "widgetKind": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                "maxLength": 64
+              },
+              "scope": {
+                "enum": [
+                  "canvas",
+                  "screen"
+                ]
+              },
+              "spaceId": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "shader": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "reaction",
+            "fpsCap",
+            "sleepAfterSeconds",
+            "resolutionScale",
+            "colors"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "none",
+                "gradient",
+                "aurora",
+                "rain",
+                "grid"
+              ]
+            },
+            "reaction": {
+              "enum": [
+                "none",
+                "pointer",
+                "time",
+                "audio"
+              ]
+            },
+            "fpsCap": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 60
+            },
+            "sleepAfterSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600
+            },
+            "resolutionScale": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 1
+            },
+            "audioOptIn": {
+              "type": "boolean"
+            },
+            "offInGaming": {
+              "type": "boolean"
+            },
+            "staticOnReducedMotion": {
+              "type": "boolean"
+            },
+            "colors": {
+              "type": "array",
+              "maxItems": 6,
+              "items": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "companion": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Companion deck and advanced effects (Z): phone/tablet deck pages by context, audio-reactive widgets, elastic drag, Lottie widgets. Action ids only; Studio runs no LAN server.",
+      "required": [
+        "deck",
+        "elastic"
+      ],
+      "properties": {
+        "deck": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "device",
+            "idleAfterSeconds"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "device": {
+              "enum": [
+                "phone",
+                "tablet"
+              ]
+            },
+            "idleAfterSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            },
+            "pages": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "label",
+                  "context",
+                  "columns"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "context": {
+                    "enum": [
+                      "normal",
+                      "idle",
+                      "gaming",
+                      "agent",
+                      "meeting",
+                      "lock"
+                    ]
+                  },
+                  "columns": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8
+                  },
+                  "tiles": {
+                    "type": "array",
+                    "maxItems": 48,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "label",
+                        "glyph",
+                        "accent"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "glyph": {
+                          "type": "string"
+                        },
+                        "accent": {
+                          "type": "string",
+                          "pattern": "^#[0-9a-fA-F]{6}$"
+                        },
+                        "actionId": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        },
+                        "stateKind": {
+                          "enum": [
+                            "none",
+                            "toggle",
+                            "slider",
+                            "value",
+                            "text"
+                          ]
+                        },
+                        "stateKey": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                        },
+                        "requiresConfirm": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "audio": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "visual",
+              "source",
+              "bands",
+              "smoothing",
+              "accent",
+              "fpsCap",
+              "sleepAfterSeconds"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "visual": {
+                "enum": [
+                  "bars",
+                  "ring",
+                  "glow",
+                  "wave"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "output",
+                  "input"
+                ]
+              },
+              "bands": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "smoothing": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.95
+              },
+              "accent": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "fpsCap": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              },
+              "sleepAfterSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600
+              },
+              "audioOptIn": {
+                "type": "boolean"
+              },
+              "microphoneOptIn": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "elastic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stiffness",
+            "damping",
+            "maxStretchPx",
+            "resistance"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "stiffness": {
+              "type": "number",
+              "minimum": 20,
+              "maximum": 400
+            },
+            "damping": {
+              "type": "number",
+              "minimum": 0.2,
+              "maximum": 1.5
+            },
+            "maxStretchPx": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 120
+            },
+            "resistance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.9
+            },
+            "respectReducedMotion": {
+              "type": "boolean"
+            }
+          }
+        },
+        "lottie": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "assetName",
+              "declaredBytes",
+              "trigger",
+              "speed",
+              "loopRestAfterSeconds"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "assetName": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+\\.json$"
+              },
+              "declaredBytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2097152
+              },
+              "trigger": {
+                "enum": [
+                  "hover",
+                  "click",
+                  "loop",
+                  "state"
+                ]
+              },
+              "speed": {
+                "type": "number",
+                "minimum": 0.25,
+                "maximum": 2
+              },
+              "loopRestAfterSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600
+              },
+              "staticOnReducedMotion": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$id": "https://scarlix.example/schemas/rice/rice-1.0.0.json",
@@ -950,6 +1931,15 @@
     },
     "morph": {
       "$ref": "#/$defs/morph"
+    },
+    "kiosk": {
+      "$ref": "#/$defs/kiosk"
+    },
+    "spatial": {
+      "$ref": "#/$defs/spatial"
+    },
+    "companion": {
+      "$ref": "#/$defs/companion"
     }
   },
   "required": [

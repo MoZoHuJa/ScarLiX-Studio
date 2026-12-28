@@ -6,6 +6,127 @@ and the project adheres to semantic versioning.
 
 ## [Unreleased]
 
+### Companion deck and advanced effects (Milestone Z, 2026-12-28)
+
+- New **Companion** section and core `companion.rs`: phone/
+  tablet touch deck pages by context (normal/idle/gaming/
+  agent/meeting/lock, lock always wins and is display-only),
+  tiles with registered action ids and typed state bindings,
+  audio-reactive widgets (bars/ring/glow/wave, output or
+  microphone level with separate opt-ins), elastic drag
+  physics (bounded stretch, spring release) and Lottie motion
+  widgets referenced by plain asset name.
+- Honest boundary: design and export only. Studio runs no
+  LAN server and opens no listener; pairing and transport
+  belong to the companion runtime (Z1 Dekko/PhoneBox path or
+  a future approved Z2). Commands and tokens never leave
+  the PC; Lottie assets are user-supplied and never embedded
+  or fetched.
+- Power contract mirrors the shader wallpaper: fps cap
+  (<= 60), mandatory sleep-after-idle, exactly 0 fps while
+  sleeping, static (reduced motion), locked or gaming.
+- Rice gained the optional `companion` layer (older rices
+  round-trip unchanged); deterministic export of
+  `scarlix.companion-deck` and `scarlix.effects` JSON plus a
+  README naming every boundary. Details in
+  `docs/rice/companion-deck.md`. Live phone/tablet behaviour
+  and the GUI verdict remain hardware gates.
+
+### Spatial desktop runtime (Milestone Y, 2026-12-28)
+
+- New **Spatial** section and core `spatial.rs`: zoomable
+  overview/launcher overlay (canvas/grid/cube-visual layouts,
+  semantic zoom cards -> titles -> live values, search, window
+  cap), per-workspace ambience and topic spaces (accent, tint,
+  colour temperature, plain app names only), pins to canvas or
+  screen, and a shader wallpaper that reacts (pointer/time/
+  audio opt-in) and then sleeps.
+- Honest boundary: the overview zooms cards, not live windows;
+  live-window zoom remains the driftwm canvas-compositor target.
+  Cube is a visual metaphor only, never a fork binding.
+- Power contract: an animated shader must declare an fps cap
+  (<= 60) and a sleep-after-idle budget; validation rejects an
+  always-animating wallpaper. Effective fps is exactly 0 while
+  sleeping, static (reduced motion), locked or in gaming mode.
+- Rice gained the optional `spatial` layer (older rices
+  round-trip unchanged); deterministic export of a Quickshell
+  overview overlay, `scarlix.spatial` JSON, fragment shader and
+  README naming every degradation. Details in
+  `docs/rice/spatial.md`. Live Vega 11 behaviour and the GUI
+  verdict remain hardware gates.
+
+### Kiosk / companion deck editor (Milestone Z1, 2026-12-28)
+
+- New **Kiosk Deck** section and core `kiosk.rs`: device
+  profiles on the canvas plate (phone portrait/landscape,
+  tablet split, browser panel; safe area, touch target, OLED
+  pixel shift), pages as kiosk modes (shortcuts/controls/
+  standby/music/tasks/agents/custom) with spatial neighbours,
+  time rules (lock/idle -> standby -> dark), typed push values
+  from the widget SDK, and a theme derived from the rice.
+- Actions are **registered ids only** in the portable rice
+  layer — no commands, URLs, paths or keys, so a shared rice
+  is redacted by construction. Local payloads reach the
+  Dekko/PhoneBox export solely for explicitly confirmed
+  action ids; unconfirmed payloads are excluded and reported.
+  Destructive actions require a confirmation gesture;
+  sensitive pages are opt-in and never show on a locked PC.
+- Deterministic export to the verified Dekko config format
+  (`shortcuts.grid/dock/more`, theme object, `standby.*`,
+  `tablet.beside`; PhoneBox pinned 0.13) plus a per-page
+  privacy manifest. Studio opens no server and no LAN
+  listener; pairing and revocation belong to PhoneBox.
+  niri is untested upstream; live verification with a real
+  phone is the closing gate.
+
+### New targets: driftwm, Mandara, toast, matrix (Milestone X, 2026-12-28)
+
+- New **Targets** section: capability/degradation matrix for
+  every export target (core `targets.rs`, commands
+  `targets_matrix` / `targets_degradation`). Editor zoom is
+  not desktop zoom — only driftwm (canvas compositor) zooms
+  live windows; every non-supported cell names how the
+  feature degrades, unknown formats generate nothing.
+- **driftwm adapter** (partial): canvas compositor config
+  from the verified documented format only (canvas/zoom/
+  snap/decorations, verified keybind actions, exact-matcher
+  window rules, plain-name autostart; shell syntax refused).
+  GPL-3.0 upstream: format only, no code. No version tested;
+  live test in a separate session only.
+- **Mandara adapter** (partial): TOML merge fragment
+  (`[bars]`, `[style]`, `[typography]`, desktop widgets)
+  from the verified documented format only. Theme seed
+  serialization is undocumented and never guessed, so exact
+  colours stay in the rice. GPL-3.0 upstream: format only.
+- **niri minimize-to-toast** (opt-in): niri has no native
+  minimize, so the niri export also carries a toast KDL
+  fragment + python3 helper toggling the focused window
+  into a small floating card and back (mechanism inspired
+  by Noctaliafloating, MIT; own implementation). Nothing is
+  enabled until the user installs the script and adds the
+  include line. Details in `docs/rice/targets.md`. Live
+  driftwm/Mandara/toast behaviour remains owner-verified.
+
+### Widget SDK contracts and service catalog (Milestone W, 2026-12-28)
+
+- New **Widget SDK** section: service-widget catalog (weather,
+  system, Docker first), contract JSON with hard validation,
+  capability/permission chips, layout playground, lifecycle
+  simulator, backend service-data fetch and credential-reference
+  status.
+- Core `widget_sdk.rs`: declared capabilities/permissions above the
+  WASM sandbox with exact least-privilege matching (unknown or
+  unjustified declarations, always-on lifecycle, frontend service
+  data and API-key values in a contract are hard rejections),
+  schema `schemas/widget-sdk/contract-1.0.0.json`, lifecycle state
+  machine that runs only while the widget is in use, layout as a
+  pure WASM function (no data imports, determinism checked, fuel
+  capped), Docker containers read read-only via the local unix
+  socket, and API keys kept behind the local backend (credential
+  reference + presence only, never sent to the frontend). Details
+  in `docs/rice/widget-sdk.md`. Live GUI, real Docker daemon and
+  real API-key fetch remain unverified.
+
 ### Morph surfaces, Scenes and blueprints (Milestones U+V, 2026-12-28)
 
 - New **Morph & Blueprint** section: island / bar-card /

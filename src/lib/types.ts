@@ -1222,6 +1222,28 @@ export interface RiceProject {
   };
   theme: { tokens: ThemeTokens; variant: string; paletteName: string };
   apps: { terminal?: string; launcher?: string; fontFamily?: string };
+  canvas?: unknown;
+  material?: unknown;
+  morph?: unknown;
+  /** Kiosk deck (Z1): registered action ids only, never payloads. */
+  kiosk?: KioskLayer;
+}
+
+export interface KioskLayer {
+  devices: unknown[];
+  pages: unknown[];
+  actions: { id: string; label: string; kind: string; destructive: boolean }[];
+  pushValues: unknown[];
+  timeRules: Record<string, unknown>;
+  parts: Record<string, boolean>;
+  locale: string;
+}
+export interface KioskExport {
+  files: [string, string][];
+  includedActions: string[];
+  excludedActions: string[];
+  warnings: string[];
+  privacy: unknown;
 }
 
 export interface RiceKeybind {
@@ -1287,6 +1309,30 @@ export interface RiceTemplateInfo {
   paletteId: string;
   seedColors: string[];
   highlights: string[];
+}
+
+/** Capability / degradation matrix (Milestone X). */
+export type SupportLevel = "supported" | "partial" | "unsupported" | "unknown";
+
+export interface CapabilityCell {
+  capability: string;
+  support: SupportLevel;
+  degradation: string;
+}
+
+export interface TargetCapabilities {
+  id: string;
+  label: string;
+  kind: string;
+  status: string;
+  note: string;
+  cells: CapabilityCell[];
+}
+
+export interface Degradation {
+  capability: string;
+  support: SupportLevel;
+  message: string;
 }
 
 /** Rice export targets + dotfiles import (Milestone R). */
@@ -1548,4 +1594,84 @@ export interface WasmRunReport {
   unsupportedPermissions: string[];
   imports: string[];
   exports: string[];
+}
+
+// --- Milestone W: widget SDK contracts + service catalog ---
+export interface LifecyclePolicy {
+  activation: string;
+  suspendWhenHidden: boolean;
+  refreshIntervalMs: number;
+  idleTimeoutMs: number;
+}
+export interface LayoutPolicy {
+  mode: string;
+  entrypoint?: string;
+  fuel?: number;
+  memoryBytes?: number;
+}
+export interface ServicePolicy {
+  serviceId: string;
+  backend: string;
+  transport: string;
+  credential: string;
+  credentialRef?: string;
+  endpointHost?: string;
+}
+export interface WidgetContract {
+  contractVersion: string;
+  id: string;
+  name: string;
+  version: string;
+  kind: string;
+  capabilities: string[];
+  permissions: string[];
+  dataProviders?: string[];
+  lifecycle: LifecyclePolicy;
+  layout: LayoutPolicy;
+  service?: ServicePolicy;
+}
+export interface CapabilityInfo {
+  id: string;
+  description: string;
+  permission: string | null;
+  hostImports: string[];
+  backendOnly: boolean;
+}
+export interface ServiceWidgetCatalogEntry {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  requiresApiKey: boolean;
+  backend: string;
+  status: string;
+  contract: WidgetContract;
+}
+export interface LayoutResult {
+  columns: number;
+  rows: number;
+  gapPx: number;
+  cellWidthPx: number;
+  cellHeightPx: number;
+  fuelConsumed: number;
+}
+export interface ServiceWidgetData {
+  widgetId: string;
+  serviceId: string;
+  source: string;
+  values: Record<string, unknown>;
+  missingProviders: string[];
+}
+export interface ServiceFetchPlan {
+  widgetId: string;
+  serviceId: string;
+  backend: string;
+  transport: string;
+  endpointHost: string | null;
+  credentialRequired: boolean;
+  credentialRef: string | null;
+  credentialPresent: boolean;
+  keySentToFrontend: boolean;
+  ready: boolean;
+  blockers: string[];
 }

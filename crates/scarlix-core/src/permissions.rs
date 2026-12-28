@@ -39,6 +39,10 @@ const VOCABULARY: &[(&str, &str)] = &[
     ),
     ("network.http", "Make HTTP network requests"),
     (
+        "docker.containers.read",
+        "Read Docker container state via the local backend (read-only socket)",
+    ),
+    (
         "process.spawn.allowlisted",
         "Spawn allowlisted helper processes with fixed arguments",
     ),
@@ -73,7 +77,7 @@ mod tests {
     #[test]
     fn vocabulary_is_unique_and_known() {
         let perms = known_permissions();
-        assert_eq!(perms.len(), 10);
+        assert_eq!(perms.len(), 11);
         assert!(is_known_permission("system.metrics.read"));
         assert!(!is_known_permission("root.everything"));
     }

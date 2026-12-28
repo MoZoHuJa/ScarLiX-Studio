@@ -29,6 +29,11 @@
   import RiceStudio from "./lib/RiceStudio.svelte";
   import CanvasStudio from "./lib/CanvasStudio.svelte";
   import MorphBlueprintStudio from "./lib/MorphBlueprintStudio.svelte";
+  import WidgetSdkStudio from "./lib/WidgetSdkStudio.svelte";
+  import TargetsStudio from "./lib/TargetsStudio.svelte";
+  import KioskStudio from "./lib/KioskStudio.svelte";
+  import SpatialStudio from "./lib/SpatialStudio.svelte";
+  import CompanionStudio from "./lib/CompanionStudio.svelte";
   import ModeStudio from "./lib/ModeStudio.svelte";
   import DisplayDeck from "./lib/DisplayDeck.svelte";
   import ImportStudio from "./lib/ImportStudio.svelte";
@@ -435,6 +440,11 @@
       <a href="#rice-heading">{$t("nav.shellRice")}</a>
       <a href="#canvas-heading">{$t("nav.canvas")}</a>
       <a href="#morph-heading">{$t("nav.morph")}</a>
+      <a href="#widget-sdk-heading">{$t("nav.widgetSdk")}</a>
+      <a href="#targets-heading">{$t("nav.targets")}</a>
+      <a href="#kiosk-heading">{$t("nav.kiosk")}</a>
+      <a href="#spatial-heading">{$t("nav.spatial")}</a>
+      <a href="#companion-heading">{$t("nav.companion")}</a>
       <a href="#studios-heading">{$t("nav.widgetPlugin")}</a>
       <a href="#palette-heading">{$t("nav.midnight")}</a>
     </nav>
@@ -633,6 +643,16 @@
   <CanvasStudio />
 
   <MorphBlueprintStudio />
+
+  <WidgetSdkStudio {inDesktopShell} />
+
+  <TargetsStudio {inDesktopShell} />
+
+  <KioskStudio />
+
+  <SpatialStudio />
+
+  <CompanionStudio />
 
   <ModeStudio {inDesktopShell} />
 

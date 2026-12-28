@@ -21,6 +21,12 @@ import type {
   BuiltinPresetReport,
   LivePreviewStatus,
   WasmRunReport,
+  CapabilityInfo,
+  LayoutResult,
+  ServiceFetchPlan,
+  ServiceWidgetCatalogEntry,
+  ServiceWidgetData,
+  WidgetContract,
   WeatherReading,
   ThemeTokens,
   TokenMetadata,
@@ -76,6 +82,8 @@ import type {
   RiceTemplateInfo,
   RiceTargetInfo,
   RiceImportReport,
+  TargetCapabilities,
+  Degradation,
   TokenDiff,
   ChecklistItem,
   ComponentInstallPlan,
@@ -924,6 +932,15 @@ export function riceCompositorInfo(): Promise<RiceCompositorInfo> {
 export function riceTargetsInfo(): Promise<RiceTargetInfo[]> {
   return invoke<RiceTargetInfo[]>("rice_targets_info");
 }
+export function targetsMatrix(): Promise<TargetCapabilities[]> {
+  return invoke<TargetCapabilities[]>("targets_matrix");
+}
+export function targetsDegradation(
+  target: string,
+  rice: RiceProject,
+): Promise<Degradation[]> {
+  return invoke<Degradation[]>("targets_degradation", { target, rice });
+}
 export function riceImportDotfiles(
   dir: string,
   name: string,
@@ -1139,4 +1156,79 @@ export function wasmRunPlugin(
   permissions: string[],
 ): Promise<WasmRunReport> {
   return invoke<WasmRunReport>("wasm_run_plugin", { pluginPath, permissions });
+}
+
+// --- Milestone W: widget SDK contracts + service catalog ---
+export function widgetSdkCapabilities(): Promise<CapabilityInfo[]> {
+  return invoke<CapabilityInfo[]>("widget_sdk_capabilities");
+}
+export function widgetSdkCatalog(): Promise<ServiceWidgetCatalogEntry[]> {
+  return invoke<ServiceWidgetCatalogEntry[]>("widget_sdk_catalog");
+}
+/** Hard validation in the backend; a bad contract is rejected. */
+export function widgetSdkValidate(
+  contractJson: string,
+): Promise<ValidationReport> {
+  return invoke<ValidationReport>("widget_sdk_validate", { contractJson });
+}
+/** Pure WASM layout (reference module) run in the backend sandbox. */
+export function widgetSdkLayoutTest(
+  contract: WidgetContract,
+  widthPx: number,
+  heightPx: number,
+  componentCount: number,
+): Promise<LayoutResult> {
+  return invoke<LayoutResult>("widget_sdk_layout_test", {
+    contract,
+    widthPx,
+    heightPx,
+    componentCount,
+  });
+}
+/**
+ * Service data from the local backend. Values only — an API key
+ * never crosses to the frontend. Weather needs explicit coordinates.
+ */
+export function widgetSdkServiceData(
+  catalogId: string,
+  latitude: number | null,
+  longitude: number | null,
+): Promise<ServiceWidgetData> {
+  return invoke<ServiceWidgetData>("widget_sdk_service_data", {
+    catalogId,
+    latitude,
+    longitude,
+  });
+}
+/** Fetch plan + credential presence; never contains the key. */
+export function widgetSdkFetchPlan(
+  contract: WidgetContract,
+): Promise<ServiceFetchPlan> {
+  return invoke<ServiceFetchPlan>("widget_sdk_fetch_plan", { contract });
+}
+
+/** Kiosk deck (Z1): default layer, hard validation, privacy
+ * manifest and a deterministic Dekko export plan. Local payloads
+ * are sent only for explicitly confirmed action ids. */
+export function kioskDefault(): Promise<unknown> {
+  return invoke<unknown>("kiosk_default");
+}
+export function kioskValidate(layer: unknown): Promise<ValidationReport> {
+  return invoke<ValidationReport>("kiosk_validate", { layer });
+}
+export function kioskPrivacy(layer: unknown): Promise<unknown> {
+  return invoke<unknown>("kiosk_privacy", { layer });
+}
+export function kioskExportPlan(
+  layer: unknown,
+  theme: unknown,
+  bindings: { actionId: string; payload: string }[],
+  confirmedActionIds: string[],
+): Promise<unknown> {
+  return invoke<unknown>("kiosk_export_plan", {
+    layer,
+    theme,
+    bindings,
+    confirmedActionIds,
+  });
 }
